@@ -108,6 +108,58 @@ async def test_chat_builds_multimodal_request_and_normalizes_response():
 
 
 @pytest.mark.anyio
+async def test_chat_moonshot_official_k2_6_fixed_params_follow_thinking_mode():
+    disabled = MoonshotAdapter(
+        build_model(
+            base_url="https://api.moonshot.cn/v1",
+            default_params={
+                "thinking": {"type": "disabled"},
+                "temperature": 0.2,
+                "top_p": 0.7,
+                "extra_body": {
+                    "n": 2,
+                    "presence_penalty": 0.5,
+                    "frequency_penalty": 0.5,
+                },
+            },
+        )
+    )
+    disabled_request = disabled._request_params(
+        [Message(role=MessageRole.USER, content="Hi")], None
+    )
+    assert disabled_request["temperature"] == 0.2
+    assert disabled_request["top_p"] == 0.7
+    assert disabled_request["extra_body"] == {
+        "n": 2,
+        "presence_penalty": 0.5,
+        "frequency_penalty": 0.5,
+        "thinking": {"type": "disabled"},
+    }
+
+    enabled = MoonshotAdapter(
+        build_model(
+            base_url="https://api.moonshot.cn/v1",
+            default_params={
+                "thinking": True,
+                "temperature": 0.2,
+                "top_p": 0.7,
+                "extra_body": {
+                    "n": 2,
+                    "presence_penalty": 0.5,
+                    "frequency_penalty": 0.5,
+                },
+            },
+        )
+    )
+    enabled_request = enabled._request_params(
+        [Message(role=MessageRole.USER, content="Hi")], None
+    )
+    assert "temperature" not in enabled_request
+    assert "top_p" not in enabled_request
+    assert enabled_request["extra_body"] == {"thinking": {"type": "enabled"}}
+
+
+@pytest.mark.anyio
 async def test_chat_normalizes_tool_calls_and_tool_finish_reason():
     adapter = MoonshotAdapter(build_model(default_params={"thinking": True}))
     message = SimpleNamespace(

@@ -330,3 +330,65 @@ async def test_team_update_and_member_lifecycle_with_approvals():
         ).exists()
     finally:
         await Tortoise.close_connections()
+
+
+@pytest.mark.anyio
+async def test_team_member_self_removal_and_detach_order():
+    await _init_db()
+    try:
+        from unittest.mock import AsyncMock, patch
+
+        owner = await _create_user(
+            "self_owner", permissions=("team:read", "team:update", "team:manage")
+        )
+        member = await _create_user("self_member", permissions=("team:read",))
+        _, owner_bot = await ensure_colsland_bot(owner)
+        _, member_bot = await ensure_colsland_bot(member)
+        team = await Team.create(id=uuid4(), name="SelfTeam", description="", owner=owner)
+        await TeamMember.create(id=uuid4(), team=team, user=owner, role="owner")
+        await TeamMember.create(id=uuid4(), team=team, user=member, role="member")
+        target = await _create_user("detach_target", permissions=("team:read",))
+        await TeamMember.create(id=uuid4(), team=team, user=target, role="member")
+
+        # team:read availability does not allow removing another member.
+        assert "error" in json.loads(
+            await execute_colsland_bot_platform_tool(
+                "platform_remove_team_member",
+                {"team_id": str(team.id), "user_id": str(target.id)},
+                agent=member_bot,
+                user=member,
+            )
+        )
+
+        # Self-removal with only team:read passes the dynamic check.
+        removed = await _approve_and_resume(
+            "platform_remove_team_member",
+            {"team_id": str(team.id), "user_id": str(member.id)},
+            agent=member_bot,
+            user=member,
+            call_id="self-rem-1",
+        )
+        assert removed["success"] is True
+        assert not await TeamMember.filter(team=team, user=member).exists()
+
+        # Membership is deleted before project detachment (canonical order).
+        async def _detach_after_membership(team_id, user_id):
+            assert not await TeamMember.filter(
+                team_id=team_id, user_id=user_id
+            ).exists()
+
+        with patch(
+            "app.services.colsland_bot_team_tools.remove_user_from_team_projects",
+            new=AsyncMock(side_effect=_detach_after_membership),
+        ) as mock_detach:
+            res = await _approve_and_resume(
+                "platform_remove_team_member",
+                {"team_id": str(team.id), "user_id": str(target.id)},
+                agent=owner_bot,
+                user=owner,
+                call_id="order-rem-1",
+            )
+        assert res["success"] is True
+        mock_detach.assert_awaited_once_with(team.id, target.id)
+    finally:
+        await Tortoise.close_connections()

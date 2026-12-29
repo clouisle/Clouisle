@@ -774,11 +774,10 @@ async def test_bot_activity_migration_sqlite_and_postgres():
             await init_bot_activity_schema()
         assert queries == []
 
-        # PostgreSQL branch creates columns, indexes, and trigger script
-        fake_pg = SimpleNamespace(
-            capabilities=SimpleNamespace(dialect="postgres"),
-            execute_query=AsyncMock(
-                return_value=(
+        # PostgreSQL branch creates columns, indexes, and drops retired notify objects.
+        async def _pg_query(sql: str):
+            if "information_schema.tables" in sql:
+                return (
                     3,
                     [
                         {"table_name": "conversations"},
@@ -786,7 +785,13 @@ async def test_bot_activity_migration_sqlite_and_postgres():
                         {"table_name": "bot_activities"},
                     ],
                 )
-            ),
+            if "pg_index" in sql:
+                return (0, [])
+            return (0, [])
+
+        fake_pg = SimpleNamespace(
+            capabilities=SimpleNamespace(dialect="postgres"),
+            execute_query=AsyncMock(side_effect=_pg_query),
             execute_script=AsyncMock(),
         )
         with (
@@ -809,7 +814,52 @@ async def test_bot_activity_migration_sqlite_and_postgres():
         assert "idx_conversations_internal_worker" in idx_names
         assert "uq_bot_activities_user_idempotency_key" in idx_names
         assert "idx_messages_linked_activity_id" not in idx_names
-        fake_pg.execute_script.assert_awaited_once()
+        script = fake_pg.execute_script.await_args.args[0]
+        assert "DROP TRIGGER IF EXISTS clouisle_bot_activity_feed" in script
+        assert "DROP FUNCTION IF EXISTS clouisle_bot_activity_notify" in script
+        assert "CREATE TRIGGER" not in script
+        assert "CREATE OR REPLACE FUNCTION" not in script
+
+        # Fresh DB already has model unique_together constraint/index on
+        # (user_id, idempotency_key): skip creating a duplicate partial index.
+        async def _pg_query_existing_unique(sql: str):
+            if "information_schema.tables" in sql:
+                return (
+                    3,
+                    [
+                        {"table_name": "conversations"},
+                        {"table_name": "messages"},
+                        {"table_name": "bot_activities"},
+                    ],
+                )
+            if "pg_index" in sql:
+                return (1, [{"?column?": 1}])
+            return (0, [])
+
+        fake_pg_fresh = SimpleNamespace(
+            capabilities=SimpleNamespace(dialect="postgres"),
+            execute_query=AsyncMock(side_effect=_pg_query_existing_unique),
+            execute_script=AsyncMock(),
+        )
+        with (
+            patch(
+                "app.core.bot_activity_migration.Tortoise.get_connection",
+                return_value=fake_pg_fresh,
+            ),
+            patch(
+                "app.core.bot_activity_migration.execute_startup_migration_query",
+                new=AsyncMock(),
+            ),
+            patch(
+                "app.core.bot_activity_migration.ensure_concurrent_index",
+                new=AsyncMock(),
+            ) as mock_idx_fresh,
+        ):
+            await init_bot_activity_schema()
+        idx_names_fresh = [call.args[1] for call in mock_idx_fresh.await_args_list]
+        assert "idx_conversations_internal_worker" in idx_names_fresh
+        assert "uq_bot_activities_user_idempotency_key" not in idx_names_fresh
+        fake_pg_fresh.execute_script.assert_awaited_once()
 
         # Concurrent index build failure is logged and non-fatal.
         with (
@@ -1409,6 +1459,16 @@ async def test_bot_activity_service_remaining_branches():
                     target_type=BotActivityTargetType.WORKFLOW,
                     target_id=wf.id,
                 )
+        failed_wf_act = await BotActivity.get(
+            user_id=alice.id, title="FailWF"
+        )
+        assert failed_wf_act.status == BotActivityStatus.FAILED
+        assert "wf engine down" in (failed_wf_act.error_message or "")
+        assert failed_wf_act.underlying_run_type == "workflow_run"
+        assert failed_wf_act.underlying_run_id is not None
+        failed_wf_run = await WorkflowRun.get(id=failed_wf_act.underlying_run_id)
+        assert failed_wf_run.status == RunStatus.FAILED
+        assert "wf engine down" in (failed_wf_run.error_message or "")
 
         # cancel_bot_activity: queued run, waiting run, workflow run, terminal no-op
         q_run = await AgentRun.create(
@@ -1617,6 +1677,7 @@ async def test_bot_activity_service_remaining_branches():
             triggered_by=alice,
         )
         old_ts = svc.now_utc() - timedelta(seconds=600)
+        sweep_ids = []
         for idx, (rtype, rid, hb) in enumerate(
             [
                 ("agent_run", uuid4(), old_ts),
@@ -1629,7 +1690,7 @@ async def test_bot_activity_service_remaining_branches():
                 (None, None, old_ts),
             ]
         ):
-            await BotActivity.create(
+            sweep_item = await BotActivity.create(
                 id=uuid4(),
                 user_id=alice.id,
                 bot_conversation_id=conv.id,
@@ -1642,6 +1703,7 @@ async def test_bot_activity_service_remaining_branches():
                 title=f"Sweep-{idx}",
                 heartbeat_at=hb,
             )
+            sweep_ids.append(sweep_item.id)
         await BotActivity.create(
             id=uuid4(),
             user_id=alice.id,
@@ -1662,7 +1724,24 @@ async def test_bot_activity_service_remaining_branches():
             ),
         ):
             reconciled = await svc.sweep_lost_bot_activities(max_age_seconds=180)
-            assert reconciled >= 9
+            assert reconciled == 9
+        swept = {
+            idx: await BotActivity.get(id=sweep_ids[idx])
+            for idx in range(len(sweep_ids))
+        }
+        assert swept[0].status == BotActivityStatus.FAILED
+        assert swept[0].error_message == "Underlying run disappeared."
+        assert swept[1].status == BotActivityStatus.COMPLETED
+        assert swept[2].status == BotActivityStatus.FAILED
+        assert swept[2].error_message == "err"
+        assert swept[3].status == BotActivityStatus.CANCELLED
+        assert swept[4].status == BotActivityStatus.COMPLETED
+        assert swept[5].status == BotActivityStatus.FAILED
+        assert swept[5].error_message == "wf err"
+        assert swept[6].status == BotActivityStatus.CANCELLED
+        assert swept[7].status == BotActivityStatus.FAILED
+        assert swept[7].error_message == "Task failed to start before timeout."
+        assert swept[7].progress_summary is None
     finally:
         await Tortoise.close_connections()
 
@@ -1899,7 +1978,11 @@ async def test_bot_activity_coordinator_synthesis_and_edge_cases():
                 instruction="   ",
             )
 
-        # dispatch_bot_activity marks activity FAILED when submission fails
+        # dispatch_bot_activity marks activity FAILED when submission fails and
+        # removes the newly created internal worker conversation.
+        internal_convs_before = await Conversation.filter(
+            is_internal_worker=True
+        ).count()
         with (
             patch(
                 "app.services.agent_submission.submit_chat_run",
@@ -1914,6 +1997,16 @@ async def test_bot_activity_coordinator_synthesis_and_edge_cases():
                     title="Fail submit",
                     instruction="run",
                 )
+        failed_dispatch = await BotActivity.get(
+            user_id=alice.id, title="Fail submit"
+        )
+        assert failed_dispatch.status == BotActivityStatus.FAILED
+        assert failed_dispatch.error_message == "submit failed"
+        assert failed_dispatch.worker_conversation_id is None
+        assert (
+            await Conversation.filter(is_internal_worker=True).count()
+            == internal_convs_before
+        )
     finally:
         await Tortoise.close_connections()
 
@@ -2798,5 +2891,785 @@ async def test_round3_pending_approval_idempotency_cas_and_prompt_hygiene():
         sp = build_system_prompt(agent_a, user_locale="en", is_bot_coordinator=True)
         assert "## Hack" not in sp
         assert "<tag>" not in sp
+    finally:
+        await Tortoise.close_connections()
+
+
+@pytest.mark.anyio
+async def test_bot_activity_sync_cancel_race_and_steer_guards():
+    from app.models.agent_run import AgentRun, AgentRunMode, AgentRunStatus
+    from app.services import bot_activity as svc
+
+    await _init_db()
+    try:
+        alice = await _create_user("race_alice")
+        _bot, bot_agent = await ensure_colsland_bot(alice)
+        conv = await Conversation.create(
+            id=uuid4(),
+            agent_id=bot_agent.id,
+            user_id=alice.id,
+            title="Primary",
+            is_internal_worker=False,
+        )
+        worker_conv = await Conversation.create(
+            id=uuid4(),
+            agent_id=bot_agent.id,
+            user_id=alice.id,
+            title="Worker",
+            is_internal_worker=True,
+        )
+
+        # 1. Concurrent cancel bumps generation; stale sync snapshots cannot
+        # overwrite CANCELLED or publish/enqueue callbacks.
+        run = await AgentRun.create(
+            id=uuid4(),
+            agent=bot_agent,
+            conversation=worker_conv,
+            user=alice,
+            mode=AgentRunMode.SEND,
+            status=AgentRunStatus.RUNNING,
+        )
+        act = await BotActivity.create(
+            id=uuid4(),
+            user_id=alice.id,
+            bot_conversation_id=conv.id,
+            worker_conversation_id=worker_conv.id,
+            target_type=BotActivityTargetType.DEFAULT_WORKER,
+            target_id=bot_agent.id,
+            underlying_run_type="agent_run",
+            underlying_run_id=run.id,
+            status=BotActivityStatus.RUNNING,
+            kind=BotActivityKind.TASK,
+            title="Race task",
+        )
+        stale_snapshot = await BotActivity.get(id=act.id)
+        with (
+            patch("app.services.agent_run_store.enqueue_input", new=AsyncMock()),
+            patch("app.services.audit_log.AuditLogService.log", new=AsyncMock()),
+            patch.object(svc, "publish_bot_activity_event", new=AsyncMock()),
+        ):
+            cancelled = await svc.cancel_bot_activity(
+                activity_id=act.id, user=alice
+            )
+        assert cancelled.status == BotActivityStatus.CANCELLED
+        assert cancelled.worker_generation == 1
+        publish_late = AsyncMock()
+        enqueue_late = AsyncMock()
+        with (
+            patch.object(
+                svc.BotActivity,
+                "get_or_none",
+                new=AsyncMock(
+                    side_effect=[stale_snapshot, stale_snapshot]
+                ),
+            ),
+            patch.object(svc, "publish_bot_activity_event", new=publish_late),
+            patch.object(svc, "_enqueue_callback", new=enqueue_late),
+        ):
+            await svc.sync_bot_activity_progress(
+                run.id,
+                status=BotActivityStatus.RUNNING,
+                progress_summary="late progress",
+                artifact_refs=[{"path": "/late.pdf"}],
+            )
+            await svc.sync_bot_activity_waiting(
+                run.id, is_approval=True, detail="late wait"
+            )
+        live_cancelled = await BotActivity.get(id=act.id)
+        with (
+            patch.object(
+                svc.BotActivity,
+                "get_or_none",
+                new=AsyncMock(side_effect=[stale_snapshot, live_cancelled]),
+            ),
+            patch.object(svc, "publish_bot_activity_event", new=publish_late),
+            patch.object(svc, "_enqueue_callback", new=enqueue_late),
+        ):
+            terminal_result = await svc.sync_bot_activity_terminal(
+                run.id,
+                status=BotActivityStatus.COMPLETED,
+                result_summary="late done",
+            )
+        assert terminal_result is not None
+        assert terminal_result.status == BotActivityStatus.CANCELLED
+        publish_late.assert_not_awaited()
+        enqueue_late.assert_not_awaited()
+        act = await BotActivity.get(id=act.id)
+        assert act.status == BotActivityStatus.CANCELLED
+        assert act.worker_generation == 1
+        assert act.progress_summary is None
+        assert act.result_summary is None
+        assert act.callback_status == BotActivityCallbackStatus.SUPPRESSED
+
+        # 2. Steering a WAITING ask_user run is rejected (users answer via the
+        # run answers API instead of a silently queued STEER input).
+        ask_run = await AgentRun.create(
+            id=uuid4(),
+            agent=bot_agent,
+            conversation=worker_conv,
+            user=alice,
+            mode=AgentRunMode.SEND,
+            status=AgentRunStatus.WAITING,
+            pending_tool_call_id="tc-ask",
+            pending_tool_name="ask_user",
+        )
+        ask_act = await BotActivity.create(
+            id=uuid4(),
+            user_id=alice.id,
+            bot_conversation_id=conv.id,
+            worker_conversation_id=worker_conv.id,
+            target_type=BotActivityTargetType.DEFAULT_WORKER,
+            target_id=bot_agent.id,
+            underlying_run_type="agent_run",
+            underlying_run_id=ask_run.id,
+            status=BotActivityStatus.WAITING_INPUT,
+            kind=BotActivityKind.TASK,
+            title="Ask user task",
+        )
+        enq_ask = AsyncMock()
+        audit_ask = AsyncMock()
+        pub_ask = AsyncMock()
+        with (
+            patch(
+                "app.services.agent_run_store.enqueue_input", new=enq_ask
+            ),
+            patch("app.services.audit_log.AuditLogService.log", new=audit_ask),
+            patch.object(svc, "publish_bot_activity_event", new=pub_ask),
+        ):
+            with pytest.raises(BusinessError) as wait_exc:
+                await svc.steer_bot_activity(
+                    activity_id=ask_act.id,
+                    user=alice,
+                    instruction="change plan",
+                )
+        assert wait_exc.value.status_code == 409
+        assert wait_exc.value.msg_key == "validation_error"
+        enq_ask.assert_not_awaited()
+        audit_ask.assert_not_awaited()
+        pub_ask.assert_not_awaited()
+        await ask_act.refresh_from_db()
+        assert ask_act.status == BotActivityStatus.WAITING_INPUT
+        assert ask_act.progress_summary is None
+
+        # 3. Active-run steer CAS failure (concurrent cancel) never reports
+        # steered or writes audit/publish.
+        run2 = await AgentRun.create(
+            id=uuid4(),
+            agent=bot_agent,
+            conversation=worker_conv,
+            user=alice,
+            mode=AgentRunMode.SEND,
+            status=AgentRunStatus.RUNNING,
+        )
+        act2 = await BotActivity.create(
+            id=uuid4(),
+            user_id=alice.id,
+            bot_conversation_id=conv.id,
+            worker_conversation_id=worker_conv.id,
+            target_type=BotActivityTargetType.DEFAULT_WORKER,
+            target_id=bot_agent.id,
+            underlying_run_type="agent_run",
+            underlying_run_id=run2.id,
+            status=BotActivityStatus.RUNNING,
+            kind=BotActivityKind.TASK,
+            title="Steer race task",
+        )
+
+        async def _cancel_during_enqueue(**_kwargs):
+            await BotActivity.filter(id=act2.id).update(
+                status=BotActivityStatus.CANCELLED,
+                worker_generation=1,
+            )
+            return SimpleNamespace(id=uuid4())
+
+        audit2 = AsyncMock()
+        pub2 = AsyncMock()
+        with (
+            patch(
+                "app.services.agent_run_store.enqueue_input",
+                new=AsyncMock(side_effect=_cancel_during_enqueue),
+            ),
+            patch("app.services.audit_log.AuditLogService.log", new=audit2),
+            patch.object(svc, "publish_bot_activity_event", new=pub2),
+        ):
+            with pytest.raises(BusinessError) as cas_exc:
+                await svc.steer_bot_activity(
+                    activity_id=act2.id,
+                    user=alice,
+                    instruction="steer now",
+                )
+        assert cas_exc.value.status_code == 409
+        audit2.assert_not_awaited()
+        pub2.assert_not_awaited()
+        act2 = await BotActivity.get(id=act2.id)
+        assert act2.status == BotActivityStatus.CANCELLED
+        assert act2.worker_generation == 1
+        assert act2.progress_summary is None
+
+        # 4. enqueue_input returning None (terminal race) falls through to a
+        # continuation run instead of falsely reporting "steered".
+        run3 = await AgentRun.create(
+            id=uuid4(),
+            agent=bot_agent,
+            conversation=worker_conv,
+            user=alice,
+            mode=AgentRunMode.SEND,
+            status=AgentRunStatus.RUNNING,
+        )
+        act3 = await BotActivity.create(
+            id=uuid4(),
+            user_id=alice.id,
+            bot_conversation_id=conv.id,
+            worker_conversation_id=worker_conv.id,
+            target_type=BotActivityTargetType.DEFAULT_WORKER,
+            target_id=bot_agent.id,
+            underlying_run_type="agent_run",
+            underlying_run_id=run3.id,
+            status=BotActivityStatus.RUNNING,
+            kind=BotActivityKind.TASK,
+            title="Fallthrough task",
+        )
+        new_run_id = uuid4()
+        dispatch_mock = AsyncMock()
+        fallthrough_sub = SimpleNamespace(
+            run_id=new_run_id, dispatch=dispatch_mock
+        )
+        with (
+            patch(
+                "app.services.agent_run_store.enqueue_input",
+                new=AsyncMock(return_value=None),
+            ),
+            patch(
+                "app.services.agent_submission.submit_chat_run",
+                new=AsyncMock(return_value=fallthrough_sub),
+            ),
+            patch("app.services.audit_log.AuditLogService.log", new=AsyncMock()),
+            patch.object(svc, "publish_bot_activity_event", new=AsyncMock()),
+        ):
+            fallthrough_res = await svc.steer_bot_activity(
+                activity_id=act3.id,
+                user=alice,
+                instruction="continue after finish",
+            )
+        assert fallthrough_res["mode"] == "continued"
+        dispatch_mock.assert_awaited_once()
+        act3 = await BotActivity.get(id=act3.id)
+        assert act3.worker_generation == 1
+        assert act3.status == BotActivityStatus.QUEUED
+        assert act3.underlying_run_id == new_run_id
+
+        # 5. Continuation link CAS failure stops the created run, skips
+        # dispatch, and leaves the newer row state untouched.
+        act4 = await BotActivity.create(
+            id=uuid4(),
+            user_id=alice.id,
+            bot_conversation_id=conv.id,
+            worker_conversation_id=worker_conv.id,
+            target_type=BotActivityTargetType.DEFAULT_WORKER,
+            target_id=bot_agent.id,
+            status=BotActivityStatus.COMPLETED,
+            kind=BotActivityKind.TASK,
+            title="Continuation link race",
+            result_summary="old",
+            callback_status=BotActivityCallbackStatus.DELIVERED,
+            worker_generation=0,
+            finished_at=now_utc(),
+        )
+        raced_run_id = uuid4()
+        raced_dispatch = AsyncMock()
+        raced_sub = SimpleNamespace(
+            run_id=raced_run_id, dispatch=raced_dispatch
+        )
+
+        async def _bump_generation_during_submit(**_kwargs):
+            await BotActivity.filter(id=act4.id).update(worker_generation=2)
+            return raced_sub
+
+        stop_mock = AsyncMock()
+        audit4 = AsyncMock()
+        pub4 = AsyncMock()
+        with (
+            patch(
+                "app.services.agent_submission.submit_chat_run",
+                new=AsyncMock(side_effect=_bump_generation_during_submit),
+            ),
+            patch(
+                "app.services.agent_run_store.stop_queued_run", new=stop_mock
+            ),
+            patch("app.services.audit_log.AuditLogService.log", new=audit4),
+            patch.object(svc, "publish_bot_activity_event", new=pub4),
+        ):
+            with pytest.raises(BusinessError) as link_exc:
+                await svc.steer_bot_activity(
+                    activity_id=act4.id,
+                    user=alice,
+                    instruction="retry",
+                )
+        assert link_exc.value.status_code == 409
+        stop_mock.assert_awaited_once_with(raced_run_id)
+        raced_dispatch.assert_not_awaited()
+        audit4.assert_not_awaited()
+        pub4.assert_not_awaited()
+        act4 = await BotActivity.get(id=act4.id)
+        assert act4.worker_generation == 2
+        assert act4.status == BotActivityStatus.QUEUED
+        assert await Conversation.exists(id=worker_conv.id)
+
+        # 6. Continuation failure marks FAILED/error and never deletes a
+        # pre-existing conversation, while a newly created one is removed.
+        act5 = await BotActivity.create(
+            id=uuid4(),
+            user_id=alice.id,
+            bot_conversation_id=conv.id,
+            worker_conversation_id=worker_conv.id,
+            target_type=BotActivityTargetType.DEFAULT_WORKER,
+            target_id=bot_agent.id,
+            status=BotActivityStatus.COMPLETED,
+            kind=BotActivityKind.TASK,
+            title="Reuse conv failure",
+            callback_status=BotActivityCallbackStatus.DELIVERED,
+            finished_at=now_utc(),
+        )
+        with (
+            patch(
+                "app.services.agent_submission.submit_chat_run",
+                new=AsyncMock(side_effect=RuntimeError("reuse submit fail")),
+            ),
+            patch.object(svc, "publish_bot_activity_event", new=AsyncMock()),
+        ):
+            with pytest.raises(RuntimeError, match="reuse submit fail"):
+                await svc.steer_bot_activity(
+                    activity_id=act5.id,
+                    user=alice,
+                    instruction="retry",
+                )
+        act5 = await BotActivity.get(id=act5.id)
+        assert act5.status == BotActivityStatus.FAILED
+        assert act5.error_message == "reuse submit fail"
+        assert act5.worker_conversation_id == worker_conv.id
+        assert await Conversation.exists(id=worker_conv.id)
+
+        act6 = await BotActivity.create(
+            id=uuid4(),
+            user_id=alice.id,
+            bot_conversation_id=conv.id,
+            worker_conversation_id=None,
+            target_type=BotActivityTargetType.DEFAULT_WORKER,
+            target_id=bot_agent.id,
+            status=BotActivityStatus.COMPLETED,
+            kind=BotActivityKind.TASK,
+            title="New conv failure",
+            callback_status=BotActivityCallbackStatus.DELIVERED,
+            finished_at=now_utc(),
+        )
+        internal_before = await Conversation.filter(
+            is_internal_worker=True
+        ).count()
+        with (
+            patch(
+                "app.services.agent_submission.submit_chat_run",
+                new=AsyncMock(side_effect=RuntimeError("new submit fail")),
+            ),
+            patch.object(svc, "publish_bot_activity_event", new=AsyncMock()),
+        ):
+            with pytest.raises(RuntimeError, match="new submit fail"):
+                await svc.steer_bot_activity(
+                    activity_id=act6.id,
+                    user=alice,
+                    instruction="retry",
+                )
+        act6 = await BotActivity.get(id=act6.id)
+        assert act6.status == BotActivityStatus.FAILED
+        assert act6.error_message == "new submit fail"
+        assert act6.worker_conversation_id is None
+        assert (
+            await Conversation.filter(is_internal_worker=True).count()
+            == internal_before
+        )
+    finally:
+        await Tortoise.close_connections()
+
+
+@pytest.mark.anyio
+async def test_bot_activity_batch_isolation_and_target_preflight():
+    from app.models.agent import AgentVisibility
+    from app.models.user import Permission, Role, Team, TeamMember
+    from app.services import bot_activity as svc
+
+    await _init_db()
+    try:
+        alice = await _create_user("batch_alice")
+        bob = await _create_user("batch_bob")
+        charlie = await _create_user("batch_charlie")
+        _bot, bot_agent = await ensure_colsland_bot(alice)
+        _charlie_bot, charlie_agent = await ensure_colsland_bot(charlie)
+        conv = await Conversation.create(
+            id=uuid4(),
+            agent_id=bot_agent.id,
+            user_id=alice.id,
+            title="Primary",
+            is_internal_worker=False,
+        )
+        charlie_conv = await Conversation.create(
+            id=uuid4(),
+            agent_id=charlie_agent.id,
+            user_id=charlie.id,
+            title="Charlie",
+            is_internal_worker=False,
+        )
+
+        # Batch isolation: batch_id=None only claims unbatched activities.
+        batch_id = uuid4()
+        unbatched = await BotActivity.create(
+            id=uuid4(),
+            user_id=alice.id,
+            bot_conversation_id=conv.id,
+            target_type=BotActivityTargetType.DEFAULT_WORKER,
+            target_id=bot_agent.id,
+            status=BotActivityStatus.COMPLETED,
+            kind=BotActivityKind.TASK,
+            title="Unbatched",
+            result_summary="u",
+            callback_status=BotActivityCallbackStatus.PENDING,
+            finished_at=now_utc(),
+        )
+        batched = await BotActivity.create(
+            id=uuid4(),
+            user_id=alice.id,
+            bot_conversation_id=conv.id,
+            target_type=BotActivityTargetType.DEFAULT_WORKER,
+            target_id=bot_agent.id,
+            status=BotActivityStatus.COMPLETED,
+            kind=BotActivityKind.TASK,
+            title="Batched",
+            result_summary="b",
+            batch_id=batch_id,
+            callback_status=BotActivityCallbackStatus.PENDING,
+            finished_at=now_utc(),
+        )
+        with (
+            patch.object(
+                svc,
+                "synthesize_coordinator_callback_reply",
+                new=AsyncMock(return_value=("Ready", "m", None, 1)),
+            ),
+            patch.object(svc, "publish_bot_activity_event", new=AsyncMock()),
+            patch(
+                "app.services.auto_notification.AutoNotificationService.send",
+                new=AsyncMock(),
+            ),
+        ):
+            delivered_unbatched = await svc.deliver_bot_activity_callbacks(
+                bot_conversation_id=conv.id
+            )
+        assert delivered_unbatched == 1
+        await unbatched.refresh_from_db()
+        await batched.refresh_from_db()
+        assert unbatched.callback_status == BotActivityCallbackStatus.DELIVERED
+        assert batched.callback_status == BotActivityCallbackStatus.PENDING
+        assert (
+            await Message.filter(
+                conversation_id=conv.id, origin="task_callback"
+            ).count()
+            == 1
+        )
+        with (
+            patch.object(
+                svc,
+                "synthesize_coordinator_callback_reply",
+                new=AsyncMock(return_value=("Batch ready", "m", None, 1)),
+            ),
+            patch.object(svc, "publish_bot_activity_event", new=AsyncMock()),
+            patch(
+                "app.services.auto_notification.AutoNotificationService.send",
+                new=AsyncMock(),
+            ),
+        ):
+            delivered_batched = await svc.deliver_bot_activity_callbacks(
+                bot_conversation_id=conv.id, batch_id=batch_id
+            )
+        assert delivered_batched == 1
+        await batched.refresh_from_db()
+        assert batched.callback_status == BotActivityCallbackStatus.DELIVERED
+        assert (
+            await Message.filter(
+                conversation_id=conv.id, origin="task_callback"
+            ).count()
+            == 2
+        )
+
+        # Canonical target-agent access preflight: other users' private agents
+        # and nonmember team agents are denied before any row/conversation is
+        # created; its own visibility/status rules are enforced.
+        team = await Team.create(id=uuid4(), name="BatchTeam", owner=bob)
+        await TeamMember.create(team=team, user=bob)
+        await TeamMember.create(team=team, user=alice)
+        team_read, _ = await Permission.get_or_create(
+            code="team:read",
+            defaults={"id": uuid4(), "scope": "team", "description": "read"},
+        )
+        member_role = await Role.create(
+            id=uuid4(), name="batch_team_reader", description=""
+        )
+        await member_role.permissions.add(team_read)
+        await alice.roles.add(member_role)
+        await alice.fetch_related("roles__permissions")
+        private_other = await Agent.create(
+            id=uuid4(),
+            name="BobsPrivate",
+            team=team,
+            created_by=bob,
+            status=AgentStatus.PUBLISHED,
+            visibility=AgentVisibility.PRIVATE,
+            is_colsland_bot=False,
+        )
+        team_agent = await Agent.create(
+            id=uuid4(),
+            name="BobsTeamAgent",
+            team=team,
+            created_by=bob,
+            status=AgentStatus.PUBLISHED,
+            visibility=AgentVisibility.TEAM,
+            is_colsland_bot=False,
+        )
+        draft_own = await Agent.create(
+            id=uuid4(),
+            name="AliceDraft",
+            team=team,
+            created_by=alice,
+            status=AgentStatus.DRAFT,
+            visibility=AgentVisibility.PRIVATE,
+            is_colsland_bot=False,
+        )
+        submit_mock = AsyncMock(
+            return_value=SimpleNamespace(run_id=uuid4(), dispatch=AsyncMock())
+        )
+        internal_before = await Conversation.filter(
+            is_internal_worker=True
+        ).count()
+        activities_before = await BotActivity.filter(
+            user_id=alice.id
+        ).count()
+        with patch(
+            "app.services.agent_submission.submit_chat_run", new=submit_mock
+        ):
+            with pytest.raises(BusinessError) as private_exc:
+                await svc.dispatch_bot_activity(
+                    user=alice,
+                    bot_conversation_id=conv.id,
+                    title="Private other",
+                    instruction="run",
+                    target_type=BotActivityTargetType.AGENT,
+                    target_id=private_other.id,
+                )
+            with pytest.raises(BusinessError) as draft_exc:
+                await svc.dispatch_bot_activity(
+                    user=alice,
+                    bot_conversation_id=conv.id,
+                    title="Draft own",
+                    instruction="run",
+                    target_type=BotActivityTargetType.AGENT,
+                    target_id=draft_own.id,
+                )
+            with pytest.raises(BusinessError) as nonmember_exc:
+                await svc.dispatch_bot_activity(
+                    user=charlie,
+                    bot_conversation_id=charlie_conv.id,
+                    title="Team nonmember",
+                    instruction="run",
+                    target_type=BotActivityTargetType.AGENT,
+                    target_id=team_agent.id,
+                )
+        assert private_exc.value.status_code == 403
+        assert draft_exc.value.status_code == 404
+        assert nonmember_exc.value.status_code == 403
+        submit_mock.assert_not_awaited()
+        assert (
+            await BotActivity.filter(user_id=alice.id).count() == activities_before
+        )
+        assert await BotActivity.filter(user_id=charlie.id).count() == 0
+        assert (
+            await Conversation.filter(is_internal_worker=True).count()
+            == internal_before
+        )
+
+        with (
+            patch(
+                "app.services.agent_submission.submit_chat_run",
+                new=AsyncMock(
+                    return_value=SimpleNamespace(
+                        run_id=uuid4(), dispatch=AsyncMock()
+                    )
+                ),
+            ),
+            patch("app.services.audit_log.AuditLogService.log", new=AsyncMock()),
+            patch.object(svc, "publish_bot_activity_event", new=AsyncMock()),
+        ):
+            allowed = await svc.dispatch_bot_activity(
+                user=alice,
+                bot_conversation_id=conv.id,
+                title="Allowed team agent",
+                instruction="run",
+                target_type=BotActivityTargetType.AGENT,
+                target_id=team_agent.id,
+            )
+        assert allowed.status == BotActivityStatus.QUEUED
+        assert allowed.target_id == team_agent.id
+        assert allowed.worker_conversation_id is not None
+        assert (
+            await Conversation.filter(is_internal_worker=True).count()
+            == internal_before + 1
+        )
+    finally:
+        await Tortoise.close_connections()
+
+
+@pytest.mark.anyio
+async def test_bot_activity_callback_recheck_and_workflow_dispatch_ordering():
+    from app.models.user import Team
+    from app.models.workflow import (
+        RunStatus,
+        Workflow,
+        WorkflowRun,
+        WorkflowStatus,
+    )
+    from app.services import bot_activity as svc
+
+    await _init_db()
+    try:
+        alice = await User.create(
+            id=uuid4(),
+            username="order_alice",
+            email="order_alice@example.com",
+            hashed_password="x",
+            is_active=True,
+            is_superuser=True,
+            locale="zh",
+        )
+        _bot, bot_agent = await ensure_colsland_bot(alice)
+        conv = await Conversation.create(
+            id=uuid4(),
+            agent_id=bot_agent.id,
+            user_id=alice.id,
+            title="Primary",
+            is_internal_worker=False,
+        )
+
+        # Callback injection rechecks the claim inside the message-write
+        # transaction, so a cancel between filter and inject writes no message.
+        act = await BotActivity.create(
+            id=uuid4(),
+            user_id=alice.id,
+            bot_conversation_id=conv.id,
+            target_type=BotActivityTargetType.DEFAULT_WORKER,
+            target_id=bot_agent.id,
+            status=BotActivityStatus.COMPLETED,
+            kind=BotActivityKind.TASK,
+            title="Callback recheck",
+            result_summary="done",
+            callback_status=BotActivityCallbackStatus.PENDING,
+            finished_at=now_utc(),
+        )
+        orig_inject = svc.BotTimelineInjector.inject_message
+
+        async def _cancel_before_inject(**kwargs):
+            await BotActivity.filter(id=act.id).update(
+                status=BotActivityStatus.CANCELLED,
+                worker_generation=1,
+                callback_status=BotActivityCallbackStatus.SUPPRESSED,
+            )
+            return await orig_inject(**kwargs)
+
+        with (
+            patch.object(
+                svc,
+                "synthesize_coordinator_callback_reply",
+                new=AsyncMock(return_value=("Done!", "m", None, 1)),
+            ),
+            patch.object(
+                svc.BotTimelineInjector,
+                "inject_message",
+                side_effect=_cancel_before_inject,
+            ),
+            patch.object(svc, "publish_bot_activity_event", new=AsyncMock()),
+        ):
+            delivered = await svc.deliver_bot_activity_callbacks(
+                bot_conversation_id=conv.id
+            )
+        assert delivered == 0
+        assert (
+            await Message.filter(
+                conversation_id=conv.id, origin="task_callback"
+            ).count()
+            == 0
+        )
+        act = await BotActivity.get(id=act.id)
+        assert act.status == BotActivityStatus.CANCELLED
+        assert act.worker_generation == 1
+        assert act.callback_status == BotActivityCallbackStatus.SUPPRESSED
+
+        # Workflow dispatch persists the run linkage before enqueueing, so a
+        # failed enqueue both marks the activity failed and leaves the linkage
+        # pointing at the failed run (never an unlinked QUEUED activity).
+        team = await Team.create(id=uuid4(), name="OrderTeam", owner=alice)
+        wf = await Workflow.create(
+            id=uuid4(),
+            name="OrderWF",
+            team=team,
+            created_by=alice,
+            status=WorkflowStatus.PUBLISHED,
+        )
+        with (
+            patch(
+                "app.api.workflow_access.check_workflow_access",
+                new=AsyncMock(return_value=wf),
+            ),
+            patch(
+                "app.tasks.workflow.run_workflow_task.delay",
+                side_effect=RuntimeError("queue down"),
+            ),
+            patch.object(svc, "publish_bot_activity_event", new=AsyncMock()),
+        ):
+            with pytest.raises(RuntimeError, match="queue down"):
+                await svc.dispatch_bot_activity(
+                    user=alice,
+                    bot_conversation_id=conv.id,
+                    title="QueueFail",
+                    instruction="run",
+                    target_type=BotActivityTargetType.WORKFLOW,
+                    target_id=wf.id,
+                )
+        order_act = await BotActivity.get(
+            user_id=alice.id, title="QueueFail"
+        )
+        assert order_act.status == BotActivityStatus.FAILED
+        assert "queue down" in (order_act.error_message or "")
+        assert order_act.underlying_run_type == "workflow_run"
+        assert order_act.underlying_run_id is not None
+        order_run = await WorkflowRun.get(id=order_act.underlying_run_id)
+        assert order_run.status == RunStatus.FAILED
+        assert "queue down" in (order_run.error_message or "")
+
+        with (
+            patch(
+                "app.api.workflow_access.check_workflow_access",
+                new=AsyncMock(return_value=wf),
+            ),
+            patch(
+                "app.tasks.workflow.run_workflow_task.delay",
+            ) as delay_ok,
+            patch.object(svc, "publish_bot_activity_event", new=AsyncMock()),
+        ):
+            ok_act = await svc.dispatch_bot_activity(
+                user=alice,
+                bot_conversation_id=conv.id,
+                title="QueueOk",
+                instruction="run",
+                target_type=BotActivityTargetType.WORKFLOW,
+                target_id=wf.id,
+            )
+        assert ok_act.status == BotActivityStatus.RUNNING
+        assert ok_act.underlying_run_id is not None
+        delay_ok.assert_called_once()
     finally:
         await Tortoise.close_connections()

@@ -80,18 +80,30 @@ async def init_model_endpoint_allowlist() -> None:
 
     existing = await SiteSetting.filter(key=MODEL_ENDPOINT_ALLOWLIST_SETTING).first()
     if existing:
-        previous_default = [
-            origin
-            for origin in DEFAULT_MODEL_ENDPOINT_ALLOWLIST
-            if origin not in CURRENT_PROVIDER_ORIGINS
-        ]
-        if existing.value_type == "json" and existing.value == json.dumps(
-            previous_default
-        ):
-            # Match the old value so a concurrent administrator edit wins.
-            await SiteSetting.filter(id=existing.id, value=existing.value).update(
-                value=json.dumps(DEFAULT_MODEL_ENDPOINT_ALLOWLIST)
-            )
+        if existing.value_type == "json":
+            previous_default = [
+                origin
+                for origin in DEFAULT_MODEL_ENDPOINT_ALLOWLIST
+                if origin not in CURRENT_PROVIDER_ORIGINS
+            ]
+            try:
+                stored = json.loads(existing.value)
+            except (TypeError, ValueError):
+                stored = None
+            if (
+                isinstance(stored, list)
+                and stored[: len(previous_default)] == previous_default
+            ):
+                merged = list(DEFAULT_MODEL_ENDPOINT_ALLOWLIST)
+                for origin in stored[len(previous_default) :]:
+                    if origin not in merged:
+                        merged.append(origin)
+                merged = merged[:MODEL_ENDPOINT_ALLOWLIST_MAX_ENTRIES]
+                if merged != stored:
+                    # Match the old value so a concurrent administrator edit wins.
+                    await SiteSetting.filter(
+                        id=existing.id, value=existing.value
+                    ).update(value=json.dumps(merged))
         return
 
     allowlist = list(DEFAULT_MODEL_ENDPOINT_ALLOWLIST)

@@ -13,7 +13,7 @@ from app.llm.types import (
     VideoGenerationRequest,
     VideoGenerationResponse,
 )
-from app.models.model import Model, ModelType
+from app.models.model import Model, ModelType, is_minimax_h3_model_id
 
 from ..media_utils import append_prompt_directives, image_content_to_data_uri
 from ..minimax_client import MiniMaxClient
@@ -25,7 +25,6 @@ _MINIMAX_VIDEO_EXTRA_KEYS = {
     "prompt_optimizer",
     "resolution",
 }
-_MINIMAX_H3_MODELS = {"minimax-h3", "minimax-h3-highspeed", "minimax-h3-lite"}
 _MINIMAX_H3_EXTRA_KEYS = {
     "aigc_watermark",
     "callback_url",
@@ -45,7 +44,7 @@ class MiniMaxVideoAdapter(BaseVideoAdapter):
         self.model_config = model_config
         self.client = MiniMaxClient(model_config, model_type=ModelType.TEXT_TO_VIDEO)
         self.model_id = model_config.model_id
-        self.h3_api = self.model_id.strip().lower() in _MINIMAX_H3_MODELS
+        self.h3_api = is_minimax_h3_model_id(self.model_id)
         self.provider = "minimax"
 
     async def generate(

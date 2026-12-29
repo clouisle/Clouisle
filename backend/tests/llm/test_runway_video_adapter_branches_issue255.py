@@ -90,6 +90,31 @@ def test_payload_options_reference_image_and_validation():
         )
 
 
+@pytest.mark.parametrize("model_id", ["veo3", "veo3.1", "veo3.1_fast"])
+@pytest.mark.parametrize("duration", [4, 6, 8])
+def test_runway_veo_accepts_supported_durations(model_id, duration):
+    path, payload = adapter(model_id)._build_request(
+        VideoGenerationRequest(prompt="Orbit", duration=duration)
+    )
+    assert path == "/v1/text_to_video"
+    assert payload["duration"] == duration
+
+
+@pytest.mark.parametrize("model_id", ["veo3", "veo3.1", "veo3.1_fast"])
+def test_runway_veo_rejects_unsupported_duration(model_id):
+    with pytest.raises(InvalidRequestError, match="4, 6, or 8"):
+        adapter(model_id)._build_request(
+            VideoGenerationRequest(prompt="Orbit", duration=5)
+        )
+
+
+def test_runway_rejects_unsupported_model_ids():
+    with pytest.raises(InvalidRequestError, match="Unsupported Runway video model"):
+        adapter("unsupported-model")._build_request(
+            VideoGenerationRequest(prompt="Orbit")
+        )
+
+
 @pytest.mark.anyio
 async def test_generate_success_missing_id_and_status_responses():
     runway = adapter()

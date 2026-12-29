@@ -26,12 +26,9 @@ from app.llm.adapters.video.dashscope import DashScopeVideoAdapter
 from app.llm.adapters.video.pika import PikaVideoAdapter
 from app.llm.adapters.video.volcengine import VolcengineVideoAdapter
 from app.llm.errors import (
-    AuthenticationError,
     ContentFilterError,
     InvalidRequestError,
     ProviderError,
-    RateLimitError,
-    TaskNotFoundError,
 )
 from app.llm.types import (
     ImageContent,
@@ -94,7 +91,7 @@ def test_baichuan_dashscope_azure_media_and_openai_options():
         )
         == {}
     )
-    with pytest.raises(InvalidRequestError):
+    with pytest.raises(InvalidRequestError, match="lower than max_tokens"):
         m3._provider_request_options(
             stream=False, tools=None, thinking={"budget_tokens": 512}
         )
@@ -102,7 +99,7 @@ def test_baichuan_dashscope_azure_media_and_openai_options():
         stream=False, tools=None, thinking={"budget_tokens": 1024}
     ) == {"thinking": {"budget_tokens": 1024}}
 
-    # dashscope_adapter: exact /reranks endpoint, compatible-api/v1, native with instruct, qwen3-vl-rerank
+    # dashscope_adapter: compatible /reranks only for qwen3-rerank/qwen3.7-text-rerank
     ds_exact = DashScopeRerankAdapter(
         _cfg(
             "qwen",
@@ -110,7 +107,15 @@ def test_baichuan_dashscope_azure_media_and_openai_options():
             base_url="https://dashscope.aliyuncs.com/compatible-api/v1/reranks",
         )
     )
-    assert ds_exact._get_endpoint().endswith("/reranks")
+    assert ds_exact._get_endpoint() == (
+        "https://dashscope.aliyuncs.com"
+        "/api/v1/services/rerank/text-rerank/text-rerank"
+    )
+    assert ds_exact._build_payload("q", ["d"], top_n=1) == {
+        "model": "gte-rerank",
+        "input": {"query": "q", "documents": ["d"]},
+        "parameters": {"return_documents": False, "top_n": 1},
+    }
     ds_compat = DashScopeRerankAdapter(
         _cfg(
             "qwen",
@@ -130,7 +135,7 @@ def test_baichuan_dashscope_azure_media_and_openai_options():
     assert p_vl["input"]["query"] == {"text": "q"}
 
     # azure_media: missing base_url, deployments path, versioned non-v1
-    with pytest.raises(InvalidRequestError):
+    with pytest.raises(InvalidRequestError, match="requires a resource URL"):
         azure_media_endpoint(
             _cfg("azure_openai", "gpt-image-2", base_url=None), "images/generations"
         )
@@ -142,7 +147,11 @@ def test_baichuan_dashscope_azure_media_and_openai_options():
         ),
         "images/generations",
     )
-    assert "api-version=2024-10-21" in u_dep and dep is None
+    assert u_dep == (
+        "https://my.openai.azure.com/openai/deployments/img-dep"
+        "/images/generations?api-version=2024-10-21"
+    )
+    assert dep is None
     u_ver, dep2 = azure_media_endpoint(
         _cfg(
             "azure_openai",
@@ -152,7 +161,22 @@ def test_baichuan_dashscope_azure_media_and_openai_options():
         ),
         "images/generations",
     )
-    assert "api-version=preview" in u_ver and dep2 == "img-dep"
+    assert u_ver == (
+        "https://my.openai.azure.com/openai/v1/images/generations"
+        "?api-version=preview"
+    )
+    assert dep2 == "img-dep"
+    u_dated, dep3 = azure_media_endpoint(
+        _cfg(
+            "azure_openai",
+            "img-dep",
+            base_url="https://my.openai.azure.com/openai/v1",
+            config={"api_version": "2024-10-21"},
+        ),
+        "images/generations",
+    )
+    assert u_dated == "https://my.openai.azure.com/openai/v1/images/generations"
+    assert dep3 == "img-dep"
 
     # openai_options
     assert is_openai_custom_image_size("bad") is False
@@ -175,13 +199,21 @@ def test_image_adapters_openai_responses_and_google_branches():
         ImageGenerationRequest(prompt="cat", seed=9, width=1024, height=1024)
     )
     assert payload["seed"] == 9
-    with pytest.raises(InvalidRequestError):
-        oi._azure_legacy_edit_body({}, ["https://example.com/a.png"])
-    body = oi._azure_legacy_edit_body(
+    with pytest.raises(InvalidRequestError, match="uploaded or inline image"):
+        oi._multipart_edit_body({}, ["https://example.com/a.png"])
+    body = oi._multipart_edit_body(
         {"prompt": "edit"},
         ["data:image/png;base64,YWJj", "data:image/jpeg;base64,ZGVm"],
     )
-    assert len(body["files"]) == 2 and body["files"][0][0] == "image[]"
+    assert body == {
+        "data": {"prompt": "edit"},
+        "files": [
+            ("image[]", ("image-0.png", b"abc", "image/png")),
+            ("image[]", ("image-1.jpeg", b"def", "image/jpeg")),
+        ],
+    }
+    with pytest.raises(InvalidRequestError, match="unsupported nested field: mask"):
+        oi._multipart_edit_body({"mask": {"url": "x"}}, ["data:image/png;base64,YWJj"])
 
     # OpenAIResponsesImageAdapter: invalid size, gpt-image-2.5 qualities, bad compression, moderation block, empty output
     ori = OpenAIResponsesImageAdapter(
@@ -345,8 +377,6 @@ def test_tts_minimax_and_openai_branches():
     # OpenAITTSAdapter voice dict prefix & non-legacy instructions
     ot = OpenAITTSAdapter(_cfg("openai", "gpt-4o-mini-tts"))
     assert ot.model_id == "gpt-4o-mini-tts"
-    # Verify TaskNotFoundError / RateLimitError / AuthenticationError imports used cleanly
-    assert AuthenticationError and RateLimitError and TaskNotFoundError
 
 
 @pytest.mark.anyio

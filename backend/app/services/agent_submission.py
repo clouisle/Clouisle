@@ -368,6 +368,7 @@ async def submit_chat_run(
         history_override=history_override or None,
         variables=chat_in.variables,
         branch_parent_id=user_branch_parent_id,
+        source_message_id=user_msg.id,
         locale=effective_locale,
         rag_contexts=rag_contexts,
         tool_entrypoint=entrypoint.value,

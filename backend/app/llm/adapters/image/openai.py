@@ -109,15 +109,8 @@ class OpenAIImageAdapter(BaseImageAdapter):
             ]
             if supports_openai_custom_image_size(self.model_id):
                 payload.pop("input_fidelity", None)
-            use_multipart = (self.provider == "azure_openai" and not deployment) or all(
-                image.startswith("data:image/") and ";base64," in image
-                for image in images
-            )
-            if use_multipart:
-                request_body = self._azure_legacy_edit_body(payload, images)
-                headers.pop("Content-Type")
-            else:
-                payload["images"] = [{"image_url": image} for image in images]
+            request_body = self._multipart_edit_body(payload, images)
+            headers.pop("Content-Type")
 
         async with httpx2.AsyncClient(timeout=self._get_request_timeout()) as client:
             try:
@@ -306,14 +299,14 @@ class OpenAIImageAdapter(BaseImageAdapter):
             payload.pop("response_format", None)
         return payload
 
-    def _azure_legacy_edit_body(
+    def _multipart_edit_body(
         self, payload: dict[str, Any], images: list[str]
     ) -> dict[str, Any]:
         files = []
         for index, image in enumerate(images):
             if not image.startswith("data:image/") or ";base64," not in image:
                 raise InvalidRequestError(
-                    message="Azure OpenAI deployment image edits require an uploaded or inline image",
+                    message="OpenAI image edits require an uploaded or inline image",
                     field=f"images[{index}]",
                     provider=self.provider,
                     model=self.model_id,
@@ -330,6 +323,17 @@ class OpenAIImageAdapter(BaseImageAdapter):
                     ),
                 )
             )
+        for key, value in payload.items():
+            if isinstance(value, (dict, list, tuple, set)):
+                raise InvalidRequestError(
+                    message=(
+                        "OpenAI multipart image edits require flattened parameters; "
+                        f"unsupported nested field: {key}"
+                    ),
+                    field=key,
+                    provider=self.provider,
+                    model=self.model_id,
+                )
         return {"data": payload, "files": files}
 
     def _is_dalle_model(self) -> bool:

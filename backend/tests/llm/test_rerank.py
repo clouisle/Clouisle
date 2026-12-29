@@ -298,6 +298,42 @@ class TestRerankFactory:
                 },
             ),
             (
+                "https://workspace.cn-beijing.maas.aliyuncs.com/compatible-api/v1",
+                "/compatible-api/v1/reranks",
+                "qwen3-rerank",
+                {
+                    "model": "qwen3-rerank",
+                    "query": "question",
+                    "documents": ["answer"],
+                    "top_n": 1,
+                    "return_documents": False,
+                },
+            ),
+            (
+                "https://workspace.cn-beijing.maas.aliyuncs.com/compatible-api/v1",
+                "/api/v1/services/rerank/text-rerank/text-rerank",
+                "qwen3-vl-rerank",
+                {
+                    "model": "qwen3-vl-rerank",
+                    "input": {
+                        "query": {"text": "question"},
+                        "documents": [{"text": "answer"}],
+                    },
+                    "parameters": {"top_n": 1, "return_documents": False},
+                },
+            ),
+            (
+                "https://workspace.cn-beijing.maas.aliyuncs.com"
+                "/compatible-api/v1/reranks",
+                "/api/v1/services/rerank/text-rerank/text-rerank",
+                "gte-rerank-v2",
+                {
+                    "model": "gte-rerank-v2",
+                    "input": {"query": "question", "documents": ["answer"]},
+                    "parameters": {"top_n": 1, "return_documents": False},
+                },
+            ),
+            (
                 "https://dashscope-intl.aliyuncs.com/compatible-mode/v1",
                 "/api/v1/services/rerank/text-rerank/text-rerank",
                 "gte-rerank-v2",

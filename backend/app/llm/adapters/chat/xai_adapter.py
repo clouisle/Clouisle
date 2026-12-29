@@ -71,11 +71,19 @@ class XAIResponsesAdapter(OpenAIResponsesAdapter):
         reasoning = super()._response_reasoning(kwargs)
         model = self.model_id.lower()
         thinking = self.get_effective_thinking(**kwargs)
-        if thinking is False or (
+        disabled = thinking is False or (
             isinstance(thinking, dict)
             and (thinking.get("enabled") is False or thinking.get("type") == "disabled")
-        ):
+        )
+        thinking_enabled = thinking is True or (
+            isinstance(thinking, dict)
+            and thinking.get("enabled", True) is not False
+            and thinking.get("type") != "disabled"
+        )
+        if disabled:
             reasoning["effort"] = "none" if model.startswith("grok-4.3") else "low"
+        elif reasoning.get("effort") is None and thinking_enabled:
+            reasoning["effort"] = "medium"
         effort = reasoning.get("effort")
         if model.startswith("grok-4.3") and effort in {"high", "xhigh", "max"}:
             effort = "medium"

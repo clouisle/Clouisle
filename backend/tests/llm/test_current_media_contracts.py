@@ -79,6 +79,52 @@ async def test_minimax_h3_uses_v2_task_and_direct_video_url():
     assert query.args == ("GET", "/v2/query/video_generation/h3-1")
 
 
+@pytest.mark.parametrize(
+    "model_id",
+    [
+        "MiniMax-H3-Max",
+        "MiniMax-H3-Max-Turbo",
+        "MiniMax-H3-MG",
+        "MiniMax-H3-NC",
+        "H3-Max",
+        "H3-Max-Turbo",
+        "H3-MG",
+        "H3-NC",
+    ],
+)
+def test_minimax_h3_official_variants_use_h3_v2_api(model_id):
+    from app.models.model import (
+        ModelProvider,
+        ModelType,
+        get_effective_model_base_url,
+    )
+
+    adapter = MiniMaxVideoAdapter(config(model_id))
+    assert adapter.h3_api is True
+    assert adapter.client.base_url == "https://api.minimax.io/v2"
+    payload = adapter._build_payload(VideoGenerationRequest(prompt="Ocean", duration=5))
+    assert payload["model"] == model_id
+    assert payload["content"] == [{"type": "text", "text": "Ocean"}]
+    assert (
+        get_effective_model_base_url(
+            ModelProvider.MINIMAX,
+            ModelType.TEXT_TO_VIDEO,
+            None,
+            model_id,
+        )
+        == "https://api.minimax.io/v2"
+    )
+    assert (
+        get_effective_model_base_url(
+            ModelProvider.MINIMAX,
+            ModelType.TEXT_TO_VIDEO,
+            None,
+            "MiniMax-Hailuo-2.3",
+        )
+        == "https://api.minimax.cn/v1"
+    )
+
+
 def test_minimax_h3_resolution_default_and_generate_audio_key():
     adapter = MiniMaxVideoAdapter(config("MiniMax-H3"))
     default_payload = adapter._build_payload(
@@ -102,6 +148,20 @@ def test_minimax_h3_resolution_default_and_generate_audio_key():
     )
     assert override_payload["resolution"] == "2K"
     assert override_payload["ratio"] == "adaptive"
+
+
+def test_kling_media_promotes_audio_setting_not_sound():
+    kling = KlingVideoAdapter(config("kling-4.5-preview"))
+    payload = kling._build_payload(
+        VideoGenerationRequest(
+            prompt="Motion",
+            duration=5,
+            extra_params={"audio": True, "sound": False, "resolution": "720P"},
+        )
+    )
+    assert payload["settings"]["audio"] is True
+    assert payload["settings"]["resolution"] == "720P"
+    assert "sound" not in payload["settings"]
 
 
 @pytest.mark.anyio

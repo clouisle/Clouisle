@@ -307,24 +307,32 @@ async def test_config_exception_mapping(message, expected, success_value):
 
 @pytest.mark.anyio
 async def test_config_stt_unsupported_and_business_error():
-    stt = SimpleNamespace(
+    stt = ModelTestRequest(
+        provider=ModelProvider.OPENAI,
+        model_id="whisper-1",
+        model_type=ModelType.STT,
+        api_key="sk-key",
+    )
+    with patch.object(models, "_test_stt_model", new_callable=AsyncMock) as validate:
+        response = await models.test_model_config(stt, current_user=SimpleNamespace())
+    assert response["data"].success is True
+    validate.assert_called_once()
+
+    unsupported_stt = ModelTestRequest(
         provider=ModelProvider.OLLAMA,
         model_id="stt",
         model_type=ModelType.STT,
-        api_key=None,
-        base_url=None,
-        default_params=None,
-        config=None,
     )
-    with patch.object(models, "_test_stt_model", new_callable=AsyncMock) as validate:
-        assert (await models.test_model_config(stt, current_user=SimpleNamespace()))[
-            "data"
-        ].success
-    validate.assert_called_once()
+    response = await models.test_model_config(
+        unsupported_stt, current_user=SimpleNamespace()
+    )
+    assert response["data"].success is False
+    assert "not supported" in response["data"].message
 
     unsupported = SimpleNamespace(**{**stt.__dict__, "model_type": "future"})
-    with pytest.raises(BusinessError):
+    with pytest.raises(BusinessError) as exc_info:
         await models.test_model_config(unsupported, current_user=SimpleNamespace())
+    assert exc_info.value.msg_key == "model_type_not_supported"
 
 
 @pytest.mark.parametrize(

@@ -154,14 +154,12 @@ class OpenAIResponsesAdapter(OpenAIAdapter):
             {**configured, **default} if isinstance(configured, dict) else default
         )
         thinking = self.get_effective_thinking(**kwargs)
-        if isinstance(thinking, dict):
-            enabled = (
-                thinking.get("enabled") is not False
-                and thinking.get("type") != "disabled"
-            )
-        else:
-            enabled = thinking is True
-        if enabled and effort != "none":
+        disabled = thinking is False or (
+            isinstance(thinking, dict)
+            and (thinking.get("enabled") is False or thinking.get("type") == "disabled")
+        )
+        effort = reasoning.get("effort")
+        if effort is not None and effort != "none" and not disabled:
             reasoning.setdefault("summary", "auto")
         return reasoning
 

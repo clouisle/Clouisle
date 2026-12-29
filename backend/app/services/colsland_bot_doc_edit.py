@@ -101,6 +101,9 @@ _INSERT_START_SENTINEL = "__start__"
 _INSERT_END_SENTINEL = "__end__"
 _MAX_TABLE_ROWS = 200
 _MAX_TABLE_COLS = 50
+_MAX_OPERATIONS = 100
+_MAX_BLOCKS_PER_OPERATION = 100
+_MAX_DOCUMENT_BLOCKS = 2000
 
 
 @dataclass(frozen=True, slots=True)
@@ -512,6 +515,16 @@ def _resolve_updated_text(
     return False, existing_text
 
 
+def _format_link_text(text: str, href: Any) -> str:
+    """Mirror ``document_agent._format_link`` so edit text matches read output."""
+    url = str(href or "").strip()
+    if not url:
+        return text
+    if not text:
+        return url
+    return f"{text} ({url})"
+
+
 def _extract_json_inline_text(items: Any) -> str:
     if isinstance(items, str):
         return items
@@ -529,7 +542,8 @@ def _extract_json_inline_text(items: Any) -> str:
                 if isinstance(item.get("text"), str):
                     parts.append(item["text"])
             elif item_type == "link":
-                parts.append(_extract_json_inline_text(item.get("content")))
+                inner = _extract_json_inline_text(item.get("content"))
+                parts.append(_format_link_text(inner, item.get("href")))
             elif item_type == MENTION_TAG:
                 props = item.get("props") if isinstance(item.get("props"), dict) else {}
                 label = props.get("label") or props.get("userId") or ""
@@ -548,30 +562,74 @@ def _extract_json_block_text(block: dict[str, Any]) -> str:
     return _extract_json_inline_text(block.get("content"))
 
 
-def _json_inline_segments(
-    items: list[Any],
-) -> list[tuple[list[Any], int, str, str]]:
-    """Collect ``(parent_list, index, kind, text)`` leaves from BlockNote JSON inline content."""
-    segments: list[tuple[list[Any], int, str, str]] = []
+def _json_inline_segments(items: list[Any]) -> list[dict[str, Any]]:
+    """Flatten BlockNote JSON inline content into editable/synthetic text segments.
+
+    Link nodes render as ``label (https://...)`` just like ``colsland_read_document``;
+    the URL suffix is a synthetic, non-editable segment so find/replace can see
+    the same text without corrupting link attributes.
+    """
+    segments: list[dict[str, Any]] = []
     for idx, item in enumerate(items):
         if isinstance(item, str):
-            segments.append((items, idx, "str", item))
+            segments.append(
+                {"parent": items, "index": idx, "kind": "str", "text": item}
+            )
         elif isinstance(item, dict):
             item_type = item.get("type")
             if item_type == "text" or (
                 item_type is None and isinstance(item.get("text"), str)
             ):
                 text = item.get("text") if isinstance(item.get("text"), str) else ""
-                segments.append((items, idx, "text_dict", text))
+                segments.append(
+                    {
+                        "parent": items,
+                        "index": idx,
+                        "kind": "text_dict",
+                        "text": text,
+                    }
+                )
             elif item_type == "link":
+                group = {"parent": items, "index": idx}
                 inner = item.get("content")
                 if isinstance(inner, list):
-                    segments.extend(_json_inline_segments(inner))
+                    inner_segments = _json_inline_segments(inner)
+                    for seg in inner_segments:
+                        seg["link_group"] = group
+                    segments.extend(inner_segments)
+                    inner_text = "".join(s["text"] for s in inner_segments)
                 elif isinstance(inner, str):
-                    segments.append((items, idx, "link_str", inner))
+                    segments.append(
+                        {
+                            "parent": items,
+                            "index": idx,
+                            "kind": "link_str",
+                            "text": inner,
+                            "link_group": group,
+                        }
+                    )
+                    inner_text = inner
+                else:
+                    inner_text = ""
+                href = str(item.get("href") or "").strip()
+                if href:
+                    segments.append(
+                        {
+                            "parent": items,
+                            "index": idx,
+                            "kind": "link_href",
+                            "text": f" ({href})" if inner_text else href,
+                            "link_group": group,
+                        }
+                    )
             else:
                 segments.append(
-                    (items, idx, "atomic", _extract_json_inline_text([item]))
+                    {
+                        "parent": items,
+                        "index": idx,
+                        "kind": "atomic",
+                        "text": _extract_json_inline_text([item]),
+                    }
                 )
     return segments
 
@@ -596,28 +654,101 @@ def _apply_json_find_replace(
     search_from = 0
     while True:
         segments = _json_inline_segments(content)
-        spans: list[tuple[int, int, list[Any], int, str, str]] = []
+        spans: list[dict[str, Any]] = []
+        groups: dict[int, dict[str, Any]] = {}
         cursor = 0
-        for parent_list, idx, kind, seg_text in segments:
-            end = cursor + len(seg_text)
-            spans.append((cursor, end, parent_list, idx, kind, seg_text))
-            cursor = end
-        full_text = "".join(s[5] for s in spans)
+        for seg in segments:
+            seg_end = cursor + len(seg["text"])
+            spans.append({"start": cursor, "end": seg_end, "seg": seg})
+            group = seg.get("link_group")
+            if group is not None:
+                group_id = id(group)
+                info = groups.get(group_id)
+                if info is None:
+                    groups[group_id] = {
+                        "group": group,
+                        "start": cursor,
+                        "end": seg_end,
+                    }
+                else:
+                    info["start"] = min(info["start"], cursor)
+                    info["end"] = max(info["end"], seg_end)
+            cursor = seg_end
+        full_text = "".join(seg["text"] for seg in segments)
         match_start = full_text.find(needle, search_from)
         if match_start < 0:
             break
         match_end = match_start + len(needle)
-
         overlapping = [
-            span for span in spans if span[1] > match_start and span[0] < match_end
+            span
+            for span in spans
+            if span["end"] > match_start and span["start"] < match_end
         ]
+        if not overlapping:
+            break
+
+        for span in overlapping:
+            seg = span["seg"]
+            if seg["kind"] == "atomic" and not (
+                match_start <= span["start"] and match_end >= span["end"]
+            ):
+                raise _validation_error(
+                    "find",
+                    "match partially overlaps an atomic inline node; "
+                    "replace the entire token instead",
+                )
+
+        full_groups: dict[int, dict[str, Any]] = {}
+        for span in overlapping:
+            seg = span["seg"]
+            group = seg.get("link_group")
+            if group is None:
+                continue
+            group_id = id(group)
+            info = groups[group_id]
+            if match_start <= info["start"] and match_end >= info["end"]:
+                full_groups[group_id] = info
+            elif seg["kind"] == "link_href":
+                raise _validation_error(
+                    "find",
+                    "match partially overlaps a link URL; "
+                    "replace the entire link text instead",
+                )
+
+        first_span = overlapping[0]
+        first_group = first_span["seg"].get("link_group")
+        handled_groups: set[int] = set()
         # Mutate in reverse document order so list indices remain valid on deletions.
-        for pos in range(len(overlapping) - 1, -1, -1):
-            seg_start, _seg_end, parent_list, idx, kind, seg_text = overlapping[pos]
-            is_first = pos == 0
+        for span in reversed(overlapping):
+            seg = span["seg"]
+            group = seg.get("link_group")
+            if group is not None and id(group) in full_groups:
+                group_id = id(group)
+                if group_id in handled_groups:
+                    continue
+                handled_groups.add(group_id)
+                parent_list = group["parent"]
+                idx = group["index"]
+                is_first = first_group is group
+                if is_first and replacement:
+                    parent_list[idx] = {
+                        "type": "text",
+                        "text": replacement,
+                        "styles": {},
+                    }
+                else:
+                    del parent_list[idx]
+                continue
+
+            seg_start = span["start"]
+            seg_text = seg["text"]
+            is_first = span is first_span
             local_start = max(0, match_start - seg_start)
             local_end = min(len(seg_text), match_end - seg_start)
             insert_text = replacement if is_first else ""
+            kind = seg["kind"]
+            parent_list = seg["parent"]
+            idx = seg["index"]
             if kind in ("text_dict", "str", "link_str"):
                 new_text = seg_text[:local_start] + insert_text + seg_text[local_end:]
                 if kind == "text_dict":
@@ -631,7 +762,10 @@ def _apply_json_find_replace(
                     else:
                         del parent_list[idx]
                 else:  # link_str
-                    parent_list[idx]["content"] = new_text
+                    if new_text:
+                        parent_list[idx]["content"] = new_text
+                    else:
+                        del parent_list[idx]
             else:  # atomic inline node
                 if is_first and replacement:
                     parent_list[idx] = {
@@ -649,8 +783,10 @@ def _apply_json_find_replace(
             if not (
                 isinstance(item, dict)
                 and item.get("type") == "link"
-                and isinstance(item.get("content"), list)
-                and not item["content"]
+                and (
+                    (isinstance(item.get("content"), list) and not item["content"])
+                    or item.get("content") == ""
+                )
             )
         ]
 
@@ -728,6 +864,11 @@ def _find_json_block_location(
 def _parse_block_id_list(raw: Any) -> list[str]:
     if not isinstance(raw, list) or not raw:
         raise _validation_error("block_ids", "must be a non-empty array of block IDs")
+    if len(raw) > _MAX_BLOCKS_PER_OPERATION:
+        raise _validation_error(
+            "block_ids",
+            f"at most {_MAX_BLOCKS_PER_OPERATION} blocks may be targeted per operation",
+        )
     ids: list[str] = []
     for item in raw:
         if not isinstance(item, str) or not item.strip():
@@ -744,6 +885,11 @@ def _validate_operations(operations: Any) -> list[dict[str, Any]]:
             "operations",
             "must be a non-empty array of operations",
             allowed_ops=sorted(SUPPORTED_OPERATIONS),
+        )
+    if len(operations) > _MAX_OPERATIONS:
+        raise _validation_error(
+            "operations",
+            f"at most {_MAX_OPERATIONS} operations are allowed per edit",
         )
     validated: list[dict[str, Any]] = []
     for op_item in operations:
@@ -770,6 +916,24 @@ def _validate_operations(operations: Any) -> list[dict[str, Any]]:
     return validated
 
 
+def _validate_operation_block_count(specs: list[BlockSpec], field_name: str) -> None:
+    if len(specs) > _MAX_BLOCKS_PER_OPERATION:
+        raise _validation_error(
+            field_name,
+            f"at most {_MAX_BLOCKS_PER_OPERATION} blocks are allowed per operation",
+        )
+
+
+def _validate_document_block_count(count: int) -> None:
+    if count > _MAX_DOCUMENT_BLOCKS:
+        raise _validation_error(
+            "blocks",
+            f"document block count exceeds maximum of {_MAX_DOCUMENT_BLOCKS}",
+            max_blocks=_MAX_DOCUMENT_BLOCKS,
+            blocks=count,
+        )
+
+
 def _require_non_empty_specs(
     op_item: dict[str, Any],
     field_name: str,
@@ -783,6 +947,7 @@ def _require_non_empty_specs(
     )
     if not specs:
         raise _validation_error(field_name, "at least one block is required")
+    _validate_operation_block_count(specs, field_name)
     return specs
 
 
@@ -872,11 +1037,21 @@ def _apply_json_update(
         return
 
     if new_type == "table":
+        existing_header_row: bool | None = None
+        if current_type == "table":
+            body = block.get("content")
+            if isinstance(body, dict) and isinstance(body.get("headerRows"), int):
+                existing_header_row = body["headerRows"] > 0
+        header_row_value = (
+            op_item["header_row"]
+            if "header_row" in op_item
+            else (existing_header_row if existing_header_row is not None else True)
+        )
         spec = _normalize_single_block(
             {
                 "type": "table",
                 "rows": op_item.get("rows"),
-                "header_row": op_item.get("header_row", True),
+                "header_row": header_row_value,
             },
             field_name="operations",
         )
@@ -921,6 +1096,11 @@ def _apply_json_update(
             block["content"] = (
                 [{"type": "text", "text": spec.text, "styles": {}}] if spec.text else []
             )
+    elif _block_family(current_type) != "text":
+        # Converting a table/embed/media block to a text block without explicit
+        # text must clear its structured content instead of leaving stale
+        # tableContent/embed payloads attached to the new text block.
+        block["content"] = []
 
 
 def apply_operations_to_json(
@@ -990,8 +1170,10 @@ def apply_operations_to_json(
                 op_item.get("paragraphs"),
                 resolved_assets=resolved_assets,
             )
+            _validate_operation_block_count(specs, "blocks")
             blocks = build_json_blocks(specs)
 
+    _validate_document_block_count(len(blocks))
     return blocks, len(ops)
 
 
@@ -1166,7 +1348,7 @@ def _yjs_inline_text_chunks(node: XmlText) -> list[tuple[Any, dict[str, Any] | N
     return [(str(node), None)]
 
 
-def _yjs_element_text(el: XmlElement) -> str:
+def _yjs_element_text(el: XmlElement, *, include_link_href: bool = True) -> str:
     parts: list[str] = []
     for child in el.children:
         if isinstance(child, XmlText):
@@ -1175,7 +1357,11 @@ def _yjs_element_text(el: XmlElement) -> str:
                     parts.append(chunk)
         elif isinstance(child, XmlElement):
             if child.tag == "link":
-                parts.append(_yjs_element_text(child))
+                inner = _yjs_element_text(child)
+                if include_link_href:
+                    parts.append(_format_link_text(inner, child.attributes.get("href")))
+                else:
+                    parts.append(inner)
             elif child.tag == MENTION_TAG:
                 label = (
                     child.attributes.get("label")
@@ -1268,7 +1454,23 @@ def _yjs_inline_segments(
                     utf8_pos += 1
         elif isinstance(child, XmlElement):
             if child.tag == "link":
-                segments.extend(_yjs_inline_segments(child))
+                group = {"parent": parent, "child_idx": idx, "element": child}
+                inner_segments = _yjs_inline_segments(child)
+                for seg in inner_segments:
+                    seg["link_group"] = group
+                segments.extend(inner_segments)
+                inner_text = "".join(seg["text"] for seg in inner_segments)
+                href = str(child.attributes.get("href") or "").strip()
+                if href:
+                    segments.append(
+                        {
+                            "kind": "link_href",
+                            "parent": parent,
+                            "child_idx": idx,
+                            "text": f" ({href})" if inner_text else href,
+                            "link_group": group,
+                        }
+                    )
             elif child.tag == MENTION_TAG:
                 label = (
                     child.attributes.get("label")
@@ -1330,25 +1532,90 @@ def _apply_yjs_find_replace(
     search_from = 0
     while True:
         segments = _yjs_inline_segments(el)
-        spans: list[tuple[int, int, dict[str, Any]]] = []
+        spans: list[dict[str, Any]] = []
+        groups: dict[int, dict[str, Any]] = {}
         cursor = 0
         for seg in segments:
-            end = cursor + len(seg["text"])
-            spans.append((cursor, end, seg))
-            cursor = end
+            seg_end = cursor + len(seg["text"])
+            spans.append({"start": cursor, "end": seg_end, "seg": seg})
+            group = seg.get("link_group")
+            if group is not None:
+                group_id = id(group)
+                info = groups.get(group_id)
+                if info is None:
+                    groups[group_id] = {
+                        "group": group,
+                        "start": cursor,
+                        "end": seg_end,
+                    }
+                else:
+                    info["start"] = min(info["start"], cursor)
+                    info["end"] = max(info["end"], seg_end)
+            cursor = seg_end
         full_text = "".join(seg["text"] for seg in segments)
         match_start = full_text.find(needle, search_from)
         if match_start < 0:
             break
         match_end = match_start + len(needle)
-
         overlapping = [
-            span for span in spans if span[1] > match_start and span[0] < match_end
+            span
+            for span in spans
+            if span["end"] > match_start and span["start"] < match_end
         ]
+        if not overlapping:
+            break
+
+        for span in overlapping:
+            seg = span["seg"]
+            if seg["kind"] == "atomic" and not (
+                match_start <= span["start"] and match_end >= span["end"]
+            ):
+                raise _validation_error(
+                    "find",
+                    "match partially overlaps an atomic inline node; "
+                    "replace the entire token instead",
+                )
+
+        full_groups: dict[int, dict[str, Any]] = {}
+        for span in overlapping:
+            seg = span["seg"]
+            group = seg.get("link_group")
+            if group is None:
+                continue
+            group_id = id(group)
+            info = groups[group_id]
+            if match_start <= info["start"] and match_end >= info["end"]:
+                full_groups[group_id] = info
+            elif seg["kind"] == "link_href":
+                raise _validation_error(
+                    "find",
+                    "match partially overlaps a link URL; "
+                    "replace the entire link text instead",
+                )
+
+        first_span = overlapping[0]
+        first_group = first_span["seg"].get("link_group")
+        handled_groups: set[int] = set()
         # Apply from end to start so UTF-8 byte offsets and child indices stay valid.
-        for pos in range(len(overlapping) - 1, -1, -1):
-            seg_start, _seg_end, seg = overlapping[pos]
-            is_first = pos == 0
+        for span in reversed(overlapping):
+            seg = span["seg"]
+            group = seg.get("link_group")
+            if group is not None and id(group) in full_groups:
+                group_id = id(group)
+                if group_id in handled_groups:
+                    continue
+                handled_groups.add(group_id)
+                parent_el: XmlElement = group["parent"]
+                child_idx: int = group["child_idx"]
+                is_first = first_group is group
+                if is_first and replacement:
+                    parent_el.children[child_idx] = XmlText(replacement)
+                else:
+                    del parent_el.children[child_idx]
+                continue
+
+            seg_start = span["start"]
+            is_first = span is first_span
             insert_text = replacement if is_first else ""
             if seg["kind"] == "text":
                 seg_text = seg["text"]
@@ -1365,18 +1632,18 @@ def _apply_yjs_find_replace(
                     xml_text.insert(del_start, insert_text, seg["attrs"])
             else:
                 parent_el: XmlElement = seg["parent"]
-                child_idx: int = seg["child_idx"]
+                child_idx = seg["child_idx"]
                 del parent_el.children[child_idx]
                 if insert_text:
                     parent_el.children.insert(child_idx, XmlText(insert_text))
 
-        # Remove any link wrapper emptied by the edit.
+        # Remove any link wrapper emptied by the edit (ignore its URL suffix).
         for idx in range(len(el.children) - 1, -1, -1):
             child = el.children[idx]
             if (
                 isinstance(child, XmlElement)
                 and child.tag == "link"
-                and not _yjs_element_text(child)
+                and not _yjs_element_text(child, include_link_href=False)
             ):
                 del el.children[idx]
 
@@ -1463,11 +1730,31 @@ def _apply_yjs_update_block(
                 mime=str(op_item.get("mime", attrs.get("mime") or "")),
             )
     elif new_type == "table":
+        existing_header_row: bool | None = None
+        if existing_el is not None and existing_el.tag == "table":
+            first_row = next(
+                (
+                    row
+                    for row in existing_el.children
+                    if isinstance(row, XmlElement) and row.tag == "tableRow"
+                ),
+                None,
+            )
+            if first_row is not None:
+                existing_header_row = any(
+                    isinstance(cell, XmlElement) and cell.tag == "tableHeader"
+                    for cell in first_row.children
+                )
+        header_row_value = (
+            op_item["header_row"]
+            if "header_row" in op_item
+            else (existing_header_row if existing_header_row is not None else True)
+        )
         spec = _normalize_single_block(
             {
                 "type": "table",
                 "rows": op_item.get("rows"),
-                "header_row": op_item.get("header_row", True),
+                "header_row": header_row_value,
             },
             field_name="operations",
         )
@@ -1635,6 +1922,7 @@ def apply_operations_to_yjs(
                     op_item.get("paragraphs"),
                     resolved_assets=resolved_assets,
                 )
+                _validate_operation_block_count(specs, "blocks")
                 while len(group.children) > 0:
                     del group.children[0]
                 for spec in specs:
@@ -1642,7 +1930,18 @@ def apply_operations_to_yjs(
 
     delta = ydoc.get_update(before_sv)
     total_blocks = len(blocks_from_yjs(ydoc.get_update(), include_agent_tasks=True))
+    _validate_document_block_count(total_blocks)
     return delta, total_blocks, len(ops)
+
+
+def merge_yjs_state(state: bytes, delta: bytes) -> bytes:
+    """Return the full Yjs state after applying ``delta`` to ``state``."""
+    ydoc = Doc()
+    if state:
+        ydoc.apply_update(state)
+    if delta:
+        ydoc.apply_update(delta)
+    return ydoc.get_update()
 
 
 def _metadata_for_type_and_props(

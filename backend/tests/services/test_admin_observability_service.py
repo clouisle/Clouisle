@@ -492,6 +492,31 @@ async def test_pending_task_rows_lists_each_registered_task(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_pending_task_rows_keep_same_task_on_another_queue(monkeypatch):
+    task = "app.tasks.agent.run_agent_task"
+    redis = SimpleNamespace(
+        lrange=AsyncMock(
+            return_value=[json.dumps({"headers": {"task": task}}).encode()]
+        )
+    )
+    monkeypatch.setattr(admin_observability, "get_redis", AsyncMock(return_value=redis))
+    monkeypatch.setattr(
+        admin_observability,
+        "_worker_task_catalog",
+        lambda: ((task, "agent"), (task, "bot_coordinator")),
+    )
+
+    rows = await admin_observability._pending_task_rows(
+        [{"queue": "bot_coordinator", "pending": 1}]
+    )
+
+    assert rows == [
+        {"task": task, "queue": "bot_coordinator", "pending": 1},
+        {"task": task, "queue": "agent", "pending": 0},
+    ]
+
+
+@pytest.mark.asyncio
 async def test_pending_task_rows_caps_scans_across_queues(monkeypatch):
     task = "app.tasks.example"
 

@@ -363,6 +363,7 @@ async def _prepare_add_team_member_approval(
     return BotPlatformApprovalPlan(
         team_id=team.id,
         preview={
+            "action": "add_team_member",
             "team_id": str(team.id),
             "team_name": team.name,
             "user_id": str(target.id),
@@ -451,6 +452,7 @@ async def _prepare_update_team_member_role_approval(
     return BotPlatformApprovalPlan(
         team_id=team.id,
         preview={
+            "action": "update_team_member_role",
             "team_id": str(team.id),
             "team_name": team.name,
             "user_id": str(target.id),
@@ -542,6 +544,7 @@ async def _prepare_remove_team_member_approval(
     return BotPlatformApprovalPlan(
         team_id=team.id,
         preview={
+            "action": "remove_team_member",
             "team_id": str(team.id),
             "team_name": team.name,
             "user_id": str(target.id),
@@ -556,8 +559,9 @@ async def _exec_remove_team_member(
 ) -> str:
     team, target, membership = await _validate_remove_member_request(args, ctx)
     audit_before = AuditLogService.snapshot(membership, "team_member")
-    await remove_user_from_team_projects(team.id, target.id)
+    role = _enum_str(membership.role)
     await membership.delete()
+    await remove_user_from_team_projects(team.id, target.id)
     await AuditLogService.log(
         user=ctx.user,
         action="remove_team_member",
@@ -571,7 +575,7 @@ async def _exec_remove_team_member(
         metadata={
             "removed_user_id": str(target.id),
             "removed_username": target.username,
-            "role": _enum_str(membership.role),
+            "role": role,
             "source": "colsland_bot",
         },
     )
@@ -626,7 +630,7 @@ for _spec in (
         display_name_key="tool_platform_remove_team_member",
         build_schema=_remove_team_member_schema,
         execute=_exec_remove_team_member,
-        required_permission="team:manage",
+        required_permission="team:read",
         requires_approval=True,
         prepare_approval=_prepare_remove_team_member_approval,
     ),

@@ -1,4 +1,4 @@
-// GENERATED — 2026-12-09T06:04:00.658Z
+// GENERATED — 2026-12-29T14:53:20.944Z
 // Source: i18n/en/models.json
 export type ModelsMessages = {
   models: {
@@ -119,6 +119,7 @@ export type ModelsMessages = {
     deepseekReasoningEffortHint: string
     xaiReasoningEffortHint: string
     reasoningEffortDefault: string
+    reasoningEffortUnsupported: string
     reasoningEffortNone: string
     reasoningEffortXhigh: string
     reasoningEffortMinimal: string
@@ -148,6 +149,7 @@ export type ModelsMessages = {
     selectModelTypeFirst: string
     imageSettings: string
     defaultImageSize: string
+    invalidCustomImageSize: string
     selectSize: string
     defaultImageStyle: string
     selectStyle: string

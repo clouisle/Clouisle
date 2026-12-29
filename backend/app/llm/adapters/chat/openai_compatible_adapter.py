@@ -385,7 +385,7 @@ class OpenAICompatibleAdapter(BaseChatAdapter):
                 options["reasoning_effort"] = effort
         elif provider == "minimax":
             model = self.model_id.lower()
-            if effort and model.startswith(
+            if effort and enabled is not False and model.startswith(
                 ("minimax-m4", "minimax-m3.1", "deepseek-flash")
             ):
                 if effort != "none" or model.startswith("deepseek-flash"):

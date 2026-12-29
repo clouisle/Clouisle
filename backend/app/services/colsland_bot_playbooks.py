@@ -33,8 +33,6 @@ _APP_AUTHORING_PERMS = (
     "skill:create",
 )
 
-_ADMIN_PREFIX = "admin:"
-
 _PLAYBOOKS: dict[str, dict[str, str]] = {
     "navigation": {
         "title": "Platform tool navigation & conventions",
@@ -138,13 +136,9 @@ def _user_can_view_topic(user: User, topic: str) -> bool:
             user_has_global_permission(user, perm) for perm in _APP_AUTHORING_PERMS
         )
     if topic == "admin-ops":
-        roles = getattr(user, "roles", None) or []
-        for role in roles:
-            for perm in getattr(role, "permissions", None) or []:
-                code = getattr(perm, "code", "")
-                if isinstance(code, str) and code.startswith(_ADMIN_PREFIX):
-                    return True
-        return False
+        return user_has_global_permission(user, "*") or user_has_global_permission(
+            user, "audit:read"
+        )
     return False
 
 
@@ -230,7 +224,6 @@ register_bot_platform_tool(
         display_name_key="tool_platform_get_guide",
         build_schema=_get_guide_schema,
         execute=_exec_get_guide,
-        tier="core",
         clearable_after_idle=True,
     )
 )

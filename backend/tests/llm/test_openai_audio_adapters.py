@@ -345,6 +345,28 @@ async def test_azure_v1_stt_uses_real_file_metadata_and_gpt_transcribe_fields():
 
 
 @pytest.mark.anyio
+async def test_stt_normalizes_language_objects_to_codes():
+    settings = model("gpt-transcribe")
+    response = SimpleNamespace(
+        status_code=200,
+        json=lambda: {
+            "text": "Hello",
+            "languages": [{"code": "en"}, {"code": "fr"}, "de", None, {}],
+        },
+    )
+    client = AsyncClient(response)
+    with patch(
+        "app.llm.adapters.audio.openai_stt.httpx2.AsyncClient", return_value=client
+    ):
+        result = await OpenAISTTAdapter(settings).transcribe(
+            STTRequest(audio=AudioContent(base64="YQ=="))
+        )
+    assert result.languages == ["en", "fr", "de"]
+    assert OpenAISTTAdapter._normalize_languages("en") is None
+    assert OpenAISTTAdapter._normalize_languages([]) is None
+
+
+@pytest.mark.anyio
 async def test_diarization_keeps_speakers_and_whisper_subtitles_are_plain_text():
     client = AsyncClient(
         SimpleNamespace(

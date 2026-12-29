@@ -11,7 +11,7 @@ from app.api.v1.endpoints import agents as agents_api
 from app.api.v1.endpoints import workflows as workflows_api
 from app.core.i18n import t
 from app.models.agent import Agent, AgentStatus, Message
-from app.models.agent_run import AgentRun, AgentRunStatus
+from app.models.agent_run import AgentRun, AgentRunInputKind, AgentRunStatus
 from app.models.user import User
 from app.models.workflow import (
     PauseRequestStatus,
@@ -25,6 +25,7 @@ from app.schemas.agent import ChatRequest
 from app.schemas.response import BusinessError, ResponseCode
 from app.schemas.workflow import WorkflowRunRequest
 from app.services.agent_run_store import (
+    enqueue_input,
     stop_queued_run,
     stop_waiting_run,
     transition_run_if_status,
@@ -1236,16 +1237,28 @@ async def _exec_cancel_agent_run(
 
     cancelled = False
     if run.status == AgentRunStatus.WAITING:
-        await stop_waiting_run(run.id)
-        cancelled = True
+        stopped = await stop_waiting_run(run.id)
+        cancelled = stopped is not None
     elif run.status == AgentRunStatus.QUEUED:
-        await stop_queued_run(run.id)
-        cancelled = True
+        stopped = await stop_queued_run(run.id)
+        cancelled = stopped is not None
+        if cancelled and getattr(stopped, "celery_task_id", None):
+            try:
+                from app.core.celery import celery_app
+
+                celery_app.control.revoke(stopped.celery_task_id, terminate=True)
+            except Exception:
+                pass
     elif run.status == AgentRunStatus.RUNNING:
         updated = await transition_run_if_status(
             run, AgentRunStatus.RUNNING, AgentRunStatus.STOPPING
         )
         cancelled = updated is not None
+        if cancelled:
+            await enqueue_input(run_id=run.id, kind=AgentRunInputKind.STOP)
+    elif run.status == AgentRunStatus.STOPPING:
+        await enqueue_input(run_id=run.id, kind=AgentRunInputKind.STOP)
+        cancelled = True
 
     refreshed = await AgentRun.get_or_none(id=run.id)
     status_str = (

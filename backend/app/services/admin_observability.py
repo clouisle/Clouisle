@@ -1238,11 +1238,10 @@ async def _pending_task_rows(
         {"task": task, "queue": queue, "pending": pending}
         for (task, queue), pending in counts.items()
     ]
-    queued_tasks = {task for task, _queue in counts}
     rows.extend(
         {"task": task, "queue": queue, "pending": 0}
         for task, queue in catalog
-        if task not in queued_tasks
+        if (task, queue) not in counts
     )
     return sorted(rows, key=lambda row: (-row["pending"], row["task"], row["queue"]))
 

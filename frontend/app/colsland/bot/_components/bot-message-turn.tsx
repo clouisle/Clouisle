@@ -279,6 +279,82 @@ function BotTraceDisclosure({ parts }: { parts: MessagePart[] }) {
   )
 }
 
+function BotLinkedActivityCards({
+  activities,
+  onOpenActivityPanel,
+}: {
+  activities: BotActivity[]
+  onOpenActivityPanel?: () => void
+}) {
+  const t = useTranslations('platform.colslandBot')
+  if (activities.length === 0) return null
+
+  return (
+    <div className="flex w-full max-w-[88%] flex-col gap-1.5 sm:max-w-[78%]">
+      {activities.map((activity) => {
+        const active = activity.status === 'queued' || activity.status === 'running'
+        const waiting =
+          activity.status === 'waiting_approval' ||
+          activity.status === 'waiting_input'
+        const statusText =
+          activity.status === 'queued'
+            ? t('activityStatusQueued')
+            : activity.status === 'running'
+              ? t('activityStatusRunning')
+              : activity.status === 'waiting_approval'
+                ? t('activityStatusWaitingApproval')
+                : activity.status === 'waiting_input'
+                  ? t('activityStatusWaitingInput')
+                  : activity.status === 'failed'
+                    ? t('activityStatusFailed')
+                    : activity.status === 'cancelled'
+                      ? t('activityStatusCancelled')
+                      : t('activityStatusCompleted')
+        return (
+          <button
+            key={activity.id}
+            type="button"
+            data-testid="bot-inline-activity-card"
+            onClick={onOpenActivityPanel}
+            className="flex w-full items-center gap-2.5 rounded-2xl border border-border/70 bg-background px-3.5 py-2 text-left transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            {active && (
+              <Loader2
+                className="size-3.5 shrink-0 animate-spin text-muted-foreground"
+                aria-hidden="true"
+              />
+            )}
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-[13px] font-medium text-foreground">
+                {activity.title}
+              </p>
+              <p
+                className={cn(
+                  'truncate text-[12px]',
+                  activity.status === 'failed'
+                    ? 'text-destructive'
+                    : waiting
+                      ? 'text-amber-600 dark:text-amber-400'
+                      : 'text-muted-foreground',
+                )}
+              >
+                {statusText}
+                {activity.progress_summary
+                  ? ` · ${activity.progress_summary}`
+                  : ''}
+              </p>
+            </div>
+            <ChevronRight
+              className="size-3.5 shrink-0 text-muted-foreground"
+              aria-hidden="true"
+            />
+          </button>
+        )
+      })}
+    </div>
+  )
+}
+
 export interface BotMessageTurnProps {
   message: ChatMessage
   isLastAssistant?: boolean
@@ -446,6 +522,13 @@ export function BotMessageTurn({
           )
         )}
 
+        {!editing && linkedActivities.length > 0 && (
+          <BotLinkedActivityCards
+            activities={linkedActivities}
+            onOpenActivityPanel={onOpenActivityPanel}
+          />
+        )}
+
         {!editing && (
           <div className="flex items-center gap-1 pr-1 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
             {cleanText.trim() && (
@@ -547,71 +630,10 @@ export function BotMessageTurn({
     >
       <BotTraceDisclosure parts={message.parts} />
 
-      {linkedActivities.length > 0 && (
-        <div className="flex w-full max-w-[88%] flex-col gap-1.5 sm:max-w-[78%]">
-          {linkedActivities.map((activity) => {
-            const active =
-              activity.status === 'queued' || activity.status === 'running'
-            const waiting =
-              activity.status === 'waiting_approval' ||
-              activity.status === 'waiting_input'
-            const statusText =
-              activity.status === 'queued'
-                ? t('activityStatusQueued')
-                : activity.status === 'running'
-                  ? t('activityStatusRunning')
-                  : activity.status === 'waiting_approval'
-                    ? t('activityStatusWaitingApproval')
-                    : activity.status === 'waiting_input'
-                      ? t('activityStatusWaitingInput')
-                      : activity.status === 'failed'
-                        ? t('activityStatusFailed')
-                        : activity.status === 'cancelled'
-                          ? t('activityStatusCancelled')
-                          : t('activityStatusCompleted')
-            return (
-              <button
-                key={activity.id}
-                type="button"
-                data-testid="bot-inline-activity-card"
-                onClick={onOpenActivityPanel}
-                className="flex w-full items-center gap-2.5 rounded-2xl border border-border/70 bg-background px-3.5 py-2 text-left transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              >
-                {active && (
-                  <Loader2
-                    className="size-3.5 shrink-0 animate-spin text-muted-foreground"
-                    aria-hidden="true"
-                  />
-                )}
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-[13px] font-medium text-foreground">
-                    {activity.title}
-                  </p>
-                  <p
-                    className={cn(
-                      'truncate text-[12px]',
-                      activity.status === 'failed'
-                        ? 'text-destructive'
-                        : waiting
-                          ? 'text-amber-600 dark:text-amber-400'
-                          : 'text-muted-foreground',
-                    )}
-                  >
-                    {statusText}
-                    {activity.progress_summary
-                      ? ` · ${activity.progress_summary}`
-                      : ''}
-                  </p>
-                </div>
-                <ChevronRight
-                  className="size-3.5 shrink-0 text-muted-foreground"
-                  aria-hidden="true"
-                />
-              </button>
-            )
-          })}
-        </div>
-      )}
+      <BotLinkedActivityCards
+        activities={linkedActivities}
+        onOpenActivityPanel={onOpenActivityPanel}
+      />
 
       {contentBlocks.map((block) => {
         if (block.kind === 'text') {

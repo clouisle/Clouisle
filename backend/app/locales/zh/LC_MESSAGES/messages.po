@@ -4937,6 +4937,18 @@ msgstr "{count} 个后台任务已结束"
 msgid "bot_activity_workflow_steer_unsupported"
 msgstr "运行中的工作流活动暂不支持追加指令，请先取消或等待其完成后再继续。"
 
+msgid "bot_activity_progress_running"
+msgstr "正在执行任务…"
+
+msgid "bot_activity_waiting_detail"
+msgstr "等待处理：{tool_name}"
+
+msgid "bot_activity_waiting_user_input"
+msgstr "用户输入"
+
+msgid "bot_activity_timeout"
+msgstr "任务执行超时。"
+
 msgid "invalid_request"
 msgstr "无效的请求"
 

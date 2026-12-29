@@ -988,3 +988,97 @@ async def test_batch_delete_authorization_and_persistence_boundaries():
             [target.id], user(superuser=True)
         )
     assert conversation_filter.call_count == 1
+
+
+@pytest.mark.anyio
+async def test_admin_conversation_queries_exclude_internal_workers():
+    agent_id = uuid4()
+    current_user = user(superuser=True)
+    accessible = [agent_id]
+
+    list_query = Query(result=[], count=0)
+    with (
+        patch.object(
+            conversations, "get_user_team_agent_ids", AsyncMock(return_value=accessible)
+        ),
+        patch.object(
+            conversations.Conversation, "filter", return_value=list_query
+        ) as list_filter,
+    ):
+        await conversations.list_all_conversations(
+            team_id=None,
+            agent_id=None,
+            user_id=None,
+            search=None,
+            untitled_only=False,
+            page=1,
+            page_size=20,
+            current_user=current_user,
+        )
+    assert list_filter.call_args.kwargs["is_internal_worker"] is False
+
+    conv_query = Query(count=0, values_list=[])
+    stats_query = Query(values=[])
+    with (
+        patch.object(
+            conversations, "get_user_team_agent_ids", AsyncMock(return_value=accessible)
+        ),
+        patch.object(
+            conversations.Conversation,
+            "filter",
+            side_effect=[conv_query, stats_query],
+        ) as stats_filter,
+        patch.object(conversations.Message, "filter", return_value=Query(count=0)),
+        patch.object(conversations.Agent, "filter", return_value=Query(values=[])),
+    ):
+        await conversations.get_conversation_stats(
+            team_id=None, current_user=current_user
+        )
+    assert len(stats_filter.call_args_list) == 2
+    assert all(
+        call.kwargs.get("is_internal_worker") is False
+        for call in stats_filter.call_args_list
+    )
+
+    conv_query = Query(values=[])
+    with (
+        patch.object(
+            conversations, "get_user_team_agent_ids", AsyncMock(return_value=accessible)
+        ),
+        patch.object(
+            conversations.Conversation, "filter", return_value=conv_query
+        ) as trends_filter,
+    ):
+        await conversations.get_conversation_trends(
+            team_id=None, period="7d", current_user=current_user
+        )
+    assert trends_filter.call_args.kwargs["is_internal_worker"] is False
+
+    with patch.object(
+        conversations.Conversation, "filter", return_value=Query(first=None)
+    ) as single_delete_filter:
+        with pytest.raises(BusinessError) as exc:
+            await conversations.delete_conversation_admin(
+                uuid4(), user(superuser=True)
+            )
+    assert (exc.value.code, exc.value.status_code) == (
+        ResponseCode.CONVERSATION_NOT_FOUND,
+        404,
+    )
+    assert single_delete_filter.call_args.kwargs["is_internal_worker"] is False
+
+    owned = conversation(user_id=current_user.id)
+    with (
+        patch.object(
+            conversations.Conversation,
+            "filter",
+            side_effect=[Query(result=[owned]), Query(delete=1)],
+        ) as batch_filter,
+        patch.object(conversations.Agent, "filter", return_value=Query()),
+    ):
+        await conversations.batch_delete_conversations([owned.id], current_user)
+    assert len(batch_filter.call_args_list) == 2
+    assert all(
+        call.kwargs.get("is_internal_worker") is False
+        for call in batch_filter.call_args_list
+    )

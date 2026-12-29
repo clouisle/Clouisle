@@ -37,7 +37,7 @@ from app.collab.store import append_update, build_state
 from app.core.i18n import t
 from app.core.timezone import now_utc
 from app.models.agent import Agent, AgentStatus, AgentVisibility
-from app.models.asset import AssetScopeType, AssetStatus
+from app.models.asset import Asset, AssetScopeType, AssetStatus
 from app.models.colsland import (
     Project,
     ProjectAgent,
@@ -70,6 +70,7 @@ from app.services.colsland_bot_doc_edit import (
     extract_block_metadata_from_json,
     extract_block_metadata_from_yjs,
     extract_referenced_asset_ids,
+    merge_yjs_state,
     normalize_block_inputs,
 )
 from app.services.media_signing import sign_media_url
@@ -200,6 +201,7 @@ async def _load_document_blocks_with_version(
     else:
         source_blocks = blocks_from_json(document.content, include_agent_tasks=True)
         meta_map = extract_block_metadata_from_json(document.content)
+        update_id = int(document.revision or 0)
     blocks = await resolve_agent_result_blocks(
         source_blocks, document_id=document.id, project_id=project_id
     )
@@ -369,30 +371,100 @@ async def _resolve_project_media_assets(
     return resolved
 
 
+def _collect_yjs_media_refs(state: bytes) -> tuple[set[UUID], set[str]]:
+    asset_ids: set[UUID] = set()
+    storage_keys: set[str] = set()
+    for block in blocks_from_yjs(state, include_agent_tasks=True):
+        media = block.get("media")
+        if not isinstance(media, list):
+            continue
+        for entry in media:
+            if not isinstance(entry, dict):
+                continue
+            raw_id = entry.get("asset_id")
+            if isinstance(raw_id, str) and raw_id:
+                try:
+                    asset_ids.add(UUID(raw_id))
+                except ValueError:
+                    pass
+            key = entry.get("storage_key")
+            if isinstance(key, str) and key:
+                storage_keys.add(key)
+    return asset_ids, storage_keys
+
+
 async def _record_yjs_document_media(
     document_id: UUID,
     project_id: UUID,
-    resolved_assets: dict[str, dict[str, Any]],
+    resolved_assets: dict[str, dict[str, Any]] | None = None,
     *,
+    state: bytes | None = None,
     using_db: Any = None,
 ) -> None:
-    """Keep ProjectDocumentMedia usage tracking updated after Yjs media edits."""
-    seen_ids: set[UUID] = set()
-    for meta in resolved_assets.values():
+    """Reconcile ProjectDocumentMedia rows after a Yjs media edit.
+
+    When ``state`` is supplied the full Yjs state is authoritative: rows for
+    removed assets are deleted and only visible referenced assets remain,
+    matching the JSON ``_sync_document_media`` behavior. Without ``state`` the
+    legacy add-only behavior is retained for direct callers and tests.
+    """
+    resolved_ids: set[UUID] = set()
+    for meta in (resolved_assets or {}).values():
         try:
-            aid = UUID(str(meta["asset_id"]))
-        except (KeyError, ValueError):
+            resolved_ids.add(UUID(str(meta["asset_id"])))
+        except (KeyError, TypeError, ValueError):
             continue
-        if aid in seen_ids:
-            continue
-        seen_ids.add(aid)
-        await ProjectDocumentMedia.get_or_create(
+
+    if state is None:
+        for aid in resolved_ids:
+            await ProjectDocumentMedia.get_or_create(
+                document_id=document_id,
+                project_id=project_id,
+                asset_id=aid,
+                defaults={"id": uuid4()},
+                using_db=using_db,
+            )
+        return
+
+    desired_ids, storage_keys = _collect_yjs_media_refs(state)
+    desired_ids |= resolved_ids
+    if storage_keys:
+        desired_ids |= set(
+            await Asset.filter(storage_key__in=storage_keys)
+            .using_db(using_db)
+            .values_list("id", flat=True)
+        )
+    if desired_ids:
+        visible = set(
+            await ProjectAsset.filter(
+                project_id=project_id,
+                asset_id__in=desired_ids,
+                deleted_at__isnull=True,
+            )
+            .using_db(using_db)
+            .values_list("asset_id", flat=True)
+        )
+        desired_ids &= visible
+
+    existing = set(
+        await ProjectDocumentMedia.filter(document_id=document_id)
+        .using_db(using_db)
+        .values_list("asset_id", flat=True)
+    )
+    if existing == desired_ids:
+        return
+    await (
+        ProjectDocumentMedia.filter(document_id=document_id)
+        .using_db(using_db)
+        .delete()
+    )
+    for asset_id in desired_ids:
+        await ProjectDocumentMedia(
+            id=uuid4(),
             document_id=document_id,
             project_id=project_id,
-            asset_id=aid,
-            defaults={"id": uuid4()},
-            using_db=using_db,
-        )
+            asset_id=asset_id,
+        ).save(using_db=using_db)
 
 
 # ---------------------------------------------------------------------------
@@ -442,7 +514,7 @@ def _list_todos_schema(_user: User) -> dict[str, Any]:
                     },
                     "due": {
                         "type": "string",
-                        "enum": ["today", "upcoming", "overdue", "none"],
+                        "enum": ["overdue", "today", "week", "none"],
                         "description": "Optional due date bucket filter.",
                     },
                     "limit": {
@@ -881,21 +953,26 @@ async def _exec_list_projects(
     raw_items = (page.items if hasattr(page, "items") else page.get("items", []))[
         offset : offset + limit
     ]
-    items = [
-        {
-            "id": str(item.get("id")),
-            "name": item.get("name"),
-            "description": _truncate_text(
-                item.get("description"), _TODO_DESC_MAX_CHARS
-            ),
-            "team_id": str(item["team_id"]) if item.get("team_id") else None,
-            "team_name": item.get("team_name"),
-            "my_role": item.get("my_role"),
-            "document_count": item.get("document_count", 0),
-            "asset_count": item.get("asset_count", 0),
-        }
-        for item in raw_items
-    ]
+    items = []
+    for item in raw_items:
+        team_obj = item.get("team") if isinstance(item.get("team"), dict) else {}
+        raw_team_id = item.get("team_id") or team_obj.get("id")
+        team_id_value = str(raw_team_id) if raw_team_id else None
+        team_name = item.get("team_name") or team_obj.get("name")
+        items.append(
+            {
+                "id": str(item.get("id")),
+                "name": item.get("name"),
+                "description": _truncate_text(
+                    item.get("description"), _TODO_DESC_MAX_CHARS
+                ),
+                "team_id": team_id_value,
+                "team_name": team_name,
+                "my_role": item.get("my_role"),
+                "document_count": item.get("document_count", 0),
+                "asset_count": item.get("asset_count", 0),
+            }
+        )
     total = page.total if hasattr(page, "total") else page.get("total", len(items))
     consumed = offset + len(items)
     has_more = consumed < total
@@ -1051,6 +1128,12 @@ def _read_document_schema(_user: User) -> dict[str, Any]:
                     "project_id": {"type": "string", "description": "Project UUID."},
                     "document_id": {"type": "string", "description": "Document UUID."},
                     "offset_blocks": {"type": "integer", "minimum": 0, "default": 0},
+                    "offset_chars": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "default": 0,
+                        "description": "Character offset within the block at offset_blocks (continue with next_offset_chars).",
+                    },
                     "max_blocks": {
                         "type": "integer",
                         "minimum": 1,
@@ -1078,6 +1161,9 @@ async def _exec_read_document(
     offset_blocks = _clamp_int(
         arguments.get("offset_blocks"), default=0, minimum=0, maximum=100_000
     )
+    offset_chars = _clamp_int(
+        arguments.get("offset_chars"), default=0, minimum=0, maximum=10_000_000
+    )
     max_blocks = _clamp_int(
         arguments.get("max_blocks"), default=40, minimum=1, maximum=100
     )
@@ -1101,23 +1187,37 @@ async def _exec_read_document(
     sliced: list[dict[str, Any]] = []
     used_chars = 0
     truncated = False
-    for block in all_blocks[offset_blocks:]:
+    next_offset: int | None = None
+    next_char_offset: int | None = None
+    block_index = offset_blocks
+    while block_index < total_blocks:
         if len(sliced) >= max_blocks:
             truncated = True
+            next_offset = block_index
             break
+        block = all_blocks[block_index]
         block_text = str(block.get("text") or "")
-        next_chars = used_chars + len(block_text)
-        if sliced and next_chars > max_chars:
+        start_char = offset_chars if block_index == offset_blocks else 0
+        if start_char > len(block_text):
+            start_char = len(block_text)
+        remaining_text = block_text[start_char:]
+        if not remaining_text and start_char > 0 and block_index == offset_blocks:
+            # Character cursor landed exactly at the end of this block; continue
+            # with the next block instead of returning an empty slice.
+            block_index += 1
+            continue
+        remaining_budget = max_chars - used_chars
+        if sliced and len(remaining_text) > remaining_budget:
             truncated = True
+            next_offset = block_index
+            if start_char > 0:
+                next_char_offset = start_char
             break
+        chunk = remaining_text[:remaining_budget]
         entry: dict[str, Any] = {
             "id": block.get("id"),
             "type": block.get("type"),
-            "text": (
-                block_text[:max_chars]
-                if not sliced and len(block_text) > max_chars
-                else block_text
-            ),
+            "text": chunk,
             "depth": block.get("depth", 0),
             "level": block.get("level"),
         }
@@ -1135,12 +1235,18 @@ async def _exec_read_document(
             if extra_key in block:
                 entry[extra_key] = block[extra_key]
         sliced.append(entry)
-        used_chars += len(sliced[-1]["text"])
-        if len(block_text) > len(sliced[-1]["text"]):
+        used_chars += len(chunk)
+        if len(chunk) < len(remaining_text):
             truncated = True
+            next_offset = block_index
+            next_char_offset = start_char + len(chunk)
+            break
+        block_index += 1
+        if len(sliced) >= max_blocks and block_index < total_blocks:
+            truncated = True
+            next_offset = block_index
             break
 
-    next_offset = offset_blocks + len(sliced) if truncated else None
     return json.dumps(
         {
             "project_id": str(access.project.id),
@@ -1150,9 +1256,11 @@ async def _exec_read_document(
             "latest_update_id": latest_update_id,
             "total_blocks": total_blocks,
             "offset_blocks": offset_blocks,
+            "offset_chars": offset_chars,
             "returned_blocks": len(sliced),
             "truncated": truncated,
-            "next_offset_blocks": next_offset,
+            "next_offset_blocks": next_offset if truncated else None,
+            "next_offset_chars": next_char_offset if truncated else None,
             "blocks": sliced,
         },
         ensure_ascii=False,
@@ -1689,19 +1797,24 @@ async def _exec_edit_document(
                 delta, total_blocks, applied_count = apply_operations_to_yjs(
                     state, operations, resolved_assets=resolved_assets
                 )
+                state_after = merge_yjs_state(state, delta)
+                documents_api._validate_content_size(
+                    blocks_from_yjs(state_after, include_agent_tasks=True)
+                )
                 await append_update(
                     locked_doc.id,
                     delta,
                     source=YUpdateSource.LOCAL_TRANSACTION,
                     author_id=ctx.user.id,
+                    using_db=connection,
                 )
-                if resolved_assets:
-                    await _record_yjs_document_media(
-                        locked_doc.id,
-                        project_id,
-                        resolved_assets,
-                        using_db=connection,
-                    )
+                await _record_yjs_document_media(
+                    locked_doc.id,
+                    project_id,
+                    resolved_assets,
+                    state=state_after,
+                    using_db=connection,
+                )
                 updated_rows = (
                     await ProjectDocument.filter(id=locked_doc.id)
                     .using_db(connection)
@@ -1796,8 +1909,22 @@ async def _exec_edit_document(
 
     # Post-commit side effects: version lookup, live broadcast, and best-effort audit log.
     if mode == "yjs" and delta is not None:
-        _, latest_update_id = await build_state(locked_doc.id)
-        broadcasted = await broadcast_yjs_update(locked_doc.id, delta)
+        try:
+            _, latest_update_id = await build_state(locked_doc.id)
+        except Exception:
+            logger.warning(
+                "Failed to read post-commit version for document %s",
+                locked_doc.id,
+                exc_info=True,
+            )
+        try:
+            broadcasted = await broadcast_yjs_update(locked_doc.id, delta)
+        except Exception:
+            logger.warning(
+                "Failed to broadcast committed document edit %s",
+                locked_doc.id,
+                exc_info=True,
+            )
 
     after_snap = {"title": effective_title}
     try:

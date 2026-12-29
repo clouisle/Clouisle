@@ -35,6 +35,11 @@ def azure_media_endpoint(model: Model, operation: str) -> tuple[str, str | None]
     legacy = "/openai/deployments/" in api_path
     if legacy:
         params["api-version"] = version or "2024-10-21"
+    elif path.endswith(("/openai/v1", "/v1")):
+        if version and version.lower().endswith("preview"):
+            params["api-version"] = version
+        else:
+            params.pop("api-version", None)
     elif version and version != "v1":
         params["api-version"] = version
     url = urlunsplit(

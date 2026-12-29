@@ -69,13 +69,19 @@ async def test_platform_get_guide_permission_scoping_and_rendering():
         plain = await _create_user("plain_guide")
         author = await _create_user("author_guide", permissions=("workflow:read",))
         ops_admin = await _create_user(
-            "ops_guide", permissions=("admin:dashboard:access",)
+            "ops_guide", permissions=("audit:read",)
+        )
+        wildcard_admin = await _create_user("wild_guide", permissions=("*",))
+        dashboard_admin = await _create_user(
+            "dash_guide", permissions=("admin:dashboard:access",)
         )
         superuser = await _create_user("super_guide", is_superuser=True)
 
         _, plain_bot = await ensure_colsland_bot(plain)
         _, author_bot = await ensure_colsland_bot(author)
         _, ops_bot = await ensure_colsland_bot(ops_admin)
+        _, wild_bot = await ensure_colsland_bot(wildcard_admin)
+        _, dash_bot = await ensure_colsland_bot(dashboard_admin)
         _, super_bot = await ensure_colsland_bot(superuser)
 
         # Plain user only sees navigation & workspace.
@@ -128,7 +134,7 @@ async def test_platform_get_guide_permission_scoping_and_rendering():
             "workspace",
         ]
 
-        # Delegated admin permission sees admin-ops.
+        # Delegated audit:read and wildcard permissions see admin-ops.
         ops_guide = json.loads(
             await execute_colsland_bot_platform_tool(
                 "platform_get_guide",
@@ -138,6 +144,24 @@ async def test_platform_get_guide_permission_scoping_and_rendering():
             )
         )
         assert "admin_create_model" in ops_guide["guide"]
+        wild_guide = json.loads(
+            await execute_colsland_bot_platform_tool(
+                "platform_get_guide",
+                {"topic": "admin-ops"},
+                agent=wild_bot,
+                user=wildcard_admin,
+            )
+        )
+        assert "admin_create_model" in wild_guide["guide"]
+        # Other admin:* permissions do not expose admin-ops.
+        assert "error" in json.loads(
+            await execute_colsland_bot_platform_tool(
+                "platform_get_guide",
+                {"topic": "admin-ops"},
+                agent=dash_bot,
+                user=dashboard_admin,
+            )
+        )
 
         # Superuser sees all 4 topics and compact renderer prints raw markdown.
         super_index = json.loads(

@@ -198,6 +198,19 @@ function selectValue(renderer: ReactTestRenderer, value: string, occurrence = 0)
   act(() => select.props.onChange({ target: { value } }))
 }
 
+function reasoningEffortSelect(renderer: ReactTestRenderer) {
+  return selects(renderer).find((select) =>
+    select.findAllByType('option').some((option) => option.props.value === 'default'),
+  )!
+}
+
+function imageQualityOptions(renderer: ReactTestRenderer) {
+  const select = selects(renderer).find((candidate) =>
+    candidate.findAllByType('option').some((option) => option.props.value === 'auto'),
+  )!
+  return select.findAllByType('option').map((option) => option.props.value)
+}
+
 function switchValue(renderer: ReactTestRenderer, index: number, checked: boolean) {
   const switches = renderer.root
     .findAllByProps({ type: 'checkbox' })
@@ -764,6 +777,101 @@ describe('model management dialog', () => {
     }))
   })
 
+  test('saves and tests a legacy model whose hidden reasoning effort has no options', async () => {
+    const renderer = render({
+      model: {
+        id: 'legacy-1', name: 'Legacy', provider: 'custom', model_id: 'legacy-model', model_type: 'chat',
+        base_url: 'https://gateway.example.test', is_enabled: true, is_default: false, has_api_key: true,
+        default_params: { reasoning_effort: 'high' },
+      } as React.ComponentProps<typeof ModelDialog>['model'],
+    })
+
+    expect(selects(renderer).some((select) =>
+      select.findAllByType('option').some((option) => option.props.value === 'default'),
+    )).toBe(false)
+
+    const testButton = renderer.root.findByProps({ 'data-testid': 'admin-model-dialog-test-connection' })
+    await act(async () => testButton.props.onClick())
+    expect(testConnection).toHaveBeenCalledWith('legacy-1')
+
+    await act(async () => renderer.root.findByType('form').props.onSubmit({ preventDefault() {} }))
+    expect(updateModel).toHaveBeenCalledWith('legacy-1', expect.objectContaining({
+      default_params: null,
+      config: null,
+    }))
+  })
+
+  test('keeps visible reasoning effort validation and its inline summary entry', async () => {
+    const renderer = render({
+      model: {
+        id: 'google-1', name: 'Gemini', provider: 'google', model_id: 'gemini-3.1-pro', model_type: 'chat',
+        base_url: 'https://api.google.test', is_enabled: true, is_default: false, has_api_key: true,
+        default_params: { reasoning_effort: 'minimal' },
+      } as React.ComponentProps<typeof ModelDialog>['model'],
+    })
+
+    await act(async () => renderer.root.findByType('form').props.onSubmit({ preventDefault() {} }))
+    expect(updateModel).not.toHaveBeenCalled()
+    const rendered = JSON.stringify(renderer.toJSON())
+    expect(rendered).toContain('reasoningEffortUnsupported')
+    expect(rendered.split('reasoningEffortUnsupported')).toHaveLength(2)
+
+    await act(async () => buttonWithText(renderer, 'testConnection').props.onClick())
+    expect(testConnection).not.toHaveBeenCalled()
+
+    selectValue(renderer, 'low')
+    await act(async () => renderer.root.findByType('form').props.onSubmit({ preventDefault() {} }))
+    expect(updateModel).toHaveBeenCalledWith('google-1', expect.objectContaining({
+      config: { thinking: { level: 'low' } },
+    }))
+  })
+
+  test('uses discovered reasoning levels for the typed model id and clears unsupported effort', async () => {
+    const renderer = render()
+    discoverModels.mockResolvedValue({
+      success: true,
+      message: '2 models found',
+      models: [
+        { id: 'deepseek-flash', name: 'DeepSeek Flash', capabilities: { reasoning_effort_levels: ['low'] } },
+        { id: 'deepseek-v4', name: 'DeepSeek V4', capabilities: { reasoning_effort_levels: ['high'] } },
+      ],
+    })
+    act(() => modelTypeSelect(renderer).props.onChange({ target: { value: 'chat' } }))
+    selectProvider(renderer, 'deepseek')
+    change(renderer, 'apiKey', 'secret')
+
+    await act(async () => {
+      const { promise, resolve } = Promise.withResolvers<void>()
+      setTimeout(resolve, 450)
+      await promise
+    })
+
+    change(renderer, 'modelId', 'deepseek-flash')
+    expect(reasoningEffortSelect(renderer).findAllByType('option').map((option) => option.props.value))
+      .toEqual(['default', 'none', 'low'])
+    selectValue(renderer, 'low')
+    expect(reasoningEffortSelect(renderer).props.value).toBe('low')
+
+    change(renderer, 'modelId', 'deepseek-v4')
+    expect(reasoningEffortSelect(renderer).findAllByType('option').map((option) => option.props.value))
+      .toEqual(['default', 'none', 'high'])
+    expect(reasoningEffortSelect(renderer).props.value).toBe('default')
+  })
+
+  test('uses saved model capabilities for reasoning levels when the current id matches', () => {
+    const renderer = render({
+      model: {
+        id: 'deepseek-saved', name: 'Saved DeepSeek', provider: 'deepseek', model_id: 'deepseek-flash', model_type: 'chat',
+        base_url: 'https://api.deepseek.test', is_enabled: true, is_default: false, has_api_key: true,
+        default_params: { reasoning_effort: 'low' },
+        capabilities: { reasoning_effort_levels: ['high'] },
+      } as React.ComponentProps<typeof ModelDialog>['model'],
+    })
+
+    expect(reasoningEffortSelect(renderer).findAllByType('option').map((option) => option.props.value))
+      .toEqual(['default', 'none', 'high'])
+  })
+
   test('clears default base_url for pika text_to_video models', () => {
     const renderer = render()
     act(() => modelTypeSelect(renderer).props.onChange({ target: { value: 'text_to_video' } }))
@@ -772,12 +880,64 @@ describe('model management dialog', () => {
     expect(input(renderer, 'baseUrl').props.value).toBe('')
   })
 
+  test('matches backend custom OpenAI image size support predicate', () => {
+    const renderer = render()
+    act(() => modelTypeSelect(renderer).props.onChange({ target: { value: 'text_to_image' } }))
+    selectProvider(renderer, 'openai')
+
+    for (const modelId of [
+      'gpt-image-2',
+      'gpt-image-2-preview',
+      'gpt-image-2.5-preview',
+      'gpt-image-2.6-sunburst',
+    ]) {
+      change(renderer, 'modelId', modelId)
+      expect(renderer.root.findAll(
+        (node) => node.type === 'input' && node.props.id === 'defaultImageSize',
+      )).toHaveLength(1)
+    }
+
+    for (const modelId of [
+      'gpt-image-2.5',
+      'gpt-image-2.6',
+      'gpt-image-2.7-preview',
+      'gpt-image-1',
+      'GPT-IMAGE-2',
+    ]) {
+      change(renderer, 'modelId', modelId)
+      expect(renderer.root.findAll(
+        (node) => node.type === 'input' && node.props.id === 'defaultImageSize',
+      )).toHaveLength(0)
+    }
+  })
+
+  test('gates extended OpenAI image quality per responses image_model rules', () => {
+    const renderer = render()
+    act(() => modelTypeSelect(renderer).props.onChange({ target: { value: 'text_to_image' } }))
+    selectProvider(renderer, 'openai_responses')
+    change(renderer, 'modelId', 'gpt-5')
+
+    expect(imageQualityOptions(renderer)).toEqual(['low', 'medium', 'high', 'xhigh', 'max', 'auto'])
+
+    change(renderer, 'defaultParamsExtensionImage', '{"image_model":"gpt-image-2.5-mini"}')
+    expect(imageQualityOptions(renderer)).toEqual(['low', 'medium', 'high', 'xhigh', 'max', 'auto'])
+
+    change(renderer, 'defaultParamsExtensionImage', '{"image_model":"gpt-image-2.6-flare"}')
+    expect(imageQualityOptions(renderer)).toEqual(['low', 'medium', 'high', 'xhigh', 'max', 'auto'])
+
+    change(renderer, 'defaultParamsExtensionImage', '{"image_model":"gpt-image-2.5"}')
+    expect(imageQualityOptions(renderer)).toEqual(['low', 'medium', 'high', 'auto'])
+
+    change(renderer, 'defaultParamsExtensionImage', '{"image_model":"gpt-image-1"}')
+    expect(imageQualityOptions(renderer)).toEqual(['low', 'medium', 'high', 'auto'])
+  })
+
   test('validates custom gpt-image-2 sizes on save and test connection', async () => {
     const renderer = render()
     act(() => modelTypeSelect(renderer).props.onChange({ target: { value: 'text_to_image' } }))
     selectProvider(renderer, 'openai')
     change(renderer, 'name', 'GPT Image 2')
-    change(renderer, 'modelId', 'gpt-image-2.5')
+    change(renderer, 'modelId', 'gpt-image-2.5-preview')
     change(renderer, 'apiKey', 'secret')
     change(renderer, 'defaultImageSize', '1000x1000')
 

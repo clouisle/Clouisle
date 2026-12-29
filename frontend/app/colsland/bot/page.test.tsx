@@ -3,9 +3,10 @@ import React from 'react'
 import { MemoryRouter } from 'react-router-dom'
 import { NextIntlClientProvider } from '@/lib/i18n'
 import { act, create, type ReactTestRenderer } from '@/test-utils/rtl-renderer'
-import { ApiError, authApi, colslandApi, uploadApi, type User } from '@/lib/api'
+import { ApiError, agentsApi, authApi, colslandApi, uploadApi, type User } from '@/lib/api'
 import platformMessages from '@/i18n/en/platform.json'
 import commonMessages from '@/i18n/en/common.json'
+import chatMessages from '@/i18n/en/chat.json'
 
 const router = {
   back: mock(() => {}),
@@ -121,6 +122,13 @@ mock.module('@/components/chat/code-preview-canvas', () => ({
   CodePreviewCanvas: () => <div data-testid="mock-preview-canvas" />,
 }))
 
+mock.module('@/components/tool-interactions', () => ({
+  PendingToolApprovalCard: ({ executionId }: { executionId: string }) => (
+    <div data-testid={`pending-tool-approval-${executionId}`} />
+  ),
+  InteractionRequestCard: () => null,
+}))
+
 mock.module('@/components/ui/dropdown-menu', () => ({
   DropdownMenu: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
   DropdownMenuTrigger: ({ children, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement>) => (
@@ -176,7 +184,11 @@ function renderPage() {
       <NextIntlClientProvider
         locale="en"
         timeZone="UTC"
-        messages={{ ...platformMessages, common: commonMessages.common }}
+        messages={{
+          ...platformMessages,
+          ...chatMessages,
+          common: commonMessages.common,
+        }}
       >
         <ColslandBotPage />
       </NextIntlClientProvider>
@@ -349,7 +361,11 @@ describe('Dedicated Colsland Bot messenger page', () => {
           <NextIntlClientProvider
             locale="en"
             timeZone="UTC"
-            messages={{ ...platformMessages, common: commonMessages.common }}
+            messages={{
+              ...platformMessages,
+              ...chatMessages,
+              common: commonMessages.common,
+            }}
           >
             <ColslandBotPage />
           </NextIntlClientProvider>
@@ -983,5 +999,444 @@ describe('Dedicated Colsland Bot messenger page', () => {
     })
 
     expect(getConversation.mock.calls.length).toBe(2)
+  })
+
+  test('answers a waiting_input ask_user activity through the run answer API and refreshes the activity', async () => {
+    globalThis.localStorage = storage()
+    globalThis.localStorage.setItem('access_token', 'tok')
+    spyOn(authApi, 'getCurrentUser').mockResolvedValue({} as User)
+    spyOn(colslandApi, 'getBot').mockResolvedValue({
+      id: 'bot-1',
+      agent_id: 'agent-ask-1',
+      conversation_id: 'conv-1',
+      name: 'Colsland Bot',
+      created_at: '2026-12-29T00:00:00Z',
+      updated_at: '2026-12-29T00:00:00Z',
+    })
+    getAgent.mockResolvedValue({
+      id: 'agent-ask-1',
+      name: 'Colsland Bot',
+      enable_attachments: false,
+    })
+    getConversation.mockResolvedValue({ messages: [] })
+    const waitingActivity = {
+      id: 'act-ask-1',
+      user_id: 'user-1',
+      bot_conversation_id: 'conv-1',
+      target_type: 'default_worker',
+      status: 'waiting_input',
+      kind: 'task',
+      title: 'Deploy service',
+      artifact_refs: [],
+      callback_status: 'pending',
+      created_at: '2026-12-29T01:00:00Z',
+      pending_interaction: {
+        kind: 'ask_user',
+        run_id: 'run-bg-1',
+        worker_conversation_id: 'worker-conv-1',
+        tool_call_id: 'tc-ask-1',
+        tool_name: 'ask_user',
+        tool_input: {
+          questions: [
+            {
+              id: 'q1',
+              question: 'Which environment?',
+              options: ['Staging', 'Production'],
+              required: true,
+            },
+          ],
+        },
+      },
+    }
+    const listSpy = spyOn(colslandApi, 'listActivities')
+      .mockResolvedValueOnce({ active_count: 1, items: [waitingActivity] })
+      .mockResolvedValueOnce({
+        active_count: 1,
+        items: [
+          {
+            ...waitingActivity,
+            status: 'running',
+            pending_interaction: null,
+          },
+        ],
+      })
+    const answerSpy = spyOn(agentsApi, 'postRunAnswer').mockResolvedValue({} as never)
+    const steerSpy = spyOn(colslandApi, 'steerActivity').mockResolvedValue({} as never)
+    spyOn(colslandApi, 'streamActivities').mockReturnValue({
+      stream: Promise.resolve(new Response('', { status: 503 })),
+      abort: () => {},
+    })
+
+    await act(async () => {
+      renderer = renderPage()
+      await flush()
+    })
+
+    expect(document.body.textContent).toContain('Which environment?')
+    expect(document.querySelector('[data-ask-user-form]')).not.toBeNull()
+
+    const option = Array.from(
+      document.querySelectorAll('[data-ask-user-form] button'),
+    ).find((button) => button.textContent?.trim() === 'Staging') as HTMLButtonElement
+    expect(option).toBeTruthy()
+    await act(async () => {
+      option.click()
+    })
+    const askForm = renderer!.root.findByType('form')
+    await act(async () => {
+      askForm.props.onSubmit({ preventDefault: () => {} })
+      await flush()
+    })
+
+    expect(answerSpy).toHaveBeenCalledWith('agent-ask-1', 'run-bg-1', {
+      tool_call_id: 'tc-ask-1',
+      answers: { q1: 'Staging' },
+    })
+    expect(steerSpy).not.toHaveBeenCalled()
+    expect(listSpy).toHaveBeenCalledTimes(2)
+    expect(listSpy).toHaveBeenLastCalledWith('conv-1')
+    expect(document.querySelector('[data-ask-user-form]')).toBeNull()
+  })
+
+  test('renders interaction cards for all waiting activities without hiding approvals', async () => {
+    globalThis.localStorage = storage()
+    globalThis.localStorage.setItem('access_token', 'tok')
+    spyOn(authApi, 'getCurrentUser').mockResolvedValue({} as User)
+    spyOn(colslandApi, 'getBot').mockResolvedValue({
+      id: 'bot-1',
+      agent_id: 'agent-multi-1',
+      conversation_id: 'conv-1',
+      name: 'Colsland Bot',
+      created_at: '2026-12-29T00:00:00Z',
+      updated_at: '2026-12-29T00:00:00Z',
+    })
+    getAgent.mockResolvedValue({
+      id: 'agent-multi-1',
+      name: 'Colsland Bot',
+      enable_attachments: false,
+    })
+    getConversation.mockResolvedValue({ messages: [] })
+    const baseActivity = {
+      user_id: 'user-1',
+      bot_conversation_id: 'conv-1',
+      target_type: 'default_worker',
+      kind: 'task',
+      artifact_refs: [],
+      callback_status: 'pending',
+      created_at: '2026-12-29T01:00:00Z',
+    }
+    spyOn(colslandApi, 'listActivities').mockResolvedValue({
+      active_count: 3,
+      items: [
+        {
+          ...baseActivity,
+          id: 'act-ask-first',
+          status: 'waiting_input',
+          title: 'Ask first',
+          pending_interaction: {
+            kind: 'ask_user',
+            run_id: 'run-ask-first',
+            worker_conversation_id: 'worker-ask-first',
+            tool_call_id: 'tc-first',
+            tool_name: 'ask_user',
+            tool_input: {
+              questions: [{ id: 'qa', question: 'First question?', required: true }],
+            },
+          },
+        },
+        {
+          ...baseActivity,
+          id: 'act-approval-second',
+          status: 'waiting_approval',
+          title: 'Approval task',
+          pending_interaction: {
+            kind: 'approval',
+            run_id: 'run-approval',
+            tool_name: 'send_email',
+            approval_id: 'approval-1',
+            execution_id: 'exec-approval-1',
+          },
+        },
+        {
+          ...baseActivity,
+          id: 'act-ask-third',
+          status: 'waiting_input',
+          title: 'Ask last',
+          pending_interaction: {
+            kind: 'ask_user',
+            run_id: 'run-ask-last',
+            worker_conversation_id: 'worker-ask-last',
+            tool_call_id: 'tc-last',
+            tool_name: 'ask_user',
+            tool_input: {
+              questions: [{ id: 'qb', question: 'Second question?', required: true }],
+            },
+          },
+        },
+      ],
+    })
+    spyOn(colslandApi, 'streamActivities').mockReturnValue({
+      stream: Promise.resolve(new Response('', { status: 503 })),
+      abort: () => {},
+    })
+
+    await act(async () => {
+      renderer = renderPage()
+      await flush()
+    })
+
+    expect(
+      document.querySelector('[data-testid="pending-tool-approval-exec-approval-1"]'),
+    ).not.toBeNull()
+    expect(document.body.textContent).toContain('First question?')
+    expect(document.body.textContent).toContain('Second question?')
+    expect(document.querySelectorAll('[data-ask-user-form]')).toHaveLength(2)
+  })
+
+  test('right panel detail follows live activity updates and hides cancel for terminal tasks', async () => {
+    globalThis.localStorage = storage()
+    globalThis.localStorage.setItem('access_token', 'tok')
+    spyOn(authApi, 'getCurrentUser').mockResolvedValue({} as User)
+    spyOn(colslandApi, 'getBot').mockResolvedValue({
+      id: 'bot-1',
+      agent_id: 'agent-live-1',
+      conversation_id: 'conv-1',
+      name: 'Colsland Bot',
+      created_at: '2026-12-29T00:00:00Z',
+      updated_at: '2026-12-29T00:00:00Z',
+    })
+    getAgent.mockResolvedValue({
+      id: 'agent-live-1',
+      name: 'Colsland Bot',
+      enable_attachments: false,
+    })
+    getConversation.mockResolvedValue({ messages: [] })
+    const runningActivity = {
+      id: 'act-live-1',
+      user_id: 'user-1',
+      bot_conversation_id: 'conv-1',
+      target_type: 'default_worker',
+      status: 'running',
+      kind: 'task',
+      title: 'Live task',
+      progress_summary: 'Working',
+      artifact_refs: [],
+      callback_status: 'pending',
+      created_at: '2026-12-29T01:00:00Z',
+    }
+    spyOn(colslandApi, 'listActivities').mockResolvedValue({
+      active_count: 1,
+      items: [runningActivity],
+    })
+    const encoder = new TextEncoder()
+    const pushEvent = {
+      push: (_event: string, _data: unknown) => {},
+      close: () => {},
+    }
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        pushEvent.push = (event, data) => {
+          controller.enqueue(
+            encoder.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`),
+          )
+        }
+        pushEvent.close = () => controller.close()
+      },
+    })
+    spyOn(colslandApi, 'streamActivities').mockReturnValue({
+      stream: Promise.resolve(
+        new Response(body, {
+          status: 200,
+          headers: { 'content-type': 'text/event-stream' },
+        }),
+      ),
+      abort: () => {},
+    })
+
+    await act(async () => {
+      renderer = renderPage()
+      await flush()
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    })
+
+    await act(async () => {
+      const openBtn = document.querySelector('[data-testid="bot-panel-open"]') as HTMLButtonElement
+      openBtn.click()
+      await flush()
+    })
+    await act(async () => {
+      const detailButton = document.querySelector(
+        '[data-testid="bot-activity-item"] button',
+      ) as HTMLButtonElement
+      expect(detailButton).toBeTruthy()
+      detailButton.click()
+      await flush()
+    })
+    expect(document.querySelector('[data-testid="mock-dialog"]')?.textContent).toContain(
+      'In progress',
+    )
+    expect(
+      document.querySelector('[data-testid="bot-activity-detail-cancel-act-live-1"]'),
+    ).not.toBeNull()
+    expect(
+      document.querySelector('[data-testid="bot-activity-cancel-act-live-1"]'),
+    ).not.toBeNull()
+
+    await act(async () => {
+      pushEvent.push('activity_patch', {
+        ...runningActivity,
+        status: 'completed',
+        progress_summary: null,
+        result_summary: 'All done',
+        callback_status: 'delivered',
+      })
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      await flush()
+    })
+
+    const dialog = document.querySelector('[data-testid="mock-dialog"]')
+    expect(dialog?.textContent).toContain('Completed')
+    expect(dialog?.textContent).toContain('All done')
+    expect(
+      document.querySelector('[data-testid="bot-activity-detail-cancel-act-live-1"]'),
+    ).toBeNull()
+    expect(
+      document.querySelector('[data-testid="bot-activity-cancel-act-live-1"]'),
+    ).toBeNull()
+    await act(async () => {
+      pushEvent.close()
+    })
+  })
+
+  test('does not overwrite a newer turn with a stale forced timeline reload and re-arms while streaming', async () => {
+    globalThis.localStorage = storage()
+    globalThis.localStorage.setItem('access_token', 'tok')
+    spyOn(authApi, 'getCurrentUser').mockResolvedValue({} as User)
+    spyOn(colslandApi, 'getBot').mockResolvedValue({
+      id: 'bot-1',
+      agent_id: 'agent-race-1',
+      conversation_id: 'conv-1',
+      name: 'Colsland Bot',
+      created_at: '2026-12-29T00:00:00Z',
+      updated_at: '2026-12-29T00:00:00Z',
+    })
+    getAgent.mockResolvedValue({
+      id: 'agent-race-1',
+      name: 'Colsland Bot',
+      enable_attachments: false,
+    })
+    const staleDeferred = Promise.withResolvers<Record<string, unknown>>()
+    const resolveStale = staleDeferred.resolve
+    const stalePromise = staleDeferred.promise
+    getConversation
+      .mockResolvedValueOnce({
+        messages: [
+          { id: 'initial-1', role: 'user', parts: [{ type: 'text', text: 'Initial' }] },
+        ],
+        activeRunId: null,
+        updatedAt: '2026-12-29T00:00:00Z',
+      })
+      .mockReturnValueOnce(stalePromise)
+      .mockResolvedValueOnce({
+        messages: [
+          { id: 'fresh-1', role: 'user', parts: [{ type: 'text', text: 'Fresh' }] },
+        ],
+        activeRunId: null,
+        updatedAt: '2026-12-29T00:00:02Z',
+      })
+    spyOn(colslandApi, 'listActivities').mockResolvedValue({ active_count: 0, items: [] })
+    spyOn(colslandApi, 'streamActivities').mockReturnValue({
+      stream: Promise.resolve(
+        new Response('event: timeline_updated\ndata: {}\n\n', {
+          status: 200,
+          headers: { 'content-type': 'text/event-stream' },
+        }),
+      ),
+      abort: () => {},
+    })
+
+    chatState.isStreaming = true
+    await act(async () => {
+      renderer = renderPage()
+      await flush()
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      await flush()
+    })
+
+    const rerender = async (streaming: boolean) => {
+      chatState.isStreaming = streaming
+      await act(async () => {
+        renderer!.update(
+          <MemoryRouter initialEntries={['/colsland/bot']}>
+            <NextIntlClientProvider
+              locale="en"
+              timeZone="UTC"
+              messages={{
+                ...platformMessages,
+                ...chatMessages,
+                common: commonMessages.common,
+              }}
+            >
+              <ColslandBotPage />
+            </NextIntlClientProvider>
+          </MemoryRouter>,
+        )
+      })
+    }
+
+    // onStreamEnd flushes the deferred timeline_updated with a forced reload.
+    await act(async () => {
+      lastUseChatOptions?.onStreamEnd?.()
+      await flush()
+    })
+    expect(getConversation.mock.calls.length).toBe(2)
+
+    // The user starts a newer turn while the forced history read is in flight.
+    await rerender(false)
+    const textarea = renderer!.root.findByType('textarea')
+    await act(async () => {
+      textarea.props.onChange({ target: { value: 'Newer turn' } })
+    })
+    await act(async () => {
+      textarea.props.onKeyDown({
+        key: 'Enter',
+        shiftKey: false,
+        nativeEvent: { isComposing: false },
+        preventDefault: () => {},
+      })
+      await flush()
+    })
+    expect(sendMessage).toHaveBeenCalledWith('Newer turn', undefined, undefined)
+
+    await rerender(true)
+    await act(async () => {
+      resolveStale({
+        messages: [
+          { id: 'stale-1', role: 'assistant', parts: [{ type: 'text', text: 'Stale' }] },
+        ],
+        activeRunId: null,
+        updatedAt: '2026-12-29T00:00:01Z',
+      })
+      await flush()
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      await flush()
+    })
+
+    const appliedStale = setMessages.mock.calls.some(
+      (call) =>
+        Array.isArray(call[0]) &&
+        call[0].some((message: { id?: string }) => message.id === 'stale-1'),
+    )
+    expect(appliedStale).toBe(false)
+
+    // The stale reload re-arms while streaming; the next stream end fetches fresh history.
+    await act(async () => {
+      lastUseChatOptions?.onStreamEnd?.()
+      await flush()
+    })
+    expect(getConversation.mock.calls.length).toBe(3)
+    const lastApply = setMessages.mock.calls[setMessages.mock.calls.length - 1]?.[0]
+    expect(Array.isArray(lastApply)).toBe(true)
+    expect(lastApply?.[0]?.id).toBe('fresh-1')
   })
 })

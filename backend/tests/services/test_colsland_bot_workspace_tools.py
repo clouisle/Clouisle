@@ -158,9 +158,7 @@ async def test_platform_tool_registry_rbac_discovery_and_error_handling():
             "platform_list_team_models",
             "platform_list_pending_approvals",
             "platform_list_tools_and_skills",
-            "platform_list_conversations",
-            "platform_get_conversation",
-            "platform_delete_conversation",
+            "platform_share_tool",
             "platform_list_memories",
             "platform_delete_memory",
             "platform_list_memory_relations",
@@ -551,6 +549,8 @@ async def test_colsland_bot_project_and_document_tools_end_to_end():
             )
         )
         assert [p["id"] for p in listed_projs["projects"]] == [str(proj_a.id)]
+        assert listed_projs["projects"][0]["team_id"] == str(team_a.id)
+        assert listed_projs["projects"][0]["team_name"] == "Team Alpha"
 
         # Create document with paragraphs + AuditLog.
         created_doc = json.loads(
@@ -662,6 +662,29 @@ async def test_colsland_bot_project_and_document_tools_end_to_end():
         )
         assert big_read["truncated"] is True
         assert len(big_read["blocks"][0]["text"]) == 500
+        assert big_read["next_offset_blocks"] == 0
+        assert big_read["next_offset_chars"] == 500
+
+        # The character cursor continues inside the same oversized block so the
+        # truncated tail can be paged fully instead of being skipped.
+        big_read_tail = json.loads(
+            await chat_tools_api.execute_tool_call(
+                "colsland_read_document",
+                {
+                    "project_id": str(proj_a.id),
+                    "document_id": str(big_doc.id),
+                    "offset_blocks": big_read["next_offset_blocks"],
+                    "offset_chars": big_read["next_offset_chars"],
+                    "max_chars": 500,
+                },
+                agent=alice_bot,
+                user=alice,
+            )
+        )
+        assert big_read_tail["truncated"] is False
+        assert big_read_tail["returned_blocks"] == 2
+        assert big_read_tail["blocks"][0]["text"] == "x" * 200
+        assert big_read_tail["blocks"][1]["text"] == "second"
 
         # Multi-block char budget truncation stops before adding exceeding block.
         two_doc = await ProjectDocument.create(
@@ -2238,8 +2261,45 @@ async def test_colsland_bot_project_asset_upload_and_media_blocks():
         assert img_block["mime"] == "image/png"
         assert tbl_block["type"] == "table"
         assert tbl_block["header_row"] is True
+
+        # Yjs media reconciliation deletes rows for assets removed by an edit.
+        with patch(
+            "app.services.colsland_bot_workspace_tools.broadcast_yjs_update",
+            new=AsyncMock(return_value=True),
+        ):
+            removed_media = json.loads(
+                await chat_tools_api.execute_tool_call(
+                    "colsland_edit_document",
+                    {
+                        "project_id": str(project.id),
+                        "document_id": doc_res["id"],
+                        "operations": [
+                            {
+                                "op": "delete_blocks",
+                                "block_ids": [img_block["id"]],
+                            }
+                        ],
+                    },
+                    agent=alice_bot,
+                    user=alice,
+                )
+            )
+        assert removed_media["mode"] == "yjs"
+        assert not await ProjectDocumentMedia.filter(
+            document_id=doc_res["id"], asset_id=fake_asset_url.id
+        ).exists()
     finally:
         await Tortoise.close_connections()
+
+
+def test_list_todos_due_enum_matches_backend():
+    from app.api.v1.colsland.endpoints.todos import DUE_FILTERS
+    from app.services.colsland_bot_workspace_tools import _list_todos_schema
+
+    schema = _list_todos_schema(SimpleNamespace())  # type: ignore[arg-type]
+    due_schema = schema["function"]["parameters"]["properties"]["due"]
+    assert set(due_schema["enum"]) == set(DUE_FILTERS)
+    assert "upcoming" not in due_schema["enum"]
 
 
 @pytest.mark.anyio
@@ -2751,14 +2811,23 @@ async def test_colsland_bot_history_cursor_json_concurrency_and_yjs_atomicity():
             )
         assert hist_fb["next_before_id"] == 25
 
-        # 2. JSON-mode edit enforces expected_update_id / strict_version and increments revision.
+        # 2. JSON-mode read exposes revision as expected_update_id; edit enforces it.
+        initial_read = json.loads(
+            await chat_tools_api.execute_tool_call(
+                "colsland_read_document",
+                {"project_id": str(project.id), "document_id": str(doc.id)},
+                agent=alice_bot,
+                user=alice,
+            )
+        )
+        assert initial_read["latest_update_id"] == 0
         edit_1 = json.loads(
             await chat_tools_api.execute_tool_call(
                 "colsland_edit_document",
                 {
                     "project_id": str(project.id),
                     "document_id": str(doc.id),
-                    "expected_update_id": 0,
+                    "expected_update_id": initial_read["latest_update_id"],
                     "strict_version": True,
                     "operations": [{"op": "append", "paragraphs": ["v1"]}],
                 },
@@ -2770,6 +2839,15 @@ async def test_colsland_bot_history_cursor_json_concurrency_and_yjs_atomicity():
         assert edit_1["previous_update_id"] == 0
         assert edit_1["latest_update_id"] == 1
         assert (await ProjectDocument.get(id=doc.id)).revision == 1
+        after_edit_read = json.loads(
+            await chat_tools_api.execute_tool_call(
+                "colsland_read_document",
+                {"project_id": str(project.id), "document_id": str(doc.id)},
+                agent=alice_bot,
+                user=alice,
+            )
+        )
+        assert after_edit_read["latest_update_id"] == 1
 
         stale_strict = json.loads(
             await chat_tools_api.execute_tool_call(
@@ -2917,6 +2995,38 @@ async def test_colsland_bot_history_cursor_json_concurrency_and_yjs_atomicity():
             await ProjectDocumentYUpdate.filter(document_id=doc.id).count()
             == updates_before + 1
         )
+
+        # 5. Yjs content size limit is enforced before append_update commits.
+        with (
+            patch(
+                "app.api.v1.colsland.endpoints.documents.MAX_DOCUMENT_CONTENT_BYTES",
+                1,
+            ),
+            patch(
+                "app.services.colsland_bot_workspace_tools.broadcast_yjs_update",
+                new=AsyncMock(return_value=True),
+            ) as mock_bcast_oversize,
+        ):
+            oversized_edit = json.loads(
+                await chat_tools_api.execute_tool_call(
+                    "colsland_edit_document",
+                    {
+                        "project_id": str(project.id),
+                        "document_id": str(doc.id),
+                        "title": "Too Large",
+                        "operations": [{"op": "append", "paragraphs": ["x" * 200]}],
+                    },
+                    agent=alice_bot,
+                    user=alice,
+                )
+            )
+            assert "error" in oversized_edit
+            mock_bcast_oversize.assert_not_awaited()
+        assert (
+            await ProjectDocumentYUpdate.filter(document_id=doc.id).count()
+            == updates_before + 1
+        )
+        assert (await ProjectDocument.get(id=doc.id)).title == "Committed Despite Audit"
     finally:
         await Tortoise.close_connections()
 

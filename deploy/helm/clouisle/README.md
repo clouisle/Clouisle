@@ -4,6 +4,7 @@ This chart deploys Clouisle on Kubernetes with the current service model:
 
 - `api`
 - `worker` (consumes `default,agent,knowledge,workflow`, including WeChat poll tasks on `default`)
+- `bot-worker` (consumes `bot_coordinator,bot_callback`; both queues share one 4-process worker)
 - `sandbox-worker`
 - `beat`
 - `frontend`
@@ -77,6 +78,9 @@ helm upgrade --install clouisle deploy/helm/clouisle \
 | `images.backend.repository` | `registry.cn-shanghai.aliyuncs.com/clouisle/clouisle-backend` | API, workers, and beat image |
 | `images.sandboxWorker.repository` | `registry.cn-shanghai.aliyuncs.com/clouisle/clouisle-sandbox-worker` | Sandbox worker image |
 | `images.frontend.repository` | `registry.cn-shanghai.aliyuncs.com/clouisle/clouisle-frontend` | Frontend image |
+| `botWorker.enabled` | `true` | Deploy the dedicated Bot Celery worker |
+| `botWorker.replicas` | `1` | Bot worker replicas (each runs `python main.py bot -c 4`) |
+| `botWorker.command` | `["python","main.py","bot","-c","4"]` | Consumes `bot_coordinator,bot_callback` in one 4-process worker |
 | `config.FRONTEND_URL` | empty | Browser-visible origin (including scheme). Set before first startup for public Ingress; seeds `site_url`. |
 | `config.FRONTEND_INTERNAL_URL` | `http://frontend:3000` | Internal gateway URL FastAPI fetches for `/chat/<id>` share metadata. |
 | `config.API_BASE_URL` | `http://api:8000` | Internal API URL |
@@ -103,7 +107,7 @@ Existing PostgreSQL 16 volumes cannot be mounted directly by PostgreSQL 17. Migr
 
 ## Storage
 
-`api` alone mounts the `uploads` PVC at `/app/uploads`. `worker` and `sandbox-worker` read authorized documents/attachments through the authenticated internal upload gateway, and `sandbox-worker` uploads artifacts through the API.
+`api` alone mounts the `uploads` PVC at `/app/uploads`. `worker`, `bot-worker` and `sandbox-worker` read authorized documents/attachments through the authenticated internal upload gateway, and `sandbox-worker` uploads artifacts through the API.
 
 Local upload storage needs a `ReadWriteMany` capable StorageClass, such as NFS, EFS, or CephFS, only when scaling `api` beyond one replica. With `ReadWriteOnce`, keep `api` at one replica; workers remain independently scalable.
 

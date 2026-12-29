@@ -13,6 +13,7 @@ from tortoise.expressions import Q
 from app.api.deps import user_has_global_permission
 from app.api.team_access import check_team_access, check_team_permission
 from app.api.v1.endpoints import tools as tools_api
+from app.models.agent import Agent
 from app.models.skill import Skill, SkillCategory, SkillSourceType
 from app.models.tool import (
     CustomToolType,
@@ -33,6 +34,7 @@ from app.services.colsland_bot_platform_tools import (
     BotPlatformToolSpec,
     register_bot_platform_tool,
 )
+from app.services.skill_import import SkillImportService
 from app.services.tool_secret_contract import enforce_tool_secret_contract
 
 GROUP_AUTHORING = "Authoring"
@@ -42,6 +44,9 @@ _VALID_TOOL_VISIBILITIES = frozenset(v.value for v in ToolVisibility)
 _VALID_TOOL_CATEGORIES = frozenset(c.value for c in ToolCategory)
 _VALID_SKILL_CATEGORIES = frozenset(c.value for c in SkillCategory)
 _DESC_MAX_CHARS = 240
+_NAME_MAX_CHARS = 100
+_DISPLAY_NAME_MAX_CHARS = 100
+_SKILL_VERSION_MAX_CHARS = 50
 
 
 def _enum_str(value: Any) -> str:
@@ -96,6 +101,32 @@ def _clean_optional_str(raw: Any) -> str | None:
     return stripped or None
 
 
+def _validate_bounded_text(
+    raw: Any,
+    *,
+    field: str,
+    max_chars: int | None = None,
+    allow_empty: bool = False,
+) -> str:
+    value = raw.strip() if isinstance(raw, str) else str(raw or "").strip()
+    if not value and not allow_empty:
+        raise BusinessError(
+            code=ResponseCode.VALIDATION_ERROR,
+            msg_key="validation_error",
+            data={"field": field, "detail": "must not be empty"},
+        )
+    if max_chars is not None and len(value) > max_chars:
+        raise BusinessError(
+            code=ResponseCode.VALIDATION_ERROR,
+            msg_key="validation_error",
+            data={
+                "field": field,
+                "detail": f"must be at most {max_chars} characters",
+            },
+        )
+    return value
+
+
 def _validate_tool_config(
     schema_cls: Any, raw: Any, *, field_name: str
 ) -> dict[str, Any]:
@@ -105,8 +136,6 @@ def _validate_tool_config(
             msg_key="validation_error",
             data={"field": field_name, "detail": "must be an object"},
         )
-    if not raw:
-        return {}
     try:
         return schema_cls.model_validate(raw).model_dump(mode="json")
     except ValidationError as exc:
@@ -195,7 +224,7 @@ async def _load_accessible_skill(
         if require_write and not getattr(ctx.user, "is_superuser", False):
             raise BusinessError(
                 code=ResponseCode.PERMISSION_DENIED,
-                msg_key="permission_denied",
+                msg_key="skill_system_admin_required",
                 status_code=403,
             )
         return skill
@@ -218,9 +247,12 @@ def _serialize_tool_detail(tool: Tool) -> dict[str, Any]:
         "custom_type": _enum_str(tool.custom_type) if tool.custom_type else None,
         "http_config": tool.http_config or {},
         "code_config": tool.code_config or {},
+        "mcp_config": tool.mcp_config or {},
         "parameters": list(tool.parameters or []),
         "connection_fields": list(tool.connection_fields or []),
         "credentials_configured": bool(tool.credentials),
+        "identity_policy": getattr(tool, "identity_policy", "none") or "none",
+        "approval_policy": tool.approval_policy or {},
         "definition_version": tool.definition_version,
         "is_enabled": bool(tool.is_enabled),
         "created_at": _iso_or_none(tool.created_at),
@@ -528,21 +560,30 @@ async def _exec_create_custom_tool(
     args: dict[str, Any], ctx: BotPlatformToolContext
 ) -> str:
     team_id = _parse_uuid(args.get("team_id"), field_name="team_id")
-    team = await check_team_access(team_id, ctx.user)
+    team = await check_team_permission(team_id, ctx.user, "tool:create")
     name = str(args.get("name") or "").strip()
+    if len(name) > _NAME_MAX_CHARS:
+        raise BusinessError(
+            code=ResponseCode.VALIDATION_ERROR,
+            msg_key="validation_error",
+            data={
+                "field": "name",
+                "detail": f"must be at most {_NAME_MAX_CHARS} characters",
+            },
+        )
     if not _TOOL_NAME_RE.match(name):
         raise BusinessError(
             code=ResponseCode.VALIDATION_ERROR,
             msg_key="tool_name_invalid_format",
         )
-    display_name = str(args.get("display_name") or "").strip()
-    description = str(args.get("description") or "").strip()
-    if not display_name or not description:
-        raise BusinessError(
-            code=ResponseCode.VALIDATION_ERROR,
-            msg_key="validation_error",
-            data={"detail": "display_name and description are required"},
-        )
+    display_name = _validate_bounded_text(
+        args.get("display_name"),
+        field="display_name",
+        max_chars=_DISPLAY_NAME_MAX_CHARS,
+    )
+    description = _validate_bounded_text(
+        args.get("description"), field="description"
+    )
     custom_type = str(args.get("custom_type") or "").strip().lower()
     if custom_type not in _VALID_CUSTOM_TYPES:
         raise BusinessError(
@@ -680,17 +721,29 @@ async def _exec_update_custom_tool(
     audit_before = AuditLogService.snapshot(tool, "tool")
     changed: list[str] = []
 
+    new_display_name: str | None = None
     if "display_name" in args and args["display_name"] is not None:
-        tool.display_name = str(args["display_name"]).strip()
-        changed.append("display_name")
+        new_display_name = _validate_bounded_text(
+            args["display_name"],
+            field="display_name",
+            max_chars=_DISPLAY_NAME_MAX_CHARS,
+        )
+    new_description: str | None = None
     if "description" in args and args["description"] is not None:
-        tool.description = str(args["description"]).strip()
-        changed.append("description")
+        new_description = _validate_bounded_text(
+            args["description"], field="description", allow_empty=True
+        )
+    new_category: str | None = None
     if "category" in args and args["category"] is not None:
         cat = str(args["category"]).strip().lower()
-        if cat in _VALID_TOOL_CATEGORIES:
-            tool.category = cat
-            changed.append("category")
+        if cat not in _VALID_TOOL_CATEGORIES:
+            raise BusinessError(
+                code=ResponseCode.VALIDATION_ERROR,
+                msg_key="validation_error",
+                data={"field": "category", "allowed": sorted(_VALID_TOOL_CATEGORIES)},
+            )
+        new_category = cat
+    new_visibility: ToolVisibility | None = None
     if "visibility" in args and args["visibility"] is not None:
         vis = str(args["visibility"]).strip().lower()
         if vis not in _VALID_TOOL_VISIBILITIES:
@@ -702,28 +755,47 @@ async def _exec_update_custom_tool(
                     "allowed": sorted(_VALID_TOOL_VISIBILITIES),
                 },
             )
-        new_vis = ToolVisibility(vis)
-        if (
-            new_vis == ToolVisibility.PRIVATE
-            and tools_api._tool_visibility(tool) != ToolVisibility.PRIVATE
-        ):
-            await ToolShare.filter(tool_id=tool.id).delete()
-        tool.visibility = new_vis
-        changed.append("visibility")
+        new_visibility = ToolVisibility(vis)
+    validated_http: dict[str, Any] | None = None
     if "http_config" in args and args["http_config"] is not None:
         validated_http = _validate_tool_config(
             HttpConfigSchema, args["http_config"], field_name="http_config"
         )
         enforce_tool_secret_contract(http_config=validated_http)
-        tool.http_config = validated_http
-        changed.append("http_config")
+    validated_code: dict[str, Any] | None = None
     if "code_config" in args and args["code_config"] is not None:
-        tool.code_config = _validate_tool_config(
+        validated_code = _validate_tool_config(
             CodeConfigSchema, args["code_config"], field_name="code_config"
         )
-        changed.append("code_config")
+    validated_params: list[dict[str, Any]] | None = None
     if "parameters" in args and args["parameters"] is not None:
-        tool.parameters = _validate_tool_parameters(args["parameters"])
+        validated_params = _validate_tool_parameters(args["parameters"])
+
+    if new_display_name is not None:
+        tool.display_name = new_display_name
+        changed.append("display_name")
+    if new_description is not None:
+        tool.description = new_description
+        changed.append("description")
+    if new_category is not None:
+        tool.category = new_category
+        changed.append("category")
+    if new_visibility is not None:
+        if (
+            new_visibility == ToolVisibility.PRIVATE
+            and tools_api._tool_visibility(tool) != ToolVisibility.PRIVATE
+        ):
+            await ToolShare.filter(tool_id=tool.id).delete()
+        tool.visibility = new_visibility
+        changed.append("visibility")
+    if validated_http is not None:
+        tool.http_config = validated_http
+        changed.append("http_config")
+    if validated_code is not None:
+        tool.code_config = validated_code
+        changed.append("code_config")
+    if validated_params is not None:
+        tool.parameters = validated_params
         changed.append("parameters")
 
     if changed:
@@ -1088,8 +1160,23 @@ async def _exec_update_skill(args: dict[str, Any], ctx: BotPlatformToolContext) 
     audit_before = AuditLogService.snapshot(skill, "skill")
     changed: list[str] = []
 
+    new_display_name: str | None = None
     if "display_name" in args and args["display_name"] is not None:
-        skill.display_name = str(args["display_name"]).strip()
+        new_display_name = _validate_bounded_text(
+            args["display_name"],
+            field="display_name",
+            max_chars=_DISPLAY_NAME_MAX_CHARS,
+        )
+    new_version: str | None = None
+    if "version" in args and args["version"] is not None:
+        new_version = _validate_bounded_text(
+            args["version"],
+            field="version",
+            max_chars=_SKILL_VERSION_MAX_CHARS,
+        )
+
+    if new_display_name is not None:
+        skill.display_name = new_display_name
         changed.append("display_name")
     if "description" in args and args["description"] is not None:
         skill.description = str(args["description"])
@@ -1099,8 +1186,8 @@ async def _exec_update_skill(args: dict[str, Any], ctx: BotPlatformToolContext) 
         if cat in _VALID_SKILL_CATEGORIES:
             skill.category = SkillCategory(cat)
             changed.append("category")
-    if "version" in args and args["version"] is not None:
-        skill.version = str(args["version"]).strip()
+    if new_version is not None:
+        skill.version = new_version
         changed.append("version")
     if "instructions" in args and args["instructions"] is not None:
         skill.instructions = str(args["instructions"])
@@ -1252,24 +1339,53 @@ async def _prepare_delete_skill_approval(
     )
 
 
+async def _skill_referenced_by_agent(skill_id: UUID) -> bool:
+    target = {"type": "skill", "skill_id": str(skill_id)}
+    try:
+        return await Agent.filter(tools_config__contains=[target]).exists()
+    except NotImplementedError:
+        rows = await Agent.all().values_list("tools_config", flat=True)
+        for row in rows:
+            if not isinstance(row, list):
+                continue
+            for item in row:
+                if (
+                    isinstance(item, dict)
+                    and item.get("type") == target["type"]
+                    and str(item.get("skill_id")) == target["skill_id"]
+                ):
+                    return True
+        return False
+
+
 async def _exec_delete_skill(args: dict[str, Any], ctx: BotPlatformToolContext) -> str:
     skill_id = _parse_uuid(args.get("skill_id"), field_name="skill_id")
     skill = await _load_accessible_skill(skill_id, ctx, require_write=True)
+    referenced = await _skill_referenced_by_agent(skill.id)
+    if referenced:
+        raise BusinessError(
+            code=ResponseCode.BAD_REQUEST,
+            msg_key="skill_referenced_by_agent",
+        )
+    skill_id_for_log = skill.id
+    skill_name = skill.name
+    team_id = str(skill.team_id) if skill.team_id else None
     audit_before = AuditLogService.snapshot(skill, "skill")
-    payload = {"success": True, "skill_id": str(skill.id), "name": skill.name}
+    payload = {"success": True, "skill_id": str(skill_id_for_log), "name": skill_name}
+    await SkillImportService.delete_private_storage(skill.package_storage_path)
+    await skill.delete()
     await AuditLogService.log(
         user=ctx.user,
         action="delete_skill",
         resource_type="skill",
-        resource_id=skill.id,
-        resource_name=skill.name,
+        resource_id=skill_id_for_log,
+        resource_name=skill_name,
         operation="delete",
         status="success",
         request=None,
         changes=AuditLogService.build_changes(audit_before, {}),
-        metadata={"source": "colsland_bot"},
+        metadata={"team_id": team_id, "source": "colsland_bot"},
     )
-    await skill.delete()
     return json.dumps(payload, ensure_ascii=False)
 
 

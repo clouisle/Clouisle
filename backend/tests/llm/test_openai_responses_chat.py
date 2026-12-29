@@ -106,7 +106,7 @@ async def test_responses_stream_replays_tool_and_opaque_reasoning_through_harnes
     assert sent["store"] is False
     assert sent["include"] == ["reasoning.encrypted_content"]
     assert sent["max_output_tokens"] == 8192
-    assert sent["reasoning"] == {"effort": "high"}
+    assert sent["reasoning"] == {"effort": "high", "summary": "auto"}
     assert sent["input"][1:] == [
         reasoning,
         function,

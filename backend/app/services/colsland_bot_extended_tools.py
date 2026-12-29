@@ -21,15 +21,19 @@ from pydantic import ValidationError
 from tortoise.expressions import F, Q
 from tortoise.transactions import in_transaction
 
+from app.api.deps import user_has_global_permission
 from app.api.team_access import check_team_access, check_team_permission
+from app.api.v1.colsland.services import remove_user_from_team_projects
 from app.api.v1.endpoints import knowledge_bases as kb_api
 from app.api.v1.endpoints import tools as tools_api
 from app.api.v1.endpoints import workflows as workflows_api
 from app.api.workflow_access import check_workflow_access
-from app.models.agent import Conversation
+from app.core.i18n import resolve_language, t
+from app.models.agent import Agent, Conversation
 from app.models.api_key import APIKey
 from app.models.knowledge_base import Document, DocumentChunk, DocumentStatus
 from app.models.memory import MemoryEntity
+from app.models.notification import AutoNotificationType
 from app.models.tool import (
     Tool,
     ToolCategory,
@@ -43,6 +47,7 @@ from app.schemas.response import BusinessError, ResponseCode
 from app.schemas.team import TeamMemberRole
 from app.schemas.tool import McpConfigSchema
 from app.services.audit_log import AuditLogService
+from app.services.auto_notification import AutoNotificationService
 from app.services.colsland_bot_app_authoring_tools import _validate_workflow_definition
 from app.services.colsland_bot_platform_tools import (
     BotPlatformApprovalPlan,
@@ -52,6 +57,7 @@ from app.services.colsland_bot_platform_tools import (
 )
 from app.services.document_processor import sanitize_content
 from app.services.lexical_store import index_chunk as index_lexical_chunk
+from app.services.memory import MemoryService
 from app.services.tool_connections import ToolConnectionService
 from app.services.tool_secret_contract import enforce_tool_secret_contract
 from app.services.vector_store import DimensionMismatchError, VectorStore
@@ -70,6 +76,25 @@ _VALID_SHARE_ACTIONS = frozenset({"share", "unshare"})
 _VALID_TOOL_SHARE_PERMS = frozenset(p.value for p in ToolSharePermission)
 _VALID_TOOL_VISIBILITIES = frozenset(v.value for v in ToolVisibility)
 _VALID_TOOL_CATEGORIES = frozenset(c.value for c in ToolCategory)
+_RESERVED_DOCUMENT_METADATA_KEYS = frozenset({"task_id"})
+_RESERVED_DOCUMENT_METADATA_PREFIXES = (
+    "feishu_",
+    "rechunk_",
+    "media_storage_",
+)
+
+
+def _filter_safe_document_metadata(updates: dict[str, Any]) -> dict[str, Any]:
+    """Drop backend-managed internal document metadata fields."""
+    safe: dict[str, Any] = {}
+    for key, value in updates.items():
+        name = str(key)
+        if name in _RESERVED_DOCUMENT_METADATA_KEYS or name.startswith(
+            _RESERVED_DOCUMENT_METADATA_PREFIXES
+        ):
+            continue
+        safe[name] = value
+    return safe
 
 
 def _enum_str(value: Any) -> str:
@@ -434,6 +459,11 @@ async def _exec_delete_conversation(
         request=None,
         metadata={"source": "colsland_bot"},
     )
+    if conv.agent_id:
+        await Agent.filter(id=conv.agent_id).update(
+            conversation_count=F("conversation_count") - 1,
+            message_count=F("message_count") - conv.message_count,
+        )
     await conv.delete()
     return json.dumps(payload, ensure_ascii=False)
 
@@ -558,7 +588,10 @@ async def _exec_delete_memory(args: dict[str, Any], ctx: BotPlatformToolContext)
         changes=AuditLogService.build_changes(audit_before, {}),
         metadata={"source": "colsland_bot"},
     )
-    await entity.delete()
+    await MemoryService.delete_entity(
+        user_id=ctx.user.id,
+        entity_id=entity.id,
+    )
     return json.dumps(payload, ensure_ascii=False)
 
 
@@ -588,11 +621,19 @@ def _transfer_team_ownership_schema(_user: Any) -> dict[str, Any]:
 
 async def _validate_transfer_ownership(
     args: dict[str, Any], ctx: BotPlatformToolContext
-) -> tuple[Team, TeamMember, User]:
+) -> tuple[Team, TeamMember, User, TeamMember | None, User | None]:
     team_id = _parse_uuid(args.get("team_id"), field_name="team_id")
     new_owner_id = _parse_uuid(args.get("new_owner_id"), field_name="new_owner_id")
     team = await check_team_permission(
         team_id, ctx.user, "team:manage", require_team_admin=True
+    )
+    previous_owner_membership = (
+        await TeamMember.filter(team=team, role=TeamMemberRole.OWNER)
+        .prefetch_related("user")
+        .first()
+    )
+    old_owner = (
+        previous_owner_membership.user if previous_owner_membership else None
     )
     if not ctx.user.is_superuser:
         my_mem = await TeamMember.filter(team=team, user=ctx.user).first()
@@ -602,7 +643,9 @@ async def _validate_transfer_ownership(
                 msg_key="team_owner_required",
                 status_code=403,
             )
-    new_owner = await User.get_or_none(id=new_owner_id)
+    new_owner = (
+        await User.filter(id=new_owner_id).prefetch_related("roles__permissions").first()
+    )
     if new_owner is None:
         raise BusinessError(
             code=ResponseCode.USER_NOT_FOUND, msg_key="user_not_found", status_code=404
@@ -614,13 +657,28 @@ async def _validate_transfer_ownership(
             msg_key="team_member_not_found",
             status_code=404,
         )
-    return team, target_mem, new_owner
+    if not user_has_global_permission(new_owner, "team:manage"):
+        raise BusinessError(
+            code=ResponseCode.PERMISSION_DENIED,
+            msg_key="operation_not_permitted",
+            status_code=403,
+            permission="team:manage",
+        )
+    if old_owner and new_owner.id == old_owner.id:
+        raise BusinessError(
+            code=ResponseCode.CANNOT_PROMOTE_TO_OWNER,
+            msg_key="cannot_promote_to_owner",
+            status_code=400,
+        )
+    return team, target_mem, new_owner, previous_owner_membership, old_owner
 
 
 async def _prepare_transfer_ownership_approval(
     args: dict[str, Any], ctx: BotPlatformToolContext
 ) -> BotPlatformApprovalPlan:
-    team, _mem, new_owner = await _validate_transfer_ownership(args, ctx)
+    team, _mem, new_owner, _prev_owner_mem, _old_owner = (
+        await _validate_transfer_ownership(args, ctx)
+    )
     return BotPlatformApprovalPlan(
         team_id=team.id,
         preview={
@@ -635,12 +693,13 @@ async def _prepare_transfer_ownership_approval(
 async def _exec_transfer_ownership(
     args: dict[str, Any], ctx: BotPlatformToolContext
 ) -> str:
-    team, target_mem, new_owner = await _validate_transfer_ownership(args, ctx)
-    old_owner_id = team.owner_id
-    if old_owner_id and old_owner_id != new_owner.id:
-        await TeamMember.filter(team=team, user_id=old_owner_id).update(
-            role=TeamMemberRole.ADMIN
-        )
+    team, target_mem, new_owner, previous_owner_membership, old_owner = (
+        await _validate_transfer_ownership(args, ctx)
+    )
+    old_owner_id = old_owner.id if old_owner else None
+    if previous_owner_membership:
+        previous_owner_membership.role = TeamMemberRole.ADMIN
+        await previous_owner_membership.save(update_fields=["role"])
     target_mem.role = TeamMemberRole.OWNER
     await target_mem.save(update_fields=["role"])
     team.owner = new_owner
@@ -660,6 +719,38 @@ async def _exec_transfer_ownership(
         ),
         metadata={"source": "colsland_bot"},
     )
+
+    new_owner_locale = await resolve_language(getattr(new_owner, "locale", None))
+    await AutoNotificationService.send_to_user(
+        notification_type=AutoNotificationType.TEAM_OWNERSHIP_TRANSFERRED,
+        user_id=new_owner.id,
+        team_id=team.id,
+        title=t("notify_team_ownership_received_title", lang=new_owner_locale),
+        content=t(
+            "notify_team_ownership_received_content",
+            lang=new_owner_locale,
+            team_name=team.name,
+            old_owner=(
+                old_owner.username
+                if old_owner
+                else t("unknown", lang=new_owner_locale)
+            ),
+        ),
+    )
+    if old_owner:
+        old_owner_locale = await resolve_language(getattr(old_owner, "locale", None))
+        await AutoNotificationService.send_to_user(
+            notification_type=AutoNotificationType.TEAM_OWNERSHIP_TRANSFERRED,
+            user_id=old_owner.id,
+            team_id=team.id,
+            title=t("notify_team_ownership_transferred_title", lang=old_owner_locale),
+            content=t(
+                "notify_team_ownership_transferred_content",
+                lang=old_owner_locale,
+                team_name=team.name,
+                new_owner=new_owner.username,
+            ),
+        )
     return json.dumps(
         {
             "success": True,
@@ -728,6 +819,7 @@ async def _prepare_leave_team_approval(
 async def _exec_leave_team(args: dict[str, Any], ctx: BotPlatformToolContext) -> str:
     team, membership = await _load_leavable_membership(args, ctx)
     await membership.delete()
+    await remove_user_from_team_projects(team.id, ctx.user.id)
     await AuditLogService.log(
         user=ctx.user,
         action="leave_team",
@@ -962,7 +1054,7 @@ async def _exec_create_mcp_server(
     args: dict[str, Any], ctx: BotPlatformToolContext
 ) -> str:
     team_id = _parse_uuid(args.get("team_id"), field_name="team_id")
-    team = await check_team_access(team_id, ctx.user)
+    team = await check_team_permission(team_id, ctx.user, "tool:create")
     name = str(args.get("name") or "").strip()
     if not _TOOL_NAME_RE.match(name):
         raise BusinessError(
@@ -1262,6 +1354,7 @@ async def _exec_update_kb_document(
             msg_key="document_not_found",
             status_code=404,
         )
+    kb_api.ensure_document_is_locally_managed(doc)
     audit_before = AuditLogService.snapshot(doc, "document")
     changed: list[str] = []
     if "name" in args and args["name"] is not None:
@@ -1270,10 +1363,12 @@ async def _exec_update_kb_document(
             doc.name = new_name
             changed.append("name")
     if "metadata" in args and isinstance(args["metadata"], dict):
-        merged = dict(doc.metadata or {})
-        merged.update(args["metadata"])
-        doc.metadata = merged
-        changed.append("metadata")
+        safe_updates = _filter_safe_document_metadata(args["metadata"])
+        if safe_updates:
+            merged = dict(doc.metadata or {})
+            merged.update(safe_updates)
+            doc.metadata = merged
+            changed.append("metadata")
     if changed:
         await doc.save()
         await AuditLogService.log(
@@ -1342,6 +1437,7 @@ async def _exec_list_kb_chunks(
             msg_key="document_not_found",
             status_code=404,
         )
+    kb_api.ensure_document_is_visible(doc)
     limit = _clamp_int(args.get("limit"), default=20, minimum=1, maximum=50)
     offset = _clamp_int(args.get("offset"), default=0, minimum=0, maximum=100_000)
     query = DocumentChunk.filter(document_id=doc.id)
@@ -1899,7 +1995,8 @@ async def _exec_add_workflow_node(
     )
     errors = await _validate_workflow_definition(workflow, definition)
     workflow.definition = definition
-    await workflow.save(update_fields=["definition"])
+    workflow.version = (workflow.version or 0) + 1
+    await workflow.save(update_fields=["definition", "version"])
     await AuditLogService.log(
         user=ctx.user,
         action="update_workflow",
@@ -1993,7 +2090,8 @@ async def _exec_delete_workflow_node(
     )
     errors = await _validate_workflow_definition(workflow, definition)
     workflow.definition = definition
-    await workflow.save(update_fields=["definition"])
+    workflow.version = (workflow.version or 0) + 1
+    await workflow.save(update_fields=["definition", "version"])
     await AuditLogService.log(
         user=ctx.user,
         action="update_workflow",
@@ -2072,7 +2170,8 @@ async def _exec_update_workflow_edges(
     )
     errors = await _validate_workflow_definition(workflow, definition)
     workflow.definition = definition
-    await workflow.save(update_fields=["definition"])
+    workflow.version = (workflow.version or 0) + 1
+    await workflow.save(update_fields=["definition", "version"])
     await AuditLogService.log(
         user=ctx.user,
         action="update_workflow",
@@ -2125,6 +2224,7 @@ for _spec in (
         display_name_key="tool_platform_list_conversations",
         build_schema=_list_conversations_schema,
         execute=_exec_list_conversations,
+        required_permission="conversation:read",
         clearable_after_idle=True,
     ),
     BotPlatformToolSpec(
@@ -2133,6 +2233,7 @@ for _spec in (
         display_name_key="tool_platform_delete_conversation",
         build_schema=_delete_conversation_schema,
         execute=_exec_delete_conversation,
+        required_permission="conversation:delete",
         requires_approval=True,
         prepare_approval=_prepare_delete_conversation_approval,
     ),
@@ -2179,7 +2280,6 @@ for _spec in (
         display_name_key="tool_platform_share_tool",
         build_schema=_share_tool_schema,
         execute=_exec_share_tool,
-        required_permission="tool:create",
         requires_approval=True,
         prepare_approval=_prepare_share_tool_approval,
     ),

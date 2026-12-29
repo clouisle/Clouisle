@@ -154,7 +154,7 @@ crontab -e
 
 ```bash
 # Stop application
-docker compose stop api worker beat frontend
+docker compose stop api worker bot-worker beat frontend
 
 # Restore database
 docker compose exec -T db pg_restore -U postgres -d clouisle -c < backup.dump
@@ -163,7 +163,7 @@ docker compose exec -T db pg_restore -U postgres -d clouisle -c < backup.dump
 gunzip -c backup.dump.gz | docker compose exec -T db pg_restore -U postgres -d clouisle -c
 
 # Restart application
-docker compose start api worker beat frontend
+docker compose start api worker bot-worker beat frontend
 ```
 
 **Restore to New Database:**
@@ -375,7 +375,7 @@ compose() {
 
 mkdir -p "$BACKUP_DIR"
 echo "Starting full system backup..."
-compose stop sandbox-worker worker beat
+compose stop sandbox-worker worker bot-worker beat
 
 echo "Backing up PostgreSQL..."
 compose exec -T db pg_dump -U "${POSTGRES_USER:-postgres}" \
@@ -426,7 +426,7 @@ EOF
 # Keep Compose operations independent of the shell's current directory.
 tar -czf "$ARCHIVE_PATH" -C "$BACKUP_ROOT" "full_$TIMESTAMP"
 rm -rf "$BACKUP_DIR"
-compose start worker sandbox-worker beat
+compose start worker bot-worker sandbox-worker beat
 
 echo "Full backup completed: $ARCHIVE_PATH"
 ```
@@ -547,7 +547,7 @@ echo "Backup uploaded to Azure"
 
 6. **Start the remaining application services:**
    ```bash
-   docker compose up -d worker sandbox-worker beat frontend
+   docker compose up -d worker bot-worker sandbox-worker beat frontend
    docker compose ps
    ```
 

@@ -151,6 +151,10 @@ async def test_submission_persists_attachment_ids_in_message_and_payload(
         message_id=message.id, asset_id=asset.id, role="attachment"
     ).exists()
     assert run.worker_payload is not None
+    assert run.worker_payload["source_message_id"] == str(
+        submission.user_message_id
+    )
+    assert run.source_message_id == submission.user_message_id
     assert run.worker_payload[field] == attachments
     assert world.published[0][1][field] == attachments
 

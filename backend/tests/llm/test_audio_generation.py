@@ -290,6 +290,37 @@ async def test_seed_audio_15_uses_synchronous_ark_generation():
     ]
 
 
+def test_seed_audio_15_preserves_data_uri_mime_for_references():
+    adapter = VolcengineAudioGenerationAdapter(
+        build_volcengine_model("doubao-seed-audio-1-5-261128")
+    )
+    payload, _ = adapter._build_payload(
+        AudioGenerationRequest(
+            prompt="Read this",
+            audio_references=[
+                AudioContent(
+                    base64="data:audio/ogg;base64,YQ==",
+                    format="wav",
+                )
+            ],
+            image=ImageContent(
+                base64="data:image/jpeg;base64,YQ==",
+                format="png",
+            ),
+        )
+    )
+    assert payload["content"][1] == {
+        "type": "audio_url",
+        "audio_url": {"url": "data:audio/ogg;base64,YQ=="},
+        "role": "reference_audio",
+    }
+    assert payload["content"][2] == {
+        "type": "image_url",
+        "image_url": {"url": "data:image/jpeg;base64,YQ=="},
+        "role": "reference_image",
+    }
+
+
 def test_seed_audio_rejects_mixed_image_and_audio_references():
     adapter = VolcengineAudioGenerationAdapter(build_volcengine_model("seed-audio-1.0"))
     with pytest.raises(InvalidRequestError):

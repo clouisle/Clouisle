@@ -210,6 +210,20 @@ async def test_mistral_reasoning_chunks_are_separated_and_replayed():
         ),
         ("minimax", "MiniMax-M4", {"reasoning_effort": "xhigh"}, "xhigh", None),
         ("minimax", "MiniMax-M4", {"reasoning_effort": "none"}, None, None),
+        (
+            "minimax",
+            "MiniMax-M4",
+            {"thinking": False, "reasoning_effort": "xhigh"},
+            None,
+            None,
+        ),
+        (
+            "minimax",
+            "MiniMax-M4",
+            {"thinking": {"type": "disabled"}, "reasoning_effort": "xhigh"},
+            None,
+            None,
+        ),
         ("minimax", "DeepSeek-Flash", {"reasoning_effort": "none"}, "none", None),
         (
             "volcengine",

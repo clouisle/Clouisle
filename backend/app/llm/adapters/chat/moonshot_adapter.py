@@ -76,6 +76,12 @@ class MoonshotAdapter(BaseChatAdapter):
             return None
         return {"type": "disabled"}
 
+    def _k2_6_fixed_params_locked(self, **kwargs: Any) -> bool:
+        if self.model_id != "kimi-k2.6" or not self._uses_official_api:
+            return False
+        thinking = self._legacy_thinking(**kwargs)
+        return thinking is None or thinking["type"] == "enabled"
+
     def _request_params(
         self,
         messages: list[Message],
@@ -94,7 +100,7 @@ class MoonshotAdapter(BaseChatAdapter):
         k2_always_thinking = self.model_id in self._K2_ALWAYS_THINKING
         if k3_efforts or (
             self._uses_official_api
-            and (k2_always_thinking or self.model_id == "kimi-k2.6")
+            and (k2_always_thinking or self._k2_6_fixed_params_locked(**kwargs))
         ):
             for key in self._FIXED_EXTRA_PARAMS:
                 body.pop(key, None)

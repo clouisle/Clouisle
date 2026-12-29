@@ -388,6 +388,22 @@ async def test_completion_tools_full_lifecycle():
         assert kb_stats["document_count"] == 1
         assert kb_stats["total_chunks"] == 3
 
+        staging_doc = await Document.create(
+            id=uuid4(),
+            knowledge_base=kb,
+            name="staging.md",
+            doc_type="markdown",
+            status="rechunk_staging",
+        )
+        assert "error" in json.loads(
+            await execute_colsland_bot_platform_tool(
+                "platform_get_kb_document",
+                {"kb_id": str(kb.id), "doc_id": str(staging_doc.id)},
+                agent=bot,
+                user=admin,
+            )
+        )
+
         # 11. conversation read + IDOR + not-found + pagination
         target_agent = await Agent.create(
             id=uuid4(),

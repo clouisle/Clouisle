@@ -6,7 +6,7 @@ import json
 import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from typing import Any, Literal
+from typing import Any
 from uuid import UUID, uuid4
 
 from pydantic import ValidationError
@@ -18,7 +18,7 @@ from app.models.agent import Agent
 from app.models.tool import Tool
 from app.models.tool_approval import ExecutionEntrypoint, ToolExecutionStatus
 from app.models.user import Team, TeamMember, User
-from app.schemas.response import BusinessError
+from app.schemas.response import BusinessError, ResponseCode
 from app.schemas.tool_approval import (
     ApprovalDecision,
     PolicyLayer,
@@ -67,7 +67,6 @@ class BotPlatformToolSpec:
     display_name_key: str
     build_schema: Callable[[User], dict[str, Any]]
     execute: Callable[[dict[str, Any], BotPlatformToolContext], Awaitable[str]]
-    tier: Literal["core", "discoverable"] = "discoverable"
     required_permission: str | None = None
     clearable_after_idle: bool = False
     is_available: Callable[[User], Awaitable[bool]] | None = None
@@ -175,13 +174,27 @@ async def build_colsland_bot_platform_tools(
     return schemas
 
 
-async def _resolve_user_approval_team_id(user: User) -> UUID | None:
-    """Pick a stable team anchor for personal-Bot approval records."""
-    member = await TeamMember.filter(user_id=user.id).order_by("joined_at").first()
+async def _resolve_user_approval_team_id(
+    user: User, *, exclude_team_id: UUID | None = None
+) -> UUID | None:
+    """Pick a stable team anchor for personal-Bot approval records.
+
+    Prefer a team the actor belongs to; superusers may anchor to any surviving
+    team because ``create_execution`` bypasses the membership requirement for
+    them. ``exclude_team_id`` lets callers skip a team that is about to be
+    deleted (its CASCADE would remove the in-flight execution).
+    """
+    member_query = TeamMember.filter(user_id=user.id, team__is_deleted=False)
+    if exclude_team_id is not None:
+        member_query = member_query.filter(team_id__not=exclude_team_id)
+    member = await member_query.order_by("joined_at").first()
     if member is not None:
         return member.team_id
     if getattr(user, "is_superuser", False):
-        team = await Team.all().order_by("created_at").first()
+        team_query = Team.filter(is_deleted=False)
+        if exclude_team_id is not None:
+            team_query = team_query.filter(id__not=exclude_team_id)
+        team = await team_query.order_by("-is_default", "created_at").first()
         if team is not None:
             return team.id
     return None
@@ -255,6 +268,11 @@ async def _execute_with_approval(
             plan.team_id if plan is not None else None
         ) or await _resolve_user_approval_team_id(context.user)
         if resolved_team_id is None:
+            # ToolExecution.team is a non-null CASCADE FK and
+            # create_execution requires team membership for non-superusers.
+            # With no team available there is no schema-safe global anchor;
+            # supporting global/platform approvals (for example
+            # admin_create_team on an empty instance) needs a schema revision.
             return json.dumps(
                 {
                     "error": t("tool_approval_unavailable"),
@@ -423,7 +441,15 @@ async def _execute_with_approval(
                 execution.id, claim_token=token
             )
             raise
-    await tool_approvals.mark_execution_succeeded(execution.id, claim_token=token)
+    try:
+        await tool_approvals.mark_execution_succeeded(execution.id, claim_token=token)
+    except BusinessError as exc:
+        # A tool may delete the team that anchors its own execution (for
+        # example a legacy admin_delete_team approval anchored to the target).
+        # The team deletion CASCADE removes the execution row after the side
+        # effect succeeded; do not report the successful call as a failure.
+        if exc.code != ResponseCode.TOOL_EXECUTION_NOT_FOUND:
+            raise
     return result
 
 

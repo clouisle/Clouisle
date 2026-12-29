@@ -1189,3 +1189,344 @@ def test_yjs_inline_agent_mention_embed_atomic_replace_and_metadata_walk():
     assert emb_el.tag == "paragraph"
     assert "url" not in emb_el.attributes
     assert str(emb_el.children[0]) == "Plain now"
+
+
+def test_table_text_conversion_and_header_row_preservation():
+    json_blocks = build_json_blocks(
+        normalize_block_inputs(
+            blocks=[
+                {
+                    "type": "table",
+                    "rows": [["H1", "H2"], ["a", "b"]],
+                    "header_row": False,
+                }
+            ]
+        )
+    )
+    table_id = json_blocks[0]["id"]
+    assert json_blocks[0]["content"]["headerRows"] == 0
+
+    # Updating rows without header_row preserves the existing header setting.
+    preserved_false, _ = apply_operations_to_json(
+        json_blocks,
+        [
+            {
+                "op": "update_block",
+                "block_id": table_id,
+                "rows": [["X", "Y"], ["1", "2"]],
+            }
+        ],
+    )
+    assert preserved_false[0]["content"]["headerRows"] == 0
+
+    # Explicit header_row overrides; subsequent omitted updates preserve True.
+    header_true, _ = apply_operations_to_json(
+        preserved_false,
+        [
+            {
+                "op": "update_block",
+                "block_id": table_id,
+                "rows": [["A", "B"], ["1", "2"]],
+                "header_row": True,
+            }
+        ],
+    )
+    assert header_true[0]["content"]["headerRows"] == 1
+    preserved_true, _ = apply_operations_to_json(
+        header_true,
+        [{"op": "update_block", "block_id": table_id, "rows": [["C", "D"]]}],
+    )
+    assert preserved_true[0]["content"]["headerRows"] == 1
+
+    # Converting a table to a text type without text resets structured content.
+    converted, _ = apply_operations_to_json(
+        preserved_true,
+        [{"op": "update_block", "block_id": table_id, "type": "paragraph"}],
+    )
+    assert converted[0]["type"] == "paragraph"
+    assert converted[0]["content"] == []
+    assert converted[0]["props"]["textAlignment"] == "left"
+
+    # Yjs parity: preserve existing headerRows when omitted, then reset content.
+    delta_init, _, _ = apply_operations_to_yjs(
+        b"",
+        [
+            {
+                "op": "append",
+                "blocks": [
+                    {
+                        "type": "table",
+                        "rows": [["H1", "H2"], ["a", "b"]],
+                        "header_row": False,
+                    }
+                ],
+            }
+        ],
+    )
+    doc = Doc()
+    doc.apply_update(delta_init)
+    y_table_id = blocks_from_yjs(delta_init)[0]["id"]
+    delta_rows, _, _ = apply_operations_to_yjs(
+        doc.get_update(),
+        [
+            {
+                "op": "update_block",
+                "block_id": y_table_id,
+                "rows": [["X", "Y"], ["1", "2"]],
+            }
+        ],
+    )
+    doc.apply_update(delta_rows)
+    assert extract_block_metadata_from_yjs(doc.get_update())[y_table_id] == {
+        "header_row": False
+    }
+
+    delta_text, _, _ = apply_operations_to_yjs(
+        doc.get_update(),
+        [{"op": "update_block", "block_id": y_table_id, "type": "paragraph"}],
+    )
+    doc.apply_update(delta_text)
+    after = blocks_from_yjs(doc.get_update())
+    assert after[0]["id"] == y_table_id
+    assert after[0]["type"] == "paragraph"
+    assert after[0]["text"] == ""
+
+
+def test_find_replace_link_rendering_and_atomic_partial_matches():
+    json_block = {
+        "id": "j-link",
+        "type": "paragraph",
+        "props": {},
+        "content": [
+            {"type": "text", "text": "See ", "styles": {}},
+            {
+                "type": "link",
+                "href": "https://example.com/docs",
+                "content": [{"type": "text", "text": "old docs", "styles": {}}],
+            },
+            {"type": "text", "text": " after", "styles": {}},
+        ],
+        "children": [],
+    }
+    assert (
+        blocks_from_json([json_block])[0]["text"]
+        == "See old docs (https://example.com/docs) after"
+    )
+
+    # Full rendered link token (including URL) can be replaced as a unit.
+    replaced_link, _ = apply_operations_to_json(
+        [json_block],
+        [
+            {
+                "op": "update_block",
+                "block_id": "j-link",
+                "find": "old docs (https://example.com/docs)",
+                "replace": "new link",
+            }
+        ],
+    )
+    assert blocks_from_json(replaced_link)[0]["text"] == "See new link after"
+    assert all(item.get("type") != "link" for item in replaced_link[0]["content"])
+
+    # Label-only replacement preserves the link href; partial URL replacement rejects.
+    label_replaced, _ = apply_operations_to_json(
+        [json_block],
+        [{"op": "update_block", "block_id": "j-link", "find": "old", "replace": "new"}],
+    )
+    assert (
+        blocks_from_json(label_replaced)[0]["text"]
+        == "See new docs (https://example.com/docs) after"
+    )
+    link_item = next(
+        item for item in label_replaced[0]["content"] if item.get("type") == "link"
+    )
+    assert link_item["href"] == "https://example.com/docs"
+    with pytest.raises(BusinessError):
+        apply_operations_to_json(
+            [json_block],
+            [
+                {
+                    "op": "update_block",
+                    "block_id": "j-link",
+                    "find": "example.com",
+                    "replace": "blocked",
+                }
+            ],
+        )
+
+    # Atomic mention/mathInline nodes reject partial matches instead of deleting
+    # unmatched characters; exact token replacement still works.
+    atomic_block = {
+        "id": "j-atomic",
+        "type": "paragraph",
+        "props": {},
+        "content": [
+            {"type": "text", "text": "hi ", "styles": {}},
+            {"type": "mention", "props": {"label": "Alice", "userId": "u1"}},
+            {"type": "text", "text": " ", "styles": {}},
+            {"type": "mathInline", "props": {"latex": "x^2"}},
+        ],
+        "children": [],
+    }
+    assert blocks_from_json([atomic_block])[0]["text"] == "hi @Alice $x^2$"
+    for needle in ("Ali", "x^2"):
+        with pytest.raises(BusinessError):
+            apply_operations_to_json(
+                [atomic_block],
+                [
+                    {
+                        "op": "update_block",
+                        "block_id": "j-atomic",
+                        "find": needle,
+                        "replace": "X",
+                    }
+                ],
+            )
+    exact_mention, _ = apply_operations_to_json(
+        [atomic_block],
+        [
+            {
+                "op": "update_block",
+                "block_id": "j-atomic",
+                "find": "@Alice",
+                "replace": "Bob",
+            }
+        ],
+    )
+    assert blocks_from_json(exact_mention)[0]["text"] == "hi Bob $x^2$"
+
+    # Yjs parity for link rendering, full-link replacement, and atomic rejection.
+    doc = Doc()
+    with doc.transaction():
+        root = doc.get(DOCUMENT_FRAGMENT, type=XmlFragment)
+        group = XmlElement("blockGroup")
+        root.children.append(group)
+        container = XmlElement("blockContainer", attributes={"id": "y-link"})
+        group.children.append(container)
+        paragraph = XmlElement("paragraph", attributes={"textColor": "default"})
+        container.children.append(paragraph)
+        paragraph.children.append(XmlText("See "))
+        link_el = XmlElement("link", attributes={"href": "https://example.com/docs"})
+        paragraph.children.append(link_el)
+        link_el.children.append(XmlText("old docs"))
+        paragraph.children.append(XmlText(" after"))
+    seeded = doc.get_update()
+    assert (
+        blocks_from_yjs(seeded)[0]["text"]
+        == "See old docs (https://example.com/docs) after"
+    )
+
+    delta_full, _, _ = apply_operations_to_yjs(
+        seeded,
+        [
+            {
+                "op": "update_block",
+                "block_id": "y-link",
+                "find": "old docs (https://example.com/docs)",
+                "replace": "new link",
+            }
+        ],
+    )
+    d_full = Doc()
+    d_full.apply_update(seeded)
+    d_full.apply_update(delta_full)
+    assert blocks_from_yjs(d_full.get_update())[0]["text"] == "See new link after"
+    p_full = (
+        d_full.get(DOCUMENT_FRAGMENT, type=XmlFragment)
+        .children[0]
+        .children[0]
+        .children[0]
+    )
+    assert not any(
+        isinstance(c, XmlElement) and c.tag == "link" for c in p_full.children
+    )
+
+    delta_label, _, _ = apply_operations_to_yjs(
+        seeded,
+        [{"op": "update_block", "block_id": "y-link", "find": "old", "replace": "new"}],
+    )
+    d_label = Doc()
+    d_label.apply_update(seeded)
+    d_label.apply_update(delta_label)
+    assert (
+        blocks_from_yjs(d_label.get_update())[0]["text"]
+        == "See new docs (https://example.com/docs) after"
+    )
+    p_label = (
+        d_label.get(DOCUMENT_FRAGMENT, type=XmlFragment)
+        .children[0]
+        .children[0]
+        .children[0]
+    )
+    link_after = next(
+        c for c in p_label.children if isinstance(c, XmlElement) and c.tag == "link"
+    )
+    assert link_after.attributes["href"] == "https://example.com/docs"
+    with pytest.raises(BusinessError):
+        apply_operations_to_yjs(
+            seeded,
+            [
+                {
+                    "op": "update_block",
+                    "block_id": "y-link",
+                    "find": "example.com",
+                    "replace": "blocked",
+                }
+            ],
+        )
+
+    atomic_doc = Doc()
+    with atomic_doc.transaction():
+        root = atomic_doc.get(DOCUMENT_FRAGMENT, type=XmlFragment)
+        group = XmlElement("blockGroup")
+        root.children.append(group)
+        container = XmlElement("blockContainer", attributes={"id": "y-atomic"})
+        group.children.append(container)
+        paragraph = XmlElement("paragraph")
+        container.children.append(paragraph)
+        paragraph.children.append(XmlText("hi "))
+        paragraph.children.append(
+            XmlElement("mention", attributes={"label": "Alice", "userId": "u1"})
+        )
+        paragraph.children.append(XmlText(" "))
+        paragraph.children.append(
+            XmlElement("mathInline", attributes={"latex": "x^2"})
+        )
+    atomic_state = atomic_doc.get_update()
+    for needle in ("Ali", "x^2"):
+        with pytest.raises(BusinessError):
+            apply_operations_to_yjs(
+                atomic_state,
+                [
+                    {
+                        "op": "update_block",
+                        "block_id": "y-atomic",
+                        "find": needle,
+                        "replace": "X",
+                    }
+                ],
+            )
+
+
+def test_operation_and_block_caps_enforced():
+    initial = build_json_blocks(normalize_block_inputs(paragraphs=["seed"]))
+    with pytest.raises(BusinessError):
+        apply_operations_to_json(
+            initial,
+            [{"op": "append", "paragraphs": ["x"]} for _ in range(101)],
+        )
+    with pytest.raises(BusinessError):
+        apply_operations_to_json(
+            initial,
+            [{"op": "append", "paragraphs": ["x"] * 101}],
+        )
+    with pytest.raises(BusinessError):
+        apply_operations_to_yjs(
+            b"",
+            [{"op": "append", "paragraphs": ["x"]} for _ in range(101)],
+        )
+    with pytest.raises(BusinessError):
+        apply_operations_to_yjs(
+            b"",
+            [{"op": "append", "paragraphs": ["x"] * 101}],
+        )

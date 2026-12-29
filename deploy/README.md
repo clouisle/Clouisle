@@ -2,13 +2,15 @@
 
 ## Architecture
 
-Clouisle uses **3 Docker images** that run as **5 application services**:
+Clouisle uses **3 Docker images** that run as **6 application services**:
 
 | Image | Service(s) | Description |
 |-------|------------|-------------|
-| `clouisle-backend` | `api`, `worker`, `beat` | FastAPI API server, general Celery worker, and Celery beat scheduler |
+| `clouisle-backend` | `api`, `worker`, `bot-worker`, `beat` | FastAPI API server, general Celery worker, Bot Celery worker, and Celery beat scheduler |
 | `clouisle-sandbox-worker` | `sandbox-worker` | Sandbox task execution and artifact collection |
 | `clouisle-frontend` | `frontend` | Static React app served by Nginx |
+
+The ordinary `worker` consumes `default,agent,knowledge,workflow`. The dedicated `bot-worker` runs `python main.py bot -c 4` to consume `bot_coordinator` and `bot_callback`; `bot_coordinator` is selected dynamically for Colsland Bot coordinator runs, while `bot_callback` is the static route for `app.tasks.bot_activity.*`. Both Bot queues share that single 4-process worker pool.
 
 WeChat polling tasks run on the `default` queue consumed by the ordinary `worker`; they share its configured Celery concurrency slots with other default-queue tasks. This requires no additional worker process or queue. Existing `WECHAT_POLL_BATCH_SIZE`, `WECHAT_POLL_CONCURRENCY`, and `WECHAT_POLL_MAX_BATCHES` settings still bound the polling work.
 
@@ -95,6 +97,7 @@ Compose pulls the published `latest` images listed above by default.
 | `frontend` | 3000 | Nginx static frontend and same-origin proxy |
 | `api` | 8000 | FastAPI API server |
 | `worker` | — | Celery worker for `default,agent,knowledge,workflow` queues; WeChat polling uses `default` and shares worker slots |
+| `bot-worker` | — | Celery worker (`python main.py bot -c 4`) for `bot_coordinator,bot_callback` queues |
 | `sandbox-worker` | — | Celery worker for stateless `sandbox` tasks and its own session-affinity queue |
 | `beat` | — | Celery beat scheduler; keep exactly one replica |
 | `db` | 5432 | ParadeDB PostgreSQL 17 with pg_search 0.24.3 |
@@ -142,6 +145,7 @@ Drain sessions created by the old unversioned binding implementation while their
 # View logs
 docker compose logs -f api
 docker compose logs -f worker
+docker compose logs -f bot-worker
 docker compose logs -f sandbox-worker
 docker compose logs -f beat
 docker compose logs -f frontend
@@ -151,6 +155,8 @@ docker compose restart api
 
 # Scale ordinary worker capacity, including shared WeChat poll work
 docker compose up -d --scale worker=4
+# Scale Bot queue capacity independently (each replica runs 4 processes)
+docker compose up -d --scale bot-worker=2
 # Add a separately named sandbox service + volume for additional sandbox capacity.
 
 # Stop everything
@@ -259,11 +265,12 @@ kubectl -n clouisle wait --for=condition=ready pod -l app=qdrant --timeout=120s
 | 7 | Uploads | Shared `uploads-data` PVC |
 | 8 | API | Deployment + Service :8000 |
 | 9 | Worker | Deployment, no Service |
-| 10 | Sandbox Worker | DaemonSet, one node-local worker per eligible node, no Service |
-| 11 | Beat | Deployment, 1 replica, Recreate |
-| 12 | Frontend | Deployment + Service :3000 |
-| 13 | Ingress | `/api` → `api`, `/` → `frontend` |
-The raw Kubernetes and Helm workers consume the same `default,agent,knowledge,workflow` queues. WeChat poll tasks use `default` and share the ordinary worker's configured concurrency slots, with existing `WECHAT_POLL_*` settings preserving bounded polling.
+| 10 | Bot Worker | Deployment, no Service (`bot_coordinator,bot_callback`) |
+| 11 | Sandbox Worker | DaemonSet, one node-local worker per eligible node, no Service |
+| 12 | Beat | Deployment, 1 replica, Recreate |
+| 13 | Frontend | Deployment + Service :3000 |
+| 14 | Ingress | `/api` → `api`, `/` → `frontend` |
+The raw Kubernetes and Helm workers consume the same `default,agent,knowledge,workflow` queues, while the `bot-worker` Deployment consumes `bot_coordinator,bot_callback`. WeChat poll tasks use `default` and share the ordinary worker's configured concurrency slots, with existing `WECHAT_POLL_*` settings preserving bounded polling.
 
 For existing deployments using the dedicated `wechat_poll` queue, temporarily keep the old poll worker running until that queue is drained. Stop it before applying the new deployment; the new version routes polls to `default`. Do not add a compatibility consumer for the old queue.
 
@@ -271,6 +278,7 @@ For existing deployments using the dedicated `wechat_poll` queue, temporarily ke
 
 ```bash
 kubectl -n clouisle scale deployment worker --replicas=4
+kubectl -n clouisle scale deployment bot-worker --replicas=2
 kubectl -n clouisle scale deployment api --replicas=3
 ```
 
@@ -304,6 +312,7 @@ This is **node-local storage, not shared or distributed storage**. Node/disk los
 ```bash
 kubectl -n clouisle logs -f deployment/api
 kubectl -n clouisle logs -f deployment/worker
+kubectl -n clouisle logs -f deployment/bot-worker
 kubectl -n clouisle logs -f daemonset/sandbox-worker
 kubectl -n clouisle logs -f deployment/beat
 kubectl -n clouisle logs -f deployment/frontend
@@ -355,7 +364,7 @@ kubectl -n clouisle logs -f deployment/frontend
 - Ensure `SECRET_KEY` is the same for `api` and `sandbox-worker`, unless `SANDBOX_ARTIFACT_UPLOAD_API_KEY` is configured.
 
 **Worker not processing tasks**
-- Check worker logs for Redis connection or auth errors.
+- Check `worker` logs for general queues and `bot-worker` logs for `bot_coordinator`/`bot_callback` tasks, including Redis connection or auth errors.
 - Verify `REDIS_HOST` and `REDIS_PASSWORD`.
 
 **PostgreSQL and lexical search prerequisites**

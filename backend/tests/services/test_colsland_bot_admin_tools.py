@@ -11,7 +11,7 @@ from app.models.audit_log import AuditLog
 from app.models.model import Model
 from app.models.site_setting import SiteSetting
 from app.models.tool_approval import ToolApprovalRequest, ToolExecution
-from app.models.user import Permission, Role, Team, User
+from app.models.user import Permission, Role, Team, TeamMember, User
 from app.schemas.tool_approval import (
     ApprovalRequestStatus,
     ApprovalVote,
@@ -611,5 +611,105 @@ async def test_admin_write_tools_with_approvals_and_guards():
             mock_set_value.assert_awaited_once()
             assert mock_set_value.call_args.kwargs["key"] == "default_language"
             assert mock_set_value.call_args.kwargs["value"] == "zh"
+    finally:
+        await Tortoise.close_connections()
+
+
+@pytest.mark.anyio
+async def test_admin_query_audit_logs_rejects_invalid_resource_id():
+    await _init_db()
+    try:
+        admin = await _create_user("audit_admin", is_superuser=True)
+        _, admin_bot = await ensure_colsland_bot(admin)
+        result = json.loads(
+            await execute_colsland_bot_platform_tool(
+                "admin_query_audit_logs",
+                {"resource_id": "not-a-uuid"},
+                agent=admin_bot,
+                user=admin,
+            )
+        )
+        assert "error" in result
+        assert result["field"] == "resource_id"
+    finally:
+        await Tortoise.close_connections()
+
+
+@pytest.mark.anyio
+async def test_admin_delete_team_anchor_selection():
+    await _init_db()
+    try:
+        owner = await _create_user(
+            "anchor_admin", permissions=("admin:team:delete",)
+        )
+        _, owner_bot = await ensure_colsland_bot(owner)
+        # Deliberately create the actor's team AFTER an unrelated oldest team.
+        oldest = await Team.create(id=uuid4(), name="Oldest", description="")
+        member_team = await Team.create(id=uuid4(), name="Actor Team", description="")
+        target = await Team.create(id=uuid4(), name="Target", description="")
+        await TeamMember.create(id=uuid4(), team=member_team, user=owner, role="owner")
+
+        identity = RuntimeToolIdentity(
+            run_kind="agent",
+            run_id=uuid4(),
+            tool_call_id="del-anchor-1",
+            entrypoint="agent_chat",
+            interactive=True,
+        )
+        with tool_identity_scope(identity):
+            paused = await execute_colsland_bot_platform_tool(
+                "admin_delete_team",
+                {"team_id": str(target.id)},
+                agent=owner_bot,
+                user=owner,
+            )
+        assert isinstance(paused, ToolInteractionRequest)
+        execution_id = paused.arguments["execution_id"]
+        execution = await ToolExecution.get(id=execution_id)
+        assert execution.team_id == member_team.id
+        assert execution.team_id != oldest.id
+        assert execution.team_id != target.id
+        req_row = await ToolApprovalRequest.filter(
+            execution_id=execution_id, status=ApprovalRequestStatus.PENDING
+        ).first()
+        assert req_row is not None
+        assert req_row.masked_display["parameters"]["action"] == "delete_team"
+        await tool_approvals.decide_approval(
+            req_row.id,
+            owner,
+            decision=ApprovalVote.APPROVE,
+            reason="ok",
+            idempotency_key="approve-del-anchor-1",
+        )
+        with tool_identity_scope(identity):
+            resumed = json.loads(
+                await execute_colsland_bot_platform_tool(
+                    "admin_delete_team", {}, agent=owner_bot, user=owner
+                )
+            )
+        assert resumed["success"] is True
+        assert await Team.get_or_none(id=target.id) is None
+        # Surviving anchor execution completes normally (no cascade deletion).
+        finished = await ToolExecution.get(id=execution_id)
+        assert finished.status == ToolExecutionStatus.SUCCEEDED
+
+        # No surviving anchor for the actor -> fail before creating any execution.
+        superadmin = await _create_user("anchor_super", is_superuser=True)
+        _, super_bot = await ensure_colsland_bot(superadmin)
+        only_target = await Team.create(id=uuid4(), name="Lonely", description="")
+        # Remove other teams so no surviving team exists.
+        await Team.filter(id__in=[oldest.id, member_team.id]).delete()
+        before_count = await ToolExecution.all().count()
+        denied = json.loads(
+            await execute_colsland_bot_platform_tool(
+                "admin_delete_team",
+                {"team_id": str(only_target.id)},
+                agent=super_bot,
+                user=superadmin,
+            )
+        )
+        assert "error" in denied
+        assert await ToolExecution.all().count() == before_count
+        assert await Team.get_or_none(id=only_target.id) is not None
     finally:
         await Tortoise.close_connections()

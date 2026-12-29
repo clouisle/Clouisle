@@ -915,6 +915,7 @@ class AnthropicAdapter(BaseChatAdapter):
                 thinking_type == "enabled"
                 and self.top_p is not None
                 and version is not None
+                and version < (4, 6)
             ):
                 request_params["top_p"] = min(1.0, max(0.95, self.top_p))
         if thinking_config is not None:

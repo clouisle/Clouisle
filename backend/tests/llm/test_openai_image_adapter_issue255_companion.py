@@ -302,7 +302,7 @@ async def test_new_gpt_image_requests_use_custom_dimensions_and_native_edits(pro
 
 
 @pytest.mark.anyio
-async def test_gpt_image_edits_send_image_array_multipart_and_remote_url_json():
+async def test_gpt_image_edits_reject_remote_mixed_and_nested_multipart_fields():
     instance = adapter("gpt-image-2.6-sunburst")
     client = AsyncMock()
     client.__aenter__.return_value = client
@@ -326,18 +326,56 @@ async def test_gpt_image_edits_send_image_array_multipart_and_remote_url_json():
         ("image[]", ("image-1.jpeg", b"j", "image/jpeg")),
     ]
 
-    with patch("app.llm.adapters.image.openai.httpx2.AsyncClient", return_value=client):
+    client.post.reset_mock()
+    with (
+        patch(
+            "app.llm.adapters.image.openai.httpx2.AsyncClient", return_value=client
+        ),
+        pytest.raises(InvalidRequestError, match="uploaded or inline image"),
+    ):
         await instance.generate(
             ImageGenerationRequest(
                 prompt="Edit remote",
                 images=[ImageContent(url="https://example.com/source.png")],
             )
         )
-    url_call = client.post.await_args
-    assert url_call.kwargs["headers"]["Content-Type"] == "application/json"
-    assert url_call.kwargs["json"]["images"] == [
-        {"image_url": "https://example.com/source.png"}
-    ]
+    client.post.assert_not_awaited()
+
+    with (
+        patch(
+            "app.llm.adapters.image.openai.httpx2.AsyncClient", return_value=client
+        ),
+        pytest.raises(InvalidRequestError, match="uploaded or inline image"),
+    ):
+        await instance.generate(
+            ImageGenerationRequest(
+                prompt="Mixed refs",
+                images=[
+                    ImageContent(base64="aQ==", format="png"),
+                    ImageContent(url="https://example.com/source.png"),
+                ],
+            )
+        )
+    client.post.assert_not_awaited()
+
+    with (
+        patch(
+            "app.llm.adapters.image.openai.httpx2.AsyncClient", return_value=client
+        ),
+        pytest.raises(
+            InvalidRequestError, match="unsupported nested field: input_image_mask"
+        ),
+    ):
+        await instance.generate(
+            ImageGenerationRequest(
+                prompt="Masked edit",
+                images=[ImageContent(base64="aQ==", format="png")],
+                extra_params={
+                    "input_image_mask": {"image": "data:image/png;base64,aQ=="}
+                },
+            )
+        )
+    client.post.assert_not_awaited()
 
 
 def test_responses_image_model_uses_new_quality_and_respects_actual_output_format():

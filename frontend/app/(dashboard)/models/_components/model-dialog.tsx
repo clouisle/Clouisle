@@ -559,6 +559,7 @@ export function ModelDialog({
       'apiVersion',
       'deploymentName',
       'defaultImageSize',
+      'reasoningEffort',
     ]),
     [errors]
   )
@@ -588,11 +589,15 @@ export function ModelDialog({
     () => new Map(discoveredModels.map((item) => [item.id, item])),
     [discoveredModels]
   )
+  const trimmedModelId = modelId.trim()
+  const currentDiscoveredModel = discoveredModelsById.get(trimmedModelId)
+  const savedModelCapabilities =
+    model && model.model_id.trim() === trimmedModelId ? model.capabilities : undefined
   const reasoningEffortOptions = getReasoningEffortOptions(
     provider,
     modelId,
-    discoveredModelsById.get(selectedDiscoveredModel)?.capabilities?.reasoning_effort_levels
-      ?? model?.capabilities?.reasoning_effort_levels,
+    currentDiscoveredModel?.capabilities?.reasoning_effort_levels
+      ?? savedModelCapabilities?.reasoning_effort_levels,
   )
   const showReasoningEffort = isChatOnly(modelType) && reasoningEffortOptions.length > 0
   const geminiThinkingLevel = provider === 'google' && usesGeminiThinkingLevel(modelId)
@@ -609,7 +614,7 @@ export function ModelDialog({
   )
 
   function applyThinkingParams(defaultParams: Record<string, unknown>, config: Record<string, unknown>) {
-    if (isChatOnly(modelType) && reasoningEffort && !geminiThinkingLevel) {
+    if (isChatOnly(modelType) && showReasoningEffort && reasoningEffort && !geminiThinkingLevel) {
       defaultParams.reasoning_effort = reasoningEffort
     }
     if (provider === 'deepseek' && reasoningEffort && isPlainObject(defaultParams.extra_body)) {
@@ -622,7 +627,7 @@ export function ModelDialog({
       if (provider !== 'deepseek' && savedThinking !== undefined) config.thinking = savedThinking
       return
     }
-    if (!thinkingConfigured && !(geminiThinkingLevel && reasoningEffort)) return
+    if (!thinkingConfigured && !(geminiThinkingLevel && showReasoningEffort && reasoningEffort)) return
 
     const thinking: Record<string, unknown> = isPlainObject(savedThinking) ? { ...savedThinking } : {}
     if (!thinkingEnabled || (thinking.type !== 'adaptive' && thinking.type !== 'between_tools')) delete thinking.type
@@ -633,7 +638,7 @@ export function ModelDialog({
     if (thinkingConfigured) thinking.enabled = thinkingEnabled
     if (showThinkingBudget && thinkingEnabled && thinkingBudget) thinking.budget_tokens = parseInt(thinkingBudget)
     if (geminiThinkingLevel) {
-      if (reasoningEffort) thinking.level = reasoningEffort
+      if (showReasoningEffort && reasoningEffort) thinking.level = reasoningEffort
       else delete thinking.level
     }
     config.thinking = thinking
@@ -726,14 +731,21 @@ export function ModelDialog({
         ?? params.reasoning_effort ?? config.reasoning_effort
         ?? (model.provider === 'deepseek' ? extraBody.reasoning_effort : undefined)
       const savedEffort = typeof rawEffort === 'string' ? rawEffort : ''
+      const savedReasoningOptions = getReasoningEffortOptions(
+        model.provider,
+        model.model_id,
+        caps.reasoning_effort_levels,
+      )
+      const showSavedReasoningEffort =
+        isChatOnly(model.model_type) && savedReasoningOptions.length > 0
+      let nextReasoningEffort = savedEffort
       if (model.provider === 'deepseek') {
         const aliases: Record<string, string> = { minimal: 'low', medium: 'high', xhigh: 'high', ultra: 'max' }
         const enabled = thinking === true || thinkingOptions.type === 'enabled' || thinkingOptions.enabled === true
         const effort = savedEffort === 'none' && enabled ? 'high' : savedEffort || (enabled ? 'high' : '')
-        setReasoningEffort(isDisabled ? 'none' : aliases[effort] ?? effort)
-      } else {
-        setReasoningEffort(savedEffort)
+        nextReasoningEffort = isDisabled ? 'none' : aliases[effort] ?? effort
       }
+      setReasoningEffort(showSavedReasoningEffort ? nextReasoningEffort : '')
       setThinkingConfigured(thinking !== undefined && thinking !== null)
       if (typeof thinking === 'boolean') {
         setThinkingEnabled(thinking)
@@ -815,7 +827,22 @@ export function ModelDialog({
   // 测试模型配置
   const isOpenAIResponsesImageProvider = provider === 'openai_responses'
   const isOpenAIImageProvider = ['openai', 'openai_responses', 'azure_openai', 'custom', 'siliconflow'].includes(provider)
-  const supportsCustomOpenAIImageSize = isOpenAIImageProvider && /^gpt-image-2(?:\.|$)/i.test(modelId.trim())
+  const supportsCustomOpenAIImageSize = isOpenAIImageProvider && (
+    trimmedModelId === 'gpt-image-2'
+    || trimmedModelId.startsWith('gpt-image-2-')
+    || trimmedModelId.startsWith('gpt-image-2.5-')
+    || trimmedModelId.startsWith('gpt-image-2.6-')
+  )
+  const openAIResponsesImageModelValue = isOpenAIResponsesImageProvider
+    ? parseJsonObject(defaultParamsExtensionText, '').data?.image_model
+    : undefined
+  const openAIResponsesImageModel =
+    typeof openAIResponsesImageModelValue === 'string' ? openAIResponsesImageModelValue.trim() : ''
+  const supportsExtendedOpenAIImageQuality = isOpenAIResponsesImageProvider
+    ? !openAIResponsesImageModel
+      || openAIResponsesImageModel.startsWith('gpt-image-2.5-')
+      || openAIResponsesImageModel.startsWith('gpt-image-2.6-')
+    : supportsCustomOpenAIImageSize
   const validateCustomImageSize = () => {
     const trimmed = defaultImageSize.trim()
     if (getModelCategory(modelType) === 'image' && supportsCustomOpenAIImageSize && trimmed && !isOpenAICustomImageSize(trimmed)) {
@@ -824,14 +851,14 @@ export function ModelDialog({
     return null
   }
   const validateReasoningEffort = () => {
-    if (isChatOnly(modelType) && reasoningEffort && !reasoningEffortOptions.includes(reasoningEffort)) {
+    if (showReasoningEffort && reasoningEffort && !reasoningEffortOptions.includes(reasoningEffort)) {
       return t('reasoningEffortUnsupported')
     }
     return null
   }
   const syncReasoningEffortForModel = (nextModelId: string, nextLevels?: unknown) => {
     const nextOptions = getReasoningEffortOptions(provider, nextModelId, nextLevels)
-    if (reasoningEffort && !nextOptions.includes(reasoningEffort)) {
+    if (reasoningEffort && (!isChatOnly(modelType) || !nextOptions.includes(reasoningEffort))) {
       setReasoningEffort('')
     }
     setErrors((prev) => clearValidationError(prev, 'reasoningEffort'))
@@ -989,10 +1016,13 @@ export function ModelDialog({
     const previousModelId = modelId.trim()
     setSelectedDiscoveredModel(value)
     setModelId(discoveredModel.id)
+    const matchesSavedModel = Boolean(
+      model && model.model_id.trim() === discoveredModel.id.trim()
+    )
     syncReasoningEffortForModel(
       discoveredModel.id,
       discoveredModel.capabilities?.reasoning_effort_levels
-        ?? model?.capabilities?.reasoning_effort_levels,
+        ?? (matchesSavedModel ? model?.capabilities?.reasoning_effort_levels : undefined),
     )
     setErrors((prev) => clearValidationError(clearValidationError(prev, 'modelId'), 'defaultImageSize'))
     if (!name.trim() || name.trim() === previousModelId) {
@@ -1018,11 +1048,14 @@ export function ModelDialog({
 
   const handleModelIdInputChange = (value: string) => {
     setModelId(value)
-    const nextLevels = selectedDiscoveredModel === value
-      ? discoveredModelsById.get(value)?.capabilities?.reasoning_effort_levels
-        ?? model?.capabilities?.reasoning_effort_levels
-      : model?.capabilities?.reasoning_effort_levels
-    if (selectedDiscoveredModel !== value) setSelectedDiscoveredModel('')
+    const normalizedValue = value.trim()
+    const discoveredModel = discoveredModelsById.get(normalizedValue)
+    const matchesSavedModel = Boolean(
+      model && model.model_id.trim() === normalizedValue
+    )
+    const nextLevels = discoveredModel?.capabilities?.reasoning_effort_levels
+      ?? (matchesSavedModel ? model?.capabilities?.reasoning_effort_levels : undefined)
+    if (selectedDiscoveredModel !== normalizedValue) setSelectedDiscoveredModel('')
     syncReasoningEffortForModel(value, nextLevels)
     setErrors((prev) => clearValidationError(clearValidationError(prev, 'modelId'), 'defaultImageSize'))
   }
@@ -1136,6 +1169,8 @@ export function ModelDialog({
       if (newCategory !== currentCategory || !PROVIDERS_BY_MODEL_TYPE[value]?.includes(provider)) {
         setProvider('')
         setBaseUrl('')
+        setReasoningEffort('')
+        setErrors((prev) => clearValidationError(prev, 'reasoningEffort'))
         setDiscoveredModels([])
         setSelectedDiscoveredModel('')
         setModelDiscoveryResult(null)
@@ -1251,7 +1286,8 @@ export function ModelDialog({
 
       let capabilities: Record<string, unknown> | null = null
       if (supportsInputModalities(modelType)) {
-        const currentCapabilities = model?.capabilities || discoveredModelsById.get(selectedDiscoveredModel)?.capabilities || {}
+        const currentCapabilities =
+          savedModelCapabilities ?? currentDiscoveredModel?.capabilities ?? {}
         capabilities = { ...currentCapabilities }
         delete capabilities.vision
         capabilities.input_modalities = inputModalities
@@ -1866,8 +1902,8 @@ export function ModelDialog({
                   <SelectItem value="low">{t('qualityLow')}</SelectItem>
                   <SelectItem value="medium">{t('qualityMedium')}</SelectItem>
                   <SelectItem value="high">{t('qualityHigh')}</SelectItem>
-                  {supportsCustomOpenAIImageSize && <SelectItem value="xhigh">{t('qualityXhigh')}</SelectItem>}
-                  {supportsCustomOpenAIImageSize && <SelectItem value="max">{t('qualityMax')}</SelectItem>}
+                  {supportsExtendedOpenAIImageQuality && <SelectItem value="xhigh">{t('qualityXhigh')}</SelectItem>}
+                  {supportsExtendedOpenAIImageQuality && <SelectItem value="max">{t('qualityMax')}</SelectItem>}
                   <SelectItem value="auto">{t('qualityAuto')}</SelectItem>
                 </SelectContent>
               </Select>

@@ -210,8 +210,10 @@ async def test_openai_responses_adapter_branches():
             max_tokens=512,
             config={
                 "thinking": {"enabled": True},
-                "include": ["file_search_call.results"],
-                "reasoning": {"effort": "medium"},
+                "extra_body": {
+                    "include": ["file_search_call.results"],
+                    "reasoning": {"effort": "medium"},
+                },
             },
         )
     )
@@ -299,7 +301,11 @@ async def test_openai_responses_adapter_branches():
     assert params["max_output_tokens"] == 512
     assert params["tool_choice"] == {"type": "function", "name": "lookup"}
     assert params["text"]["format"]["type"] == "json_schema"
-    assert "reasoning.encrypted_content" in params["include"]
+    assert params["include"] == [
+        "file_search_call.results",
+        "reasoning.encrypted_content",
+    ]
+    assert params["reasoning"] == {"effort": "medium", "summary": "auto"}
 
     # _function_call validation
     with pytest.raises(InvalidRequestError):

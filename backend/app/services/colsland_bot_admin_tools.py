@@ -23,6 +23,7 @@ from app.services.colsland_bot_platform_tools import (
     BotPlatformApprovalPlan,
     BotPlatformToolContext,
     BotPlatformToolSpec,
+    _resolve_user_approval_team_id,
     register_bot_platform_tool,
 )
 
@@ -180,7 +181,12 @@ async def _exec_query_audit_logs(
     query = AuditLog.all()
     action = _clean_optional_str(args.get("action"))
     resource_type = _clean_optional_str(args.get("resource_type"))
-    resource_id = _clean_optional_str(args.get("resource_id"))
+    resource_id_raw = _clean_optional_str(args.get("resource_id"))
+    resource_id = (
+        _parse_uuid(resource_id_raw, field_name="resource_id")
+        if resource_id_raw
+        else None
+    )
     username = _clean_optional_str(args.get("username"))
     status = _clean_optional_str(args.get("status"))
 
@@ -188,7 +194,7 @@ async def _exec_query_audit_logs(
         query = query.filter(action=action)
     if resource_type:
         query = query.filter(resource_type=resource_type)
-    if resource_id:
+    if resource_id is not None:
         query = query.filter(resource_id=resource_id)
     if username:
         query = query.filter(username__icontains=username)
@@ -224,7 +230,7 @@ async def _exec_query_audit_logs(
             "filters_applied": {
                 "action": action,
                 "resource_type": resource_type,
-                "resource_id": resource_id,
+                "resource_id": str(resource_id) if resource_id is not None else None,
                 "username": username,
                 "status": status,
             },
@@ -623,6 +629,7 @@ async def _prepare_update_user_status_approval(
     target, status = await _validate_user_status_args(args)
     return BotPlatformApprovalPlan(
         preview={
+            "action": "update_user_status",
             "user_id": str(target.id),
             "username": target.username,
             "current_active": bool(target.is_active),
@@ -715,7 +722,11 @@ async def _prepare_create_team_approval(
             msg_key="team_name_exists",
         )
     return BotPlatformApprovalPlan(
-        preview={"name": name, "description": args.get("description")}
+        preview={
+            "action": "create_team",
+            "name": name,
+            "description": args.get("description"),
+        }
     )
 
 
@@ -813,18 +824,30 @@ def _delete_team_schema(_user: Any) -> dict[str, Any]:
 
 
 async def _prepare_delete_team_approval(
-    args: dict[str, Any], _ctx: BotPlatformToolContext
+    args: dict[str, Any], ctx: BotPlatformToolContext
 ) -> BotPlatformApprovalPlan:
     team_id = _parse_uuid(args.get("team_id"), field_name="team_id")
     team = await _load_deletable_team(team_id)
-    # Anchor the approval execution to a surviving team (never the team being
-    # deleted, otherwise CASCADE delete would remove the in-flight execution row).
-    anchor_team = (
-        await Team.filter(id__not=team.id).order_by("-is_default", "created_at").first()
+    # Anchor the approval execution to a surviving team the actor belongs to
+    # (superusers may use any surviving team). Never anchor to the team being
+    # deleted: CASCADE would remove the in-flight execution row. If no valid
+    # surviving anchor exists, fail before creating a ToolExecution.
+    anchor_team_id = await _resolve_user_approval_team_id(
+        ctx.user, exclude_team_id=team.id
     )
+    if anchor_team_id is None:
+        raise BusinessError(
+            code=ResponseCode.TOOL_APPROVAL_INPUT_INVALID,
+            msg_key="tool_approval_unavailable",
+            status_code=400,
+        )
     return BotPlatformApprovalPlan(
-        team_id=anchor_team.id if anchor_team is not None else None,
-        preview={"team_id": str(team.id), "team_name": team.name},
+        team_id=anchor_team_id,
+        preview={
+            "action": "delete_team",
+            "team_id": str(team.id),
+            "team_name": team.name,
+        },
     )
 
 
@@ -908,6 +931,7 @@ async def _prepare_toggle_model_approval(
     model, is_enabled = await _load_model_and_flag(args)
     return BotPlatformApprovalPlan(
         preview={
+            "action": "toggle_model",
             "model_id": str(model.id),
             "name": model.name,
             "current_enabled": bool(model.is_enabled),
@@ -1011,7 +1035,11 @@ async def _prepare_update_site_settings_approval(
         for key, value in patch.items()
     }
     return BotPlatformApprovalPlan(
-        preview={"keys": sorted(rows.keys()), "updates": masked_patch}
+        preview={
+            "action": "update_site_settings",
+            "keys": sorted(rows.keys()),
+            "updates": masked_patch,
+        }
     )
 
 

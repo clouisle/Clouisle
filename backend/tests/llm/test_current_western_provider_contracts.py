@@ -63,6 +63,8 @@ def test_xai_factory(name, params, url, cls):
         ("grok-4.7", "none", None, "low"),
         ("grok-4.5", "max", None, "high"),
         ("grok-4.7", "max", None, "xhigh"),
+        ("grok-4.7", None, True, "medium"),
+        ("grok-4.5", None, {"type": "enabled"}, "medium"),
     ],
 )
 def test_xai_reasoning(name, effort, thinking, expected):
@@ -185,6 +187,28 @@ def test_responses_pdf_and_scope():
     assert adapter._response_input([message])[0]["encrypted_content"] == "opaque"
     other = OpenAIResponsesAdapter(model("gpt-test", identity="b"))
     assert other._response_input([message]) == [{"role": "assistant", "content": ""}]
+
+
+@pytest.mark.parametrize(
+    ("name", "expected_top_p"),
+    [("claude-haiku-4-5", 0.95), ("claude-sonnet-4-6", None)],
+)
+def test_anthropic_legacy_thinking_top_p_only_before_4_6(name, expected_top_p):
+    adapter = AnthropicAdapter(
+        model(
+            name,
+            {
+                "anthropic_version": "2023-06-01",
+                "top_p": 0.8,
+                "thinking": {"enabled": True, "budget_tokens": 2048},
+            },
+        )
+    )
+    params = adapter._request_params(
+        [Message(role=MessageRole.USER, content="Hi")], None, {}
+    )
+    assert params["thinking"] == {"type": "enabled", "budget_tokens": 2048}
+    assert params.get("top_p") == expected_top_p
 
 
 @pytest.mark.parametrize(

@@ -55,10 +55,17 @@ async def build_kb_read_visibility_filter(
         ],
     )
     private_owner = (
-        Q(
-            team_id__in=resolved_memberships,
-            created_by_id=user_id,
-            visibility=KnowledgeBaseVisibility.PRIVATE.value,
+        (
+            Q(
+                team_id__in=[team_id],
+                created_by_id=user_id,
+                visibility=KnowledgeBaseVisibility.PRIVATE.value,
+            )
+            if team_id
+            else Q(
+                created_by_id=user_id,
+                visibility=KnowledgeBaseVisibility.PRIVATE.value,
+            )
         )
         if user_id
         else Q(pk__in=[])

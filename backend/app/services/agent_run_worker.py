@@ -58,7 +58,13 @@ from app.models.agent_run import (
     AgentRunStatus,
 )
 from app.models.agent_run_event import AgentRunEvent
+from app.models.bot_activity import BotActivityStatus
 from app.services import agent_run_store
+from app.services.bot_activity import (
+    sync_bot_activity_progress,
+    sync_bot_activity_terminal,
+    sync_bot_activity_waiting,
+)
 from app.services.observability_v2 import record_dependency_metrics
 from app.services.harness_runtime import (
     AgentLoop,
@@ -118,6 +124,17 @@ def _payload_api_key_id(payload: dict[str, Any]) -> UUID | None:
         return UUID(str(value))
     except (TypeError, ValueError):
         return None
+
+
+def _payload_source_message_id(
+    payload: dict[str, Any], run: Any
+) -> str | None:
+    """Resolve the source message id carried by the payload or persisted run."""
+    value = payload.get("source_message_id")
+    if value:
+        return str(value)
+    run_value = getattr(run, "source_message_id", None)
+    return str(run_value) if run_value else None
 
 
 def build_payload(
@@ -935,6 +952,13 @@ async def _rebuild_context(
         await _visible_messages(conversation.id),
         current_message_id=user_msg.id,
     )
+    source_message_id = payload.get("source_message_id")
+    try:
+        source_message_uuid = (
+            UUID(str(source_message_id)) if source_message_id else None
+        )
+    except (TypeError, ValueError):
+        source_message_uuid = None
 
     execute_tool_call = _bind_execute_tool_call(discovery)
     if discovery is not None:
@@ -1036,6 +1060,7 @@ async def _rebuild_context(
         image_inventory=image_inventory,
         append_generated_images=append_generated_images,
         current_user_message_id=user_msg.id,
+        source_message_id=source_message_uuid,
         include_current_user_message=bool(
             payload.get("include_current_user_message", True)
         ),
@@ -1043,6 +1068,7 @@ async def _rebuild_context(
         round_id=UUID(payload["round_id"]),
         protected_round_id=UUID(payload["round_id"]),
         user_locale=effective_locale,
+        enforce_tool_scope=True,
         tool_entrypoint=payload.get("tool_entrypoint"),
         tool_entrypoint_id=payload.get("tool_entrypoint_id"),
         tool_api_key_id=_payload_api_key_id(payload),
@@ -1549,6 +1575,13 @@ async def _execute_approved_pending_tool(
                 user=actor,
                 conversation_id=conversation.id,
                 session_id=sandbox_session_id,
+                source_message_id=(
+                    payload.get("source_message_id")
+                    or getattr(run, "source_message_id", None)
+                ),
+                is_internal_worker=bool(
+                    getattr(conversation, "is_internal_worker", False)
+                ),
             )
         if isinstance(raw_result, ToolInteractionRequest):
             raise RuntimeError("approved tool execution did not resume")
@@ -1639,7 +1672,7 @@ async def _execute_approved_pending_tool(
 async def run_agent_round(payload: dict[str, Any]) -> dict[str, Any]:
     """Execute one run payload to terminal and persist the canonical round."""
     payload = dict(payload)
-    from app.core.i18n import resolve_language, set_language
+    from app.core.i18n import resolve_language, set_language, t
 
     worker_locale = await resolve_language(payload.get("locale"))
     set_language(worker_locale)
@@ -1695,6 +1728,27 @@ async def run_agent_round(payload: dict[str, Any]) -> dict[str, Any]:
         if transitioned and stopped.status == AgentRunStatus.STOPPED:
             await stream.publish("run_end", {"status": "stopped"})
         return {"status": stopped.status.value}
+    source_message_id = _payload_source_message_id(payload, run)
+    if source_message_id and not payload.get("source_message_id"):
+        payload["source_message_id"] = source_message_id
+    if not payload.get("locale") and getattr(run, "user_id", None):
+        try:
+            from app.models.user import User
+
+            user_row = await User.filter(id=run.user_id).only("locale").first()
+            user_locale = getattr(user_row, "locale", None)
+        except Exception:
+            logger.debug(
+                "Could not resolve locale for run %s user %s",
+                run.id,
+                run.user_id,
+                exc_info=True,
+            )
+            user_locale = None
+        if user_locale:
+            worker_locale = await resolve_language(user_locale)
+            set_language(worker_locale)
+            payload["locale"] = worker_locale
     agent = await Agent.get_or_none(id=UUID(payload["agent_id"]))
     conversation = await Conversation.get_or_none(id=UUID(payload["conversation_id"]))
     if not agent or not conversation:
@@ -1909,17 +1963,11 @@ async def run_agent_round(payload: dict[str, Any]) -> dict[str, Any]:
         # The queued claim above owns RUNNING before publication. Keep this
         # inside the protected lifecycle so stream errors still release locks.
         await stream.publish("run_start", {"status": "running", "run_id": str(run.id)})
-        from app.models.bot_activity import BotActivityStatus
-        from app.services.bot_activity import (
-            sync_bot_activity_progress,
-            sync_bot_activity_terminal,
-            sync_bot_activity_waiting,
-        )
 
         await sync_bot_activity_progress(
             run.id,
             status=BotActivityStatus.RUNNING,
-            progress_summary="正在执行任务…",
+            progress_summary=t("bot_activity_progress_running", lang=worker_locale),
         )
         approval_marker = payload.get("resume_tool_approval")
         if isinstance(approval_marker, dict):
@@ -2519,13 +2567,20 @@ async def run_agent_round(payload: dict[str, Any]) -> dict[str, Any]:
                 round_id=run.active_round_id,
                 message_id=run.canonical_message_id,
             )
+            pending_label = run.pending_tool_name or t(
+                "bot_activity_waiting_user_input", lang=worker_locale
+            )
             await sync_bot_activity_waiting(
                 run.id,
                 is_approval=(
                     str(run.pending_tool_name or "") != "ask_user"
                     and bool(run.pending_tool_name)
                 ),
-                detail=f"等待处理：{run.pending_tool_name or '用户输入'}",
+                detail=t(
+                    "bot_activity_waiting_detail",
+                    lang=worker_locale,
+                    tool_name=pending_label,
+                ),
             )
             return {
                 "status": AgentRunStatus.WAITING.value,
@@ -2552,7 +2607,7 @@ async def run_agent_round(payload: dict[str, Any]) -> dict[str, Any]:
                 await sync_bot_activity_terminal(
                     run.id,
                     status=BotActivityStatus.FAILED,
-                    error_message="任务执行超时。",
+                    error_message=t("bot_activity_timeout", lang=worker_locale),
                 )
             return {
                 "status": stopped.status.value,

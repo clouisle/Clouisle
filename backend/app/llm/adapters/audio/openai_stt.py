@@ -166,7 +166,7 @@ class OpenAISTTAdapter(BaseSTTAdapter):
                 return STTResponse(
                     text=result.get("text", ""),
                     language=language,
-                    languages=result.get("languages"),
+                    languages=self._normalize_languages(result.get("languages")),
                     duration=duration,
                     segments=segments,
                     words=words,
@@ -185,6 +185,22 @@ class OpenAISTTAdapter(BaseSTTAdapter):
                     provider=self.provider,
                     model=self.model_id,
                 )
+
+    @staticmethod
+    def _normalize_languages(value: Any) -> list[str] | None:
+        if not isinstance(value, list):
+            return None
+        languages: list[str] = []
+        for item in value:
+            if isinstance(item, str):
+                code = item
+            elif isinstance(item, dict):
+                code = item.get("code")
+            else:
+                code = None
+            if isinstance(code, str) and code:
+                languages.append(code)
+        return languages or None
 
     def _transcription_options(self, request: STTRequest) -> dict[str, Any]:
         options: dict[str, Any] = {"model": self.model_id}

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, Mock, patch
 from uuid import uuid4
 
 import pytest
@@ -17,7 +17,12 @@ from app.models.agent import (
     Message,
     MessageRole,
 )
-from app.models.agent_run import AgentRun, AgentRunMode, AgentRunStatus
+from app.models.agent_run import (
+    AgentRun,
+    AgentRunInputKind,
+    AgentRunMode,
+    AgentRunStatus,
+)
 from app.models.audit_log import AuditLog
 from app.models.user import Permission, Role, Team, TeamMember, User
 from app.models.workflow import (
@@ -1003,6 +1008,7 @@ async def test_orchestration_agent_tools_and_self_cancel_only():
                 user=alice,
                 mode=AgentRunMode.SEND,
                 status=status_val,
+                celery_task_id="task-q" if status_val == AgentRunStatus.QUEUED else None,
             )
             bob_c = json.loads(
                 await chat_tools_api.execute_tool_call(
@@ -1014,11 +1020,21 @@ async def test_orchestration_agent_tools_and_self_cancel_only():
             )
             assert "error" in bob_c
 
-            mock_return = r if patch_target == "transition_run_if_status" else None
-            with patch(
-                f"app.services.colsland_bot_orchestration_tools.{patch_target}",
-                new=AsyncMock(return_value=mock_return),
-            ) as mock_stop:
+            revoke = Mock()
+            with (
+                patch(
+                    f"app.services.colsland_bot_orchestration_tools.{patch_target}",
+                    new=AsyncMock(return_value=r),
+                ) as mock_stop,
+                patch(
+                    "app.services.colsland_bot_orchestration_tools.enqueue_input",
+                    new=AsyncMock(),
+                ) as enqueue_mock,
+                patch(
+                    "app.core.celery.celery_app",
+                    new=SimpleNamespace(control=SimpleNamespace(revoke=revoke)),
+                ),
+            ):
                 c_res = json.loads(
                     await chat_tools_api.execute_tool_call(
                         "platform_cancel_agent_run",
@@ -1028,8 +1044,144 @@ async def test_orchestration_agent_tools_and_self_cancel_only():
                     )
                 )
                 mock_stop.assert_awaited_once()
+                if status_val == AgentRunStatus.RUNNING:
+                    enqueue_mock.assert_awaited_once_with(
+                        run_id=r.id, kind=AgentRunInputKind.STOP
+                    )
+                else:
+                    enqueue_mock.assert_not_awaited()
+                if status_val == AgentRunStatus.QUEUED:
+                    revoke.assert_called_once_with("task-q", terminate=True)
+                else:
+                    revoke.assert_not_called()
             assert c_res["cancelled"] is True
         assert await AuditLog.filter(action="cancel_agent_run").count() == 3
+
+        # stop_* returning None means the run raced to another state: not cancelled.
+        for status_val, patch_target, reason in (
+            (AgentRunStatus.QUEUED, "stop_queued_run", "run_already_queued"),
+            (AgentRunStatus.WAITING, "stop_waiting_run", "run_already_waiting"),
+        ):
+            raced = await AgentRun.create(
+                id=uuid4(),
+                agent=helper_agent,
+                conversation=conv,
+                user=alice,
+                mode=AgentRunMode.SEND,
+                status=status_val,
+            )
+            with (
+                patch(
+                    f"app.services.colsland_bot_orchestration_tools.{patch_target}",
+                    new=AsyncMock(return_value=None),
+                ),
+                patch(
+                    "app.services.colsland_bot_orchestration_tools.enqueue_input",
+                    new=AsyncMock(),
+                ) as enqueue_mock,
+            ):
+                raced_res = json.loads(
+                    await chat_tools_api.execute_tool_call(
+                        "platform_cancel_agent_run",
+                        {"run_id": str(raced.id)},
+                        agent=alice_bot,
+                        user=alice,
+                    )
+                )
+                enqueue_mock.assert_not_awaited()
+            assert raced_res["cancelled"] is False
+            assert raced_res["reason"] == reason
+
+        # RUNNING transition losing the race is not cancelled and enqueues no STOP.
+        raced_running = await AgentRun.create(
+            id=uuid4(),
+            agent=helper_agent,
+            conversation=conv,
+            user=alice,
+            mode=AgentRunMode.SEND,
+            status=AgentRunStatus.RUNNING,
+        )
+        with (
+            patch(
+                "app.services.colsland_bot_orchestration_tools.transition_run_if_status",
+                new=AsyncMock(return_value=None),
+            ),
+            patch(
+                "app.services.colsland_bot_orchestration_tools.enqueue_input",
+                new=AsyncMock(),
+            ) as enqueue_mock,
+        ):
+            raced_running_res = json.loads(
+                await chat_tools_api.execute_tool_call(
+                    "platform_cancel_agent_run",
+                    {"run_id": str(raced_running.id)},
+                    agent=alice_bot,
+                    user=alice,
+                )
+            )
+            enqueue_mock.assert_not_awaited()
+        assert raced_running_res["cancelled"] is False
+        assert raced_running_res["reason"] == "run_already_running"
+
+        # A run already in STOPPING still receives the STOP input.
+        already_stopping = await AgentRun.create(
+            id=uuid4(),
+            agent=helper_agent,
+            conversation=conv,
+            user=alice,
+            mode=AgentRunMode.SEND,
+            status=AgentRunStatus.STOPPING,
+        )
+        with patch(
+            "app.services.colsland_bot_orchestration_tools.enqueue_input",
+            new=AsyncMock(),
+        ) as enqueue_mock:
+            stopping_res = json.loads(
+                await chat_tools_api.execute_tool_call(
+                    "platform_cancel_agent_run",
+                    {"run_id": str(already_stopping.id)},
+                    agent=alice_bot,
+                    user=alice,
+                )
+            )
+            enqueue_mock.assert_awaited_once_with(
+                run_id=already_stopping.id, kind=AgentRunInputKind.STOP
+            )
+        assert stopping_res["cancelled"] is True
+
+        # Queued revoke failures do not undo the cancelled state.
+        queued_revoke_fail = await AgentRun.create(
+            id=uuid4(),
+            agent=helper_agent,
+            conversation=conv,
+            user=alice,
+            mode=AgentRunMode.SEND,
+            status=AgentRunStatus.QUEUED,
+            celery_task_id="task-unreachable",
+        )
+        with (
+            patch(
+                "app.services.colsland_bot_orchestration_tools.stop_queued_run",
+                new=AsyncMock(return_value=queued_revoke_fail),
+            ),
+            patch(
+                "app.core.celery.celery_app",
+                new=SimpleNamespace(
+                    control=SimpleNamespace(
+                        revoke=Mock(side_effect=RuntimeError("broker down"))
+                    )
+                ),
+            ),
+        ):
+            revoke_fail_res = json.loads(
+                await chat_tools_api.execute_tool_call(
+                    "platform_cancel_agent_run",
+                    {"run_id": str(queued_revoke_fail.id)},
+                    agent=alice_bot,
+                    user=alice,
+                )
+            )
+        assert revoke_fail_res["cancelled"] is True
 
         # Stopped AgentRun separates partial_reply from reply.
         stopped_msg = await Message.create(

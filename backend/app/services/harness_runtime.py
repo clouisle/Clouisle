@@ -183,12 +183,14 @@ class AgentLoopContext:
     image_inventory: list[dict[str, str]] = field(default_factory=list)
     append_generated_images: Callable[..., Any] | None = None
     current_user_message_id: UUID | None = None
+    source_message_id: UUID | None = None
     exclude_message_ids: list[UUID] | None = None
     include_current_user_message: bool = True
     history_before_message_created_at: Any = None
     round_id: UUID | None = None
     protected_round_id: UUID | str | None = None
     user_locale: str | None = None
+    enforce_tool_scope: bool = False
     max_iterations: int | None = None
     iteration_offset: int = 0
     initial_output_truncated: bool = False
@@ -913,6 +915,51 @@ class ClouisleToolProvider:
         return [str(name) for name in removed or () if name]
 
     # -- execution -----------------------------------------------------
+    def _visibility_error(self, tool_name: str) -> str | None:
+        ctx = self.context
+        from app.services.document_agent import (
+            DOCUMENT_TOOL_NAMES,
+            current_document_context,
+        )
+
+        if tool_name in DOCUMENT_TOOL_NAMES and current_document_context() is not None:
+            return None
+
+        discovery = ctx.tool_discovery
+        if discovery is not None:
+            handles = getattr(discovery, "handles", None)
+            is_visible = getattr(discovery, "is_visible", None)
+            if callable(handles) and callable(is_visible):
+                if handles(tool_name):
+                    return None
+                catalog = getattr(discovery, "catalog", None)
+                if catalog is not None and tool_name not in catalog:
+                    return self._visibility_error_text(tool_name, discovery)
+                if not is_visible(tool_name):
+                    return self._visibility_error_text(tool_name, discovery)
+                return None
+
+        if bool(getattr(ctx, "enforce_tool_scope", False)) or ctx.tools is not None:
+            if tool_name not in set(self.declared_names()):
+                return self._visibility_error_text(tool_name, None)
+        return None
+
+    @staticmethod
+    def _visibility_error_text(tool_name: str, discovery: Any) -> str:
+        undiscovered = (
+            getattr(discovery, "undiscovered_error", None)
+            if discovery is not None
+            else None
+        )
+        if callable(undiscovered):
+            return str(undiscovered(tool_name))
+        from app.core.i18n import t
+
+        return json.dumps(
+            {"error": t("tool_not_found", tool_name=tool_name)},
+            ensure_ascii=False,
+        )
+
     async def execute(
         self, call: CoreToolCall, context: ToolContext
     ) -> ToolResult | ToolPause:
@@ -926,6 +973,7 @@ class ClouisleToolProvider:
             )
             return ToolResult(model_content=error, display_content=error, is_error=True)
 
+        replay_validated = False
         if str(call.id) in ctx.replay_tool_call_ids and ctx.tool_discovery is not None:
             visible_names = ctx.active_resume_tool_visible_names
             catalog = getattr(ctx.tool_discovery, "catalog", {})
@@ -951,6 +999,19 @@ class ClouisleToolProvider:
                 self._store_record(call, arguments, error, error, result=True)
                 return ToolResult(
                     model_content=error, display_content=error, is_error=True
+                )
+            replay_validated = True
+
+        if not replay_validated:
+            visibility_error = self._visibility_error(tool_name)
+            if visibility_error is not None:
+                self._store_record(
+                    call, arguments, visibility_error, visibility_error, result=True
+                )
+                return ToolResult(
+                    model_content=visibility_error,
+                    display_content=visibility_error,
+                    is_error=True,
                 )
 
         tool_runner = ctx.execute_tool_call or execute_tool_call
@@ -1004,6 +1065,10 @@ class ClouisleToolProvider:
                     session_id=ctx.sandbox_session_id,
                     current_images=ctx.image_pool,
                     conversation_id=ctx.conversation.id,
+                    source_message_id=ctx.source_message_id,
+                    is_internal_worker=bool(
+                        getattr(ctx.conversation, "is_internal_worker", False)
+                    ),
                 )
             if tool_name == "read_tool_result" and isinstance(tool_result, str):
                 page = _safe_arguments(tool_result)

@@ -709,8 +709,8 @@ async def test_group_c1_kb_manage_regressions():
             shared_by=admin,
         )
 
-        # Finding 10: shared-consumer team cannot inspect owner-internal KB details/shares
-        get_denied = json.loads(
+        # Shared-consumer team can read the KB but cannot see owner-team share topology.
+        shared_detail = json.loads(
             await execute_colsland_bot_platform_tool(
                 "platform_get_kb",
                 {"kb_id": str(kb.id)},
@@ -718,7 +718,20 @@ async def test_group_c1_kb_manage_regressions():
                 user=consumer,
             )
         )
-        assert "error" in get_denied
+        assert "error" not in shared_detail
+        assert "shares" not in shared_detail
+
+        # Owner team member still sees the KB's shares list.
+        owner_detail = json.loads(
+            await execute_colsland_bot_platform_tool(
+                "platform_get_kb",
+                {"kb_id": str(kb.id)},
+                agent=admin_bot,
+                user=admin,
+            )
+        )
+        assert len(owner_detail["shares"]) == 1
+        assert owner_detail["shares"][0]["team_id"] == str(consumer_team.id)
 
         # Finding 11: non-admin creator cannot delete KB (allow_owner_write=False)
         del_denied = json.loads(
@@ -803,6 +816,7 @@ async def test_group_c1_kb_manage_regressions():
 async def test_kb_manage_error_cleanup_and_edge_branches():
     await _init_db()
     try:
+        from app.api.v1.endpoints import knowledge_bases as kb_api
         from app.models.feishu_knowledge import FeishuKnowledgeSource
         from app.models.wechat_knowledge import (
             WeChatKnowledgeBinding,
@@ -893,8 +907,17 @@ async def test_kb_manage_error_cleanup_and_edge_branches():
             status=DocumentStatus.ERROR.value,
             file_path="uploads/fail_media.md",
         )
+        raw_error = "Traceback (most recent call last): pg_secret=1"
+        await Document.filter(id=doc_fail_media.id).update(error_message=raw_error)
+        staging_doc = await Document.create(
+            id=uuid4(),
+            knowledge_base=kb,
+            name="staging.md",
+            doc_type=DocumentType.MD.value,
+            status="rechunk_staging",
+        )
 
-        # platform_get_kb tallies document status counts across existing docs.
+        # platform_get_kb tallies document status counts across visible docs only.
         kb_detail = json.loads(
             await execute_colsland_bot_platform_tool(
                 "platform_get_kb",
@@ -905,8 +928,10 @@ async def test_kb_manage_error_cleanup_and_edge_branches():
         )
         assert kb_detail["document_status_counts"][DocumentStatus.COMPLETED.value] == 2
         assert kb_detail["document_status_counts"][DocumentStatus.ERROR.value] == 1
+        assert "rechunk_staging" not in kb_detail["document_status_counts"]
+        assert sum(kb_detail["document_status_counts"].values()) == 3
 
-        # platform_list_kb_documents clamps integer limit/offset.
+        # platform_list_kb_documents clamps integer limit/offset and hides staging rows.
         listed_docs = json.loads(
             await execute_colsland_bot_platform_tool(
                 "platform_list_kb_documents",
@@ -915,9 +940,36 @@ async def test_kb_manage_error_cleanup_and_edge_branches():
                 user=admin,
             )
         )
+        assert listed_docs["total"] == 3
         assert listed_docs["limit"] == 2
         assert len(listed_docs["items"]) == 2
         assert listed_docs["has_more"] is True
+
+        staging_filtered = json.loads(
+            await execute_colsland_bot_platform_tool(
+                "platform_list_kb_documents",
+                {"kb_id": str(kb.id), "status": "rechunk_staging"},
+                agent=admin_bot,
+                user=admin,
+            )
+        )
+        assert staging_filtered["total"] == 0
+        assert staging_filtered["items"] == []
+
+        # Raw persisted error messages are sanitized in document briefs.
+        serialized_error_list = json.loads(
+            await execute_colsland_bot_platform_tool(
+                "platform_list_kb_documents",
+                {"kb_id": str(kb.id), "search": "fail_media"},
+                agent=admin_bot,
+                user=admin,
+            )
+        )
+        assert serialized_error_list["total"] == 1
+        serialized_error = serialized_error_list["items"][0]["error_message"]
+        assert serialized_error == kb_api.serialize_document_error(raw_error)
+        assert serialized_error != raw_error
+        await staging_doc.delete()
 
         # _exec_share_kb TOCTOU guards: duplicate share & missing unshare.
         with pytest.raises(BusinessError) as exc_unshare:
@@ -1064,5 +1116,218 @@ async def test_kb_manage_error_cleanup_and_edge_branches():
             assert "uploads/wechat.md" in deleted_paths
             assert "uploads/bad_ptr.md" in deleted_paths
         assert await KnowledgeBase.get_or_none(id=kb.id) is None
+    finally:
+        await Tortoise.close_connections()
+
+
+@pytest.mark.anyio
+async def test_kb_reindex_rejects_processing_and_revokes_pending_task():
+    await _init_db()
+    try:
+        from app.schemas.response import BusinessError, ResponseCode
+        from app.services import colsland_bot_kb_manage_tools as kb_tools
+        from app.services.colsland_bot_platform_tools import BotPlatformToolContext
+
+        owner = await _create_user(
+            "kb_reindex_owner",
+            permissions=("team:read", "kb:read", "kb:create", "kb:update"),
+        )
+        _, owner_bot = await ensure_colsland_bot(owner)
+        team = await Team.create(
+            id=uuid4(), name="Reindex Team", description="", owner=owner
+        )
+        await TeamMember.create(id=uuid4(), team=team, user=owner, role="owner")
+        kb = await KnowledgeBase.create(
+            id=uuid4(),
+            team=team,
+            created_by=owner,
+            name="Reindex KB",
+            visibility=KnowledgeBaseVisibility.TEAM,
+            embedding_model_id=uuid4(),
+        )
+        ctx = BotPlatformToolContext(user=owner, agent=owner_bot)
+
+        pending = await Document.create(
+            id=uuid4(),
+            knowledge_base=kb,
+            name="pending.md",
+            doc_type=DocumentType.MD.value,
+            status=DocumentStatus.PENDING.value,
+            metadata={"task_id": "pending-old-task"},
+        )
+        completed = await Document.create(
+            id=uuid4(),
+            knowledge_base=kb,
+            name="completed.md",
+            doc_type=DocumentType.MD.value,
+            status=DocumentStatus.COMPLETED.value,
+            metadata={"task_id": "completed-old-task"},
+        )
+        processing = await Document.create(
+            id=uuid4(),
+            knowledge_base=kb,
+            name="processing.md",
+            doc_type=DocumentType.MD.value,
+            status=DocumentStatus.PROCESSING.value,
+            metadata={"task_id": "processing-task"},
+        )
+        staging = await Document.create(
+            id=uuid4(),
+            knowledge_base=kb,
+            name="staging.md",
+            doc_type=DocumentType.MD.value,
+            status="rechunk_staging",
+        )
+
+        with patch(
+            "app.services.colsland_bot_kb_manage_tools.kb_api._dispatch_document_task",
+            new=AsyncMock(return_value=None),
+        ) as mock_dispatch:
+            # Pending doc: revoke prior task before dispatching replacement.
+            with patch("app.core.celery.celery_app.control.revoke") as mock_revoke:
+                pending_res = json.loads(
+                    await execute_colsland_bot_platform_tool(
+                        "platform_reindex_kb_document",
+                        {"kb_id": str(kb.id), "doc_id": str(pending.id)},
+                        agent=owner_bot,
+                        user=owner,
+                    )
+                )
+            assert pending_res["success"] is True
+            mock_revoke.assert_called_once_with("pending-old-task", terminate=True)
+            assert mock_dispatch.await_count == 1
+            assert (
+                mock_dispatch.call_args.kwargs["status"]
+                == DocumentStatus.PROCESSING.value
+            )
+
+            # Completed doc: staged rechunk leaves published status untouched.
+            with patch("app.core.celery.celery_app.control.revoke") as mock_revoke:
+                completed_res = json.loads(
+                    await execute_colsland_bot_platform_tool(
+                        "platform_reindex_kb_document",
+                        {"kb_id": str(kb.id), "doc_id": str(completed.id)},
+                        agent=owner_bot,
+                        user=owner,
+                    )
+                )
+            assert completed_res["success"] is True
+            mock_revoke.assert_not_called()
+            assert mock_dispatch.await_count == 2
+            assert (
+                mock_dispatch.call_args.kwargs["status"]
+                == DocumentStatus.COMPLETED.value
+            )
+            assert (
+                mock_dispatch.call_args.kwargs["metadata_updates"]["rechunk_settings"][
+                    "chunk_size"
+                ]
+                == 1000
+            )
+
+            # Processing doc rejected without dispatching or revoking.
+            with patch("app.core.celery.celery_app.control.revoke") as mock_revoke:
+                with pytest.raises(BusinessError) as exc_processing:
+                    await kb_tools._exec_reindex_kb_document(
+                        {"kb_id": str(kb.id), "doc_id": str(processing.id)}, ctx
+                    )
+                assert exc_processing.value.code == ResponseCode.DOCUMENT_PROCESSING
+                mock_revoke.assert_not_called()
+            assert mock_dispatch.await_count == 2
+
+            # Staging rows are treated as non-existent.
+            with pytest.raises(BusinessError) as exc_staging:
+                await kb_tools._exec_reindex_kb_document(
+                    {"kb_id": str(kb.id), "doc_id": str(staging.id)}, ctx
+                )
+            assert exc_staging.value.code == ResponseCode.DOCUMENT_NOT_FOUND
+
+            # Revoke failures are tolerated before dispatching.
+            pending_two = await Document.create(
+                id=uuid4(),
+                knowledge_base=kb,
+                name="pending-two.md",
+                doc_type=DocumentType.MD.value,
+                status=DocumentStatus.PENDING.value,
+                metadata={"task_id": "pending-task-2"},
+            )
+            with patch(
+                "app.core.celery.celery_app.control.revoke",
+                side_effect=RuntimeError("broker unreachable"),
+            ) as mock_revoke:
+                retry_res = json.loads(
+                    await execute_colsland_bot_platform_tool(
+                        "platform_reindex_kb_document",
+                        {"kb_id": str(kb.id), "doc_id": str(pending_two.id)},
+                        agent=owner_bot,
+                        user=owner,
+                    )
+                )
+            assert retry_res["success"] is True
+            mock_revoke.assert_called_once_with("pending-task-2", terminate=True)
+            assert mock_dispatch.await_count == 3
+    finally:
+        await Tortoise.close_connections()
+
+
+@pytest.mark.anyio
+async def test_kb_read_visibility_private_creator_without_membership():
+    await _init_db()
+    try:
+        from app.services.knowledge_base_access import build_kb_read_visibility_filter
+
+        creator = await _create_user("kb_private_creator")
+        other = await _create_user("kb_private_other")
+        member = await _create_user("kb_private_member")
+        team = await Team.create(
+            id=uuid4(), name="Visibility Team", description="", owner=other
+        )
+        # creator has created a private KB but is no longer (or never was) a member.
+        await TeamMember.create(id=uuid4(), team=team, user=member, role="member")
+
+        creator_private = await KnowledgeBase.create(
+            id=uuid4(),
+            team=team,
+            created_by=creator,
+            name="Creator Private",
+            visibility=KnowledgeBaseVisibility.PRIVATE,
+        )
+        legacy_private = await KnowledgeBase.create(
+            id=uuid4(),
+            team=team,
+            created_by=None,
+            name="Legacy Private",
+            visibility=KnowledgeBaseVisibility.PRIVATE,
+        )
+        other_private = await KnowledgeBase.create(
+            id=uuid4(),
+            team=team,
+            created_by=other,
+            name="Other Private",
+            visibility=KnowledgeBaseVisibility.PRIVATE,
+        )
+
+        creator_filter = await build_kb_read_visibility_filter(creator)
+        creator_ids = set(
+            await KnowledgeBase.filter(creator_filter).values_list("id", flat=True)
+        )
+        assert creator_ids == {creator_private.id}
+
+        # Legacy creator-less private KBs still require current team membership.
+        member_filter = await build_kb_read_visibility_filter(member)
+        member_ids = set(
+            await KnowledgeBase.filter(member_filter).values_list("id", flat=True)
+        )
+        assert member_ids == {legacy_private.id}
+        assert other_private.id not in member_ids
+
+        # Team-scoped visibility filters keep private KBs constrained to that team.
+        scoped_filter = await build_kb_read_visibility_filter(
+            creator, team_id=team.id
+        )
+        scoped_ids = set(
+            await KnowledgeBase.filter(scoped_filter).values_list("id", flat=True)
+        )
+        assert scoped_ids == {creator_private.id, legacy_private.id}
     finally:
         await Tortoise.close_connections()

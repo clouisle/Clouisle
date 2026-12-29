@@ -17,17 +17,28 @@ DASHSCOPE_RERANK_MODELS = frozenset(
         "qwen3.7-text-rerank",
     }
 )
+DASHSCOPE_COMPATIBLE_RERANK_MODELS = frozenset(
+    {"qwen3-rerank", "qwen3.7-text-rerank"}
+)
 
 
 class DashScopeRerankAdapter(OpenAICompatibleRerankAdapter):
     """Map the common text rerank request onto the selected DashScope wire format."""
 
+    def _uses_compatible_endpoint(self) -> bool:
+        base_url = self._base_url()
+        return self.model_config.model_id in DASHSCOPE_COMPATIBLE_RERANK_MODELS and (
+            base_url.endswith("/reranks") or base_url.endswith("/compatible-api/v1")
+        )
+
     def _get_endpoint(self) -> str:
         base_url = self._base_url()
-        if base_url.endswith((DASHSCOPE_RERANK_PATH, "/reranks")):
-            return base_url
-        if base_url.endswith("/compatible-api/v1"):
-            return base_url + "/reranks"
+        if self._uses_compatible_endpoint():
+            return (
+                base_url
+                if base_url.endswith("/reranks")
+                else f"{base_url}/reranks"
+            )
         url = urlsplit(base_url)
         return f"{url.scheme}://{url.netloc}{DASHSCOPE_RERANK_PATH}"
 
@@ -42,7 +53,7 @@ class DashScopeRerankAdapter(OpenAICompatibleRerankAdapter):
         model = self.model_config.model_id
         if instruct and model != "gte-rerank" and model != "gte-rerank-v2":
             options["instruct"] = instruct
-        if self._get_endpoint().endswith("/reranks"):
+        if self._uses_compatible_endpoint():
             return {"model": model, "query": query, "documents": documents, **options}
         if model == "qwen3-vl-rerank":
             inputs = {

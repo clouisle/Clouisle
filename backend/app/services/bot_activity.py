@@ -78,12 +78,11 @@ _TERMINAL_AGENT_RUN_STATUSES: frozenset[AgentRunStatus] = frozenset(
         AgentRunStatus.INTERRUPTED,
     }
 )
-_WAITING_AGENT_STATUS_MAP: dict[AgentRunStatus, BotActivityStatus] = {
-    AgentRunStatus.WAITING: BotActivityStatus.WAITING_INPUT,
-}
-
-
 _CONTROL_CHARS_RE = re.compile(r"[\x00-\x1f\x7f]+")
+
+
+class _CallbackClaimLost(Exception):
+    """Raised when a callback claim changed before the message write commits."""
 
 
 def _truncate(value: str | None, max_chars: int = MAX_SUMMARY_CHARS) -> str | None:
@@ -321,17 +320,25 @@ async def _resolve_target_agent(
             msg_key="validation_error",
             status_code=400,
         )
-    agent = await Agent.filter(id=target_id, is_colsland_bot=False).first()
-    if agent is None or agent.status != AgentStatus.PUBLISHED:
+    from app.api.v1.endpoints.agents import check_agent_access
+    from app.services.colsland_bot import is_colsland_bot_agent
+
+    try:
+        agent = await check_agent_access(target_id, user)
+    except BusinessError as exc:
+        if exc.msg_key == "agent_not_found":
+            raise BusinessError(
+                code=ResponseCode.NOT_FOUND,
+                msg_key="agent_not_found",
+                status_code=404,
+            ) from exc
+        raise
+    if is_colsland_bot_agent(agent) or agent.status != AgentStatus.PUBLISHED:
         raise BusinessError(
             code=ResponseCode.NOT_FOUND,
             msg_key="agent_not_found",
             status_code=404,
         )
-    from app.api.team_access import check_team_access
-
-    if agent.team_id is not None:
-        await check_team_access(agent.team_id, user)
     return agent
 
 
@@ -478,25 +485,33 @@ async def dispatch_bot_activity(
                 status=RunStatus.PENDING,
                 inputs=effective_inputs,
             )
+            linked_at = now_utc()
+            link_updates = {
+                "underlying_run_type": "workflow_run",
+                "underlying_run_id": wf_run.id,
+                "status": BotActivityStatus.RUNNING,
+                "started_at": linked_at,
+                "updated_at": linked_at,
+            }
+            linked = await BotActivity.filter(
+                id=activity.id,
+                worker_generation=int(activity.worker_generation or 0),
+                status__in=ACTIVE_BOT_ACTIVITY_STATUSES,
+            ).update(**link_updates)
+            if linked != 1:
+                raise BusinessError(
+                    code=ResponseCode.VALIDATION_ERROR,
+                    msg_key="validation_error",
+                    status_code=409,
+                )
+            for field_name, value in link_updates.items():
+                setattr(activity, field_name, value)
             run_workflow_task.delay(
                 run_id=str(wf_run.id),
                 workflow_id=str(workflow.id),
                 inputs=effective_inputs,
                 user_id=str(user.id),
                 team_id=str(workflow.team_id) if workflow.team_id else None,
-            )
-            activity.underlying_run_type = "workflow_run"
-            activity.underlying_run_id = wf_run.id
-            activity.status = BotActivityStatus.RUNNING
-            activity.started_at = now_utc()
-            await activity.save(
-                update_fields=[
-                    "underlying_run_type",
-                    "underlying_run_id",
-                    "status",
-                    "started_at",
-                    "updated_at",
-                ]
             )
         except Exception as exc:
             if wf_run is not None:
@@ -506,12 +521,22 @@ async def dispatch_bot_activity(
                 await wf_run.save(
                     update_fields=["status", "error_message", "finished_at"]
                 )
-            activity.status = BotActivityStatus.FAILED
-            activity.error_message = _truncate(str(exc), MAX_SUMMARY_CHARS)
-            activity.finished_at = now_utc()
-            await activity.save(
-                update_fields=["status", "error_message", "finished_at", "updated_at"]
+            failed_at = now_utc()
+            err_msg = _truncate(str(exc), MAX_SUMMARY_CHARS)
+            failed_update = await BotActivity.filter(
+                id=activity.id,
+                worker_generation=int(activity.worker_generation or 0),
+                status__in=ACTIVE_BOT_ACTIVITY_STATUSES,
+            ).update(
+                status=BotActivityStatus.FAILED,
+                error_message=err_msg,
+                finished_at=failed_at,
+                updated_at=failed_at,
             )
+            if failed_update == 1:
+                activity.status = BotActivityStatus.FAILED
+                activity.error_message = err_msg
+                activity.finished_at = failed_at
             raise
     else:
         target_agent = await _resolve_target_agent(
@@ -558,21 +583,24 @@ async def dispatch_bot_activity(
                 if existing is not None:
                     return existing
             raise
+        except Exception:
+            await Conversation.filter(id=worker_conv.id).delete()
+            raise
 
-        from app.schemas.agent import ChatRequest
-        from app.services.agent_submission import submit_chat_run
-
-        source_images, source_file_urls = await _load_source_message_attachments(
-            source_message_id=source_message_id,
-            bot_conversation_id=bot_conversation_id,
-        )
-        chat_req = ChatRequest(
-            message=instruction,
-            conversation_id=worker_conv.id,
-            images=source_images,
-            file_urls=source_file_urls,
-        )
         try:
+            from app.schemas.agent import ChatRequest
+            from app.services.agent_submission import submit_chat_run
+
+            source_images, source_file_urls = await _load_source_message_attachments(
+                source_message_id=source_message_id,
+                bot_conversation_id=bot_conversation_id,
+            )
+            chat_req = ChatRequest(
+                message=instruction,
+                conversation_id=worker_conv.id,
+                images=source_images,
+                file_urls=source_file_urls,
+            )
             submission = await submit_chat_run(
                 agent_id=target_agent.id,
                 chat_in=chat_req,
@@ -592,12 +620,29 @@ async def dispatch_bot_activity(
             )
             await submission.dispatch()
         except Exception as exc:
-            activity.status = BotActivityStatus.FAILED
-            activity.error_message = _truncate(str(exc), MAX_SUMMARY_CHARS)
-            activity.finished_at = now_utc()
-            await activity.save(
-                update_fields=["status", "error_message", "finished_at", "updated_at"]
+            failed_at = now_utc()
+            err_msg = _truncate(str(exc), MAX_SUMMARY_CHARS)
+            failed_update = await BotActivity.filter(
+                id=activity.id,
+                worker_generation=int(activity.worker_generation or 0),
+                status__in=ACTIVE_BOT_ACTIVITY_STATUSES,
+            ).update(
+                status=BotActivityStatus.FAILED,
+                error_message=err_msg,
+                finished_at=failed_at,
+                worker_conversation_id=None,
+                underlying_run_type=None,
+                underlying_run_id=None,
+                updated_at=failed_at,
             )
+            if failed_update == 1:
+                activity.status = BotActivityStatus.FAILED
+                activity.error_message = err_msg
+                activity.finished_at = failed_at
+                activity.worker_conversation_id = None
+                activity.underlying_run_type = None
+                activity.underlying_run_id = None
+            await Conversation.filter(id=worker_conv.id).delete()
             raise
 
     await AuditLogService.log(
@@ -649,6 +694,15 @@ async def steer_bot_activity(
         and activity.underlying_run_id
     ):
         run = await AgentRun.get_or_none(id=activity.underlying_run_id)
+        if run is not None and run.status == AgentRunStatus.WAITING and (
+            activity.status == BotActivityStatus.WAITING_INPUT
+            or str(run.pending_tool_name or "") == "ask_user"
+        ):
+            raise BusinessError(
+                code=ResponseCode.VALIDATION_ERROR,
+                msg_key="validation_error",
+                status_code=409,
+            )
         if run is not None and run.status in (
             AgentRunStatus.QUEUED,
             AgentRunStatus.RUNNING,
@@ -656,43 +710,53 @@ async def steer_bot_activity(
         ):
             from app.services import agent_run_store
 
-            await agent_run_store.enqueue_input(
+            enqueued = await agent_run_store.enqueue_input(
                 run_id=run.id,
                 kind=AgentRunInputKind.STEER,
                 content=cleaned,
             )
-            progress_text = _truncate(f"Steered: {cleaned}", MAX_SUMMARY_CHARS)
-            steered_at = now_utc()
-            updated = await BotActivity.filter(
-                id=activity.id,
-                user_id=user.id,
-                worker_generation=observed_generation,
-                status__in=ACTIVE_BOT_ACTIVITY_STATUSES,
-            ).update(
-                progress_summary=progress_text,
-                heartbeat_at=steered_at,
-                updated_at=steered_at,
-            )
-            if updated == 1:
+            if enqueued is not None:
+                progress_text = _truncate(f"Steered: {cleaned}", MAX_SUMMARY_CHARS)
+                steered_at = now_utc()
+                updated = await BotActivity.filter(
+                    id=activity.id,
+                    user_id=user.id,
+                    worker_generation=observed_generation,
+                    status__in=ACTIVE_BOT_ACTIVITY_STATUSES,
+                ).update(
+                    progress_summary=progress_text,
+                    heartbeat_at=steered_at,
+                    updated_at=steered_at,
+                )
+                if updated != 1:
+                    raise BusinessError(
+                        code=ResponseCode.VALIDATION_ERROR,
+                        msg_key="validation_error",
+                        status_code=409,
+                    )
                 activity.progress_summary = progress_text
                 activity.heartbeat_at = steered_at
-            await AuditLogService.log(
-                user=user,
-                action="steer_bot_activity",
-                resource_type="bot_activity",
-                resource_id=activity.id,
-                resource_name=activity.title,
-                operation="update",
-                status="success",
-                metadata={"mode": "steer"},
-            )
-            await publish_bot_activity_event(
-                user.id,
-                activity.bot_conversation_id,
-                "activity_patch",
-                serialize_bot_activity(activity),
-            )
-            return {"mode": "steered", "activity": serialize_bot_activity(activity)}
+                activity.updated_at = steered_at
+                await AuditLogService.log(
+                    user=user,
+                    action="steer_bot_activity",
+                    resource_type="bot_activity",
+                    resource_id=activity.id,
+                    resource_name=activity.title,
+                    operation="update",
+                    status="success",
+                    metadata={"mode": "steer"},
+                )
+                await publish_bot_activity_event(
+                    user.id,
+                    activity.bot_conversation_id,
+                    "activity_patch",
+                    serialize_bot_activity(activity),
+                )
+                return {
+                    "mode": "steered",
+                    "activity": serialize_bot_activity(activity),
+                }
         run_was_terminal = True
 
     if (
@@ -808,33 +872,36 @@ async def steer_bot_activity(
         if worker_conv is not None:
             reused_existing_conv = True
 
-    if worker_conv is None:
-        worker_conv = await Conversation.create(
-            id=uuid4(),
-            agent_id=target_agent.id,
-            user_id=user.id,
-            title=activity.title,
-            is_internal_worker=True,
-        )
-        context_prefix = ""
-        if activity.result_summary:
-            context_prefix = (
-                f"[Previous task: {activity.title}]\n"
-                f"[Previous summary]\n{activity.result_summary}\n\n"
-                "[Follow-up instruction]\n"
-            )
-        followup_message = f"{context_prefix}{cleaned}"
-    else:
-        followup_message = cleaned
-
-    from app.schemas.agent import ChatRequest
-    from app.services.agent_submission import submit_chat_run
-
-    chat_req = ChatRequest(
-        message=followup_message,
-        conversation_id=worker_conv.id,
-    )
+    created_new_conv = False
+    linked_new_record = False
     try:
+        if worker_conv is None:
+            worker_conv = await Conversation.create(
+                id=uuid4(),
+                agent_id=target_agent.id,
+                user_id=user.id,
+                title=activity.title,
+                is_internal_worker=True,
+            )
+            created_new_conv = True
+            context_prefix = ""
+            if activity.result_summary:
+                context_prefix = (
+                    f"[Previous task: {activity.title}]\n"
+                    f"[Previous summary]\n{activity.result_summary}\n\n"
+                    "[Follow-up instruction]\n"
+                )
+            followup_message = f"{context_prefix}{cleaned}"
+        else:
+            followup_message = cleaned
+
+        from app.schemas.agent import ChatRequest
+        from app.services.agent_submission import submit_chat_run
+
+        chat_req = ChatRequest(
+            message=followup_message,
+            conversation_id=worker_conv.id,
+        )
         submission = await submit_chat_run(
             agent_id=target_agent.id,
             chat_in=chat_req,
@@ -843,42 +910,70 @@ async def steer_bot_activity(
             conversation_id=worker_conv.id,
             defer_dispatch=True,
         )
-        activity.target_type = target_type
-        activity.target_id = target_agent.id
-        activity.worker_conversation_id = worker_conv.id
-        activity.underlying_run_type = "agent_run"
-        activity.underlying_run_id = submission.run_id
-        activity.heartbeat_at = now_utc()
-        await BotActivity.filter(
+        linked_at = now_utc()
+        linked = await BotActivity.filter(
             id=activity.id,
             worker_generation=claimed_generation,
+            status__in=ACTIVE_BOT_ACTIVITY_STATUSES,
         ).update(
             target_type=target_type,
             target_id=target_agent.id,
             worker_conversation_id=worker_conv.id,
             underlying_run_type="agent_run",
             underlying_run_id=submission.run_id,
-            heartbeat_at=activity.heartbeat_at,
-            updated_at=activity.heartbeat_at,
+            heartbeat_at=linked_at,
+            updated_at=linked_at,
         )
+        if linked != 1:
+            from app.services import agent_run_store
+
+            await agent_run_store.stop_queued_run(submission.run_id)
+            raise BusinessError(
+                code=ResponseCode.VALIDATION_ERROR,
+                msg_key="validation_error",
+                status_code=409,
+            )
+        linked_new_record = True
+        activity.target_type = target_type
+        activity.target_id = target_agent.id
+        activity.worker_conversation_id = worker_conv.id
+        activity.underlying_run_type = "agent_run"
+        activity.underlying_run_id = submission.run_id
+        activity.heartbeat_at = linked_at
+        activity.updated_at = linked_at
         await submission.dispatch()
     except Exception as exc:
         failed_at = now_utc()
         err_msg = _truncate(str(exc), MAX_SUMMARY_CHARS)
-        await BotActivity.filter(
+        failure_updates: dict[str, Any] = {
+            "status": BotActivityStatus.FAILED,
+            "progress_summary": None,
+            "error_message": err_msg,
+            "finished_at": failed_at,
+            "updated_at": failed_at,
+        }
+        if created_new_conv and linked_new_record:
+            failure_updates.update(
+                worker_conversation_id=None,
+                underlying_run_type=None,
+                underlying_run_id=None,
+            )
+        failed_update = await BotActivity.filter(
             id=activity.id,
             worker_generation=claimed_generation,
-        ).update(
-            status=BotActivityStatus.FAILED,
-            progress_summary=None,
-            error_message=err_msg,
-            finished_at=failed_at,
-            updated_at=failed_at,
-        )
-        activity.status = BotActivityStatus.FAILED
-        activity.progress_summary = None
-        activity.error_message = err_msg
-        activity.finished_at = failed_at
+            status__in=ACTIVE_BOT_ACTIVITY_STATUSES,
+        ).update(**failure_updates)
+        if failed_update == 1:
+            activity.status = BotActivityStatus.FAILED
+            activity.progress_summary = None
+            activity.error_message = err_msg
+            activity.finished_at = failed_at
+            if created_new_conv and linked_new_record:
+                activity.worker_conversation_id = None
+                activity.underlying_run_type = None
+                activity.underlying_run_id = None
+        if created_new_conv and worker_conv is not None:
+            await Conversation.filter(id=worker_conv.id).delete()
         raise
 
     await AuditLogService.log(
@@ -1047,17 +1142,18 @@ async def sync_bot_activity_progress(
         if activity is None or activity.status in TERMINAL_BOT_ACTIVITY_STATUSES:
             return
         now = now_utc()
-        update_fields = ["heartbeat_at", "updated_at"]
-        activity.heartbeat_at = now
-        if status is not None and activity.status != status:
-            activity.status = status
-            update_fields.append("status")
+        updates: dict[str, Any] = {
+            "heartbeat_at": now,
+            "updated_at": now,
+        }
+        if status is not None:
+            updates["status"] = status
             if status == BotActivityStatus.RUNNING and activity.started_at is None:
-                activity.started_at = now
-                update_fields.append("started_at")
+                updates["started_at"] = now
         if progress_summary is not None:
-            activity.progress_summary = _truncate(progress_summary, MAX_SUMMARY_CHARS)
-            update_fields.append("progress_summary")
+            updates["progress_summary"] = _truncate(
+                progress_summary, MAX_SUMMARY_CHARS
+            )
         if artifact_refs is not None:
             existing = list(activity.artifact_refs or [])
             seen = {
@@ -1072,9 +1168,16 @@ async def sync_bot_activity_progress(
                 if key and key not in seen:
                     existing.append(ref)
                     seen.add(key)
-            activity.artifact_refs = existing
-            update_fields.append("artifact_refs")
-        await activity.save(update_fields=update_fields)
+            updates["artifact_refs"] = existing
+        updated = await BotActivity.filter(
+            id=activity.id,
+            worker_generation=int(activity.worker_generation or 0),
+            status__in=ACTIVE_BOT_ACTIVITY_STATUSES,
+        ).update(**updates)
+        if updated != 1:
+            return
+        for field_name, value in updates.items():
+            setattr(activity, field_name, value)
         await publish_bot_activity_event(
             activity.user_id,
             activity.bot_conversation_id,
@@ -1101,18 +1204,23 @@ async def sync_bot_activity_waiting(
             if is_approval
             else BotActivityStatus.WAITING_INPUT
         )
-        activity.status = next_status
-        activity.heartbeat_at = now_utc()
+        now = now_utc()
+        updates: dict[str, Any] = {
+            "status": next_status,
+            "heartbeat_at": now,
+            "updated_at": now,
+        }
         if detail:
-            activity.progress_summary = _truncate(detail, MAX_SUMMARY_CHARS)
-        await activity.save(
-            update_fields=[
-                "status",
-                "heartbeat_at",
-                "progress_summary",
-                "updated_at",
-            ]
-        )
+            updates["progress_summary"] = _truncate(detail, MAX_SUMMARY_CHARS)
+        updated = await BotActivity.filter(
+            id=activity.id,
+            worker_generation=int(activity.worker_generation or 0),
+            status__in=ACTIVE_BOT_ACTIVITY_STATUSES,
+        ).update(**updates)
+        if updated != 1:
+            return
+        for field_name, value in updates.items():
+            setattr(activity, field_name, value)
         pending = await resolve_pending_interaction_for_activity(activity)
         await publish_bot_activity_event(
             activity.user_id,
@@ -1141,14 +1249,18 @@ async def sync_bot_activity_terminal(
         if activity.status in TERMINAL_BOT_ACTIVITY_STATUSES:
             return activity
 
-        activity.status = status
-        activity.finished_at = now_utc()
-        activity.heartbeat_at = activity.finished_at
-        activity.progress_summary = None
+        finished_at = now_utc()
+        updates: dict[str, Any] = {
+            "status": status,
+            "finished_at": finished_at,
+            "heartbeat_at": finished_at,
+            "progress_summary": None,
+            "updated_at": finished_at,
+        }
         if result_summary is not None:
-            activity.result_summary = _truncate(result_summary, MAX_RESULT_CHARS)
+            updates["result_summary"] = _truncate(result_summary, MAX_RESULT_CHARS)
         if error_message is not None:
-            activity.error_message = _truncate(error_message, MAX_SUMMARY_CHARS)
+            updates["error_message"] = _truncate(error_message, MAX_SUMMARY_CHARS)
         if artifact_refs:
             existing = list(activity.artifact_refs or [])
             seen = {
@@ -1163,22 +1275,21 @@ async def sync_bot_activity_terminal(
                 if key and key not in seen:
                     existing.append(ref)
                     seen.add(key)
-            activity.artifact_refs = existing
+            updates["artifact_refs"] = existing
         if status == BotActivityStatus.CANCELLED:
-            activity.callback_status = BotActivityCallbackStatus.SUPPRESSED
-        await activity.save(
-            update_fields=[
-                "status",
-                "finished_at",
-                "heartbeat_at",
-                "progress_summary",
-                "result_summary",
-                "error_message",
-                "artifact_refs",
-                "callback_status",
-                "updated_at",
-            ]
-        )
+            updates["callback_status"] = BotActivityCallbackStatus.SUPPRESSED
+        updated = await BotActivity.filter(
+            id=activity.id,
+            worker_generation=int(activity.worker_generation or 0),
+            status__in=ACTIVE_BOT_ACTIVITY_STATUSES,
+        ).update(**updates)
+        if updated != 1:
+            fresh = await BotActivity.get_or_none(id=activity.id)
+            if fresh is not None and fresh.status in TERMINAL_BOT_ACTIVITY_STATUSES:
+                return fresh
+            return None
+        for field_name, value in updates.items():
+            setattr(activity, field_name, value)
         await publish_bot_activity_event(
             activity.user_id,
             activity.bot_conversation_id,
@@ -1354,6 +1465,7 @@ class BotTimelineInjector:
         notify_title: str | None = None,
         notify_content: str | None = None,
         callback_targets: list[dict[str, Any]] | None = None,
+        require_claimed_callbacks: bool = False,
     ) -> Message:
         async with in_transaction() as conn:
             conversation = (
@@ -1386,6 +1498,41 @@ class BotTimelineInjector:
                             _extract_covered_callback_keys(existing_msg)
                         ):
                             return existing_msg
+
+            if (
+                origin == "task_callback"
+                and require_claimed_callbacks
+                and callback_targets
+            ):
+                expected_claims = {
+                    UUID(str(entry["activity_id"])): int(
+                        entry.get("worker_generation", 0)
+                    )
+                    for entry in callback_targets
+                    if isinstance(entry, dict) and entry.get("activity_id")
+                }
+                if expected_claims:
+                    locked_rows = (
+                        await BotActivity.filter(id__in=list(expected_claims))
+                        .using_db(conn)
+                        .select_for_update()
+                    )
+                    rows_by_id = {row.id: row for row in locked_rows}
+                    for activity_id, generation in expected_claims.items():
+                        row = rows_by_id.get(activity_id)
+                        if (
+                            row is None
+                            or row.bot_conversation_id != bot_conversation_id
+                            or int(row.worker_generation or 0) != generation
+                            or row.status
+                            not in (
+                                BotActivityStatus.COMPLETED,
+                                BotActivityStatus.FAILED,
+                            )
+                            or row.callback_status
+                            != BotActivityCallbackStatus.COALESCING
+                        ):
+                            raise _CallbackClaimLost()
 
             last_msg = (
                 await Message.filter(
@@ -1716,6 +1863,8 @@ async def deliver_bot_activity_callbacks(
     )
     if batch_id is not None:
         query &= Q(batch_id=batch_id)
+    else:
+        query &= Q(batch_id__isnull=True)
 
     async with in_transaction() as conn:
         pending = (
@@ -1827,6 +1976,7 @@ async def deliver_bot_activity_callbacks(
             duration_ms=duration_ms,
             notify_title=notify_title,
             callback_targets=_serialize_callback_targets(remaining_items),
+            require_claimed_callbacks=True,
         )
 
         newly_delivered = 0
@@ -1856,6 +2006,21 @@ async def deliver_bot_activity_callbacks(
             )
             newly_delivered += 1
         return delivered_count + newly_delivered
+    except _CallbackClaimLost:
+        for item in remaining_items:
+            await BotActivity.filter(
+                id=item.id,
+                worker_generation=int(item.worker_generation or 0),
+                status__in=(
+                    BotActivityStatus.COMPLETED,
+                    BotActivityStatus.FAILED,
+                ),
+                callback_status=BotActivityCallbackStatus.COALESCING,
+            ).update(
+                callback_status=BotActivityCallbackStatus.PENDING,
+                updated_at=now_utc(),
+            )
+        return delivered_count
     except Exception:
         for item in remaining_items:
             await BotActivity.filter(
@@ -1884,12 +2049,13 @@ async def sweep_lost_bot_activities(max_age_seconds: int = 180) -> int:
             if item.underlying_run_type == "agent_run" and item.underlying_run_id:
                 run = await AgentRun.get_or_none(id=item.underlying_run_id)
                 if run is None:
-                    await sync_bot_activity_terminal(
+                    synced = await sync_bot_activity_terminal(
                         item.underlying_run_id,
                         status=BotActivityStatus.FAILED,
                         error_message="Underlying run disappeared.",
                     )
-                    reconciled += 1
+                    if synced is not None and synced.status == BotActivityStatus.FAILED:
+                        reconciled += 1
                     continue
                 if run.status == AgentRunStatus.COMPLETED:
                     canonical = (
@@ -1897,26 +2063,35 @@ async def sweep_lost_bot_activities(max_age_seconds: int = 180) -> int:
                         if run.canonical_message_id
                         else None
                     )
-                    await sync_bot_activity_terminal(
+                    synced = await sync_bot_activity_terminal(
                         run.id,
                         status=BotActivityStatus.COMPLETED,
                         result_summary=canonical.content if canonical else None,
                     )
-                    reconciled += 1
+                    if (
+                        synced is not None
+                        and synced.status == BotActivityStatus.COMPLETED
+                    ):
+                        reconciled += 1
                 elif run.status in (AgentRunStatus.FAILED, AgentRunStatus.INTERRUPTED):
-                    await sync_bot_activity_terminal(
+                    synced = await sync_bot_activity_terminal(
                         run.id,
                         status=BotActivityStatus.FAILED,
                         error_message=run.error_message
                         or "Task execution interrupted.",
                     )
-                    reconciled += 1
+                    if synced is not None and synced.status == BotActivityStatus.FAILED:
+                        reconciled += 1
                 elif run.status == AgentRunStatus.STOPPED:
-                    await sync_bot_activity_terminal(
+                    synced = await sync_bot_activity_terminal(
                         run.id,
                         status=BotActivityStatus.CANCELLED,
                     )
-                    reconciled += 1
+                    if (
+                        synced is not None
+                        and synced.status == BotActivityStatus.CANCELLED
+                    ):
+                        reconciled += 1
                 continue
 
             if item.underlying_run_type == "workflow_run" and item.underlying_run_id:
@@ -1925,7 +2100,7 @@ async def sweep_lost_bot_activities(max_age_seconds: int = 180) -> int:
                     RunStatus.FAILED,
                     RunStatus.TIMEOUT,
                 ):
-                    await sync_bot_activity_terminal(
+                    synced = await sync_bot_activity_terminal(
                         item.underlying_run_id,
                         status=BotActivityStatus.FAILED,
                         error_message=(
@@ -1934,43 +2109,57 @@ async def sweep_lost_bot_activities(max_age_seconds: int = 180) -> int:
                             else "Workflow execution failed."
                         ),
                     )
-                    reconciled += 1
+                    if synced is not None and synced.status == BotActivityStatus.FAILED:
+                        reconciled += 1
                 elif wf_run.status == RunStatus.SUCCESS:
                     output_text = (
                         str(wf_run.outputs)[:MAX_RESULT_CHARS]
                         if wf_run.outputs
                         else None
                     )
-                    await sync_bot_activity_terminal(
+                    synced = await sync_bot_activity_terminal(
                         item.underlying_run_id,
                         status=BotActivityStatus.COMPLETED,
                         result_summary=output_text,
                     )
-                    reconciled += 1
+                    if (
+                        synced is not None
+                        and synced.status == BotActivityStatus.COMPLETED
+                    ):
+                        reconciled += 1
                 elif wf_run.status == RunStatus.CANCELLED:
-                    await sync_bot_activity_terminal(
+                    synced = await sync_bot_activity_terminal(
                         item.underlying_run_id,
                         status=BotActivityStatus.CANCELLED,
                     )
-                    reconciled += 1
+                    if (
+                        synced is not None
+                        and synced.status == BotActivityStatus.CANCELLED
+                    ):
+                        reconciled += 1
                 continue
 
             # Unlinked queued activity stuck past cutoff
             heartbeat = item.heartbeat_at or item.created_at
             if heartbeat is not None and heartbeat < cutoff:
+                stale_at = now_utc()
+                updated = await BotActivity.filter(
+                    id=item.id,
+                    worker_generation=int(item.worker_generation or 0),
+                    status__in=ACTIVE_BOT_ACTIVITY_STATUSES,
+                ).update(
+                    status=BotActivityStatus.FAILED,
+                    progress_summary=None,
+                    error_message="Task failed to start before timeout.",
+                    finished_at=stale_at,
+                    updated_at=stale_at,
+                )
+                if updated != 1:
+                    continue
                 item.status = BotActivityStatus.FAILED
                 item.progress_summary = None
                 item.error_message = "Task failed to start before timeout."
-                item.finished_at = now_utc()
-                await item.save(
-                    update_fields=[
-                        "status",
-                        "progress_summary",
-                        "error_message",
-                        "finished_at",
-                        "updated_at",
-                    ]
-                )
+                item.finished_at = stale_at
                 await publish_bot_activity_event(
                     item.user_id,
                     item.bot_conversation_id,

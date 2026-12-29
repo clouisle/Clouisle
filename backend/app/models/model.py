@@ -212,6 +212,19 @@ MODEL_TYPE_PROVIDER_DEFAULT_BASE_URLS: dict[tuple[ModelProvider, ModelType], str
 }
 
 
+def is_minimax_h3_model_id(model_id: str | None) -> bool:
+    """Return whether a MiniMax video model uses the H3 v2 API family."""
+    identifier = (model_id or "").strip().lower()
+    if not identifier:
+        return False
+    if identifier == "minimax-h3" or identifier.startswith("minimax-h3-"):
+        return True
+    return any(
+        identifier == prefix or identifier.startswith(f"{prefix}-")
+        for prefix in ("h3-max", "h3-max-turbo", "h3-mg", "h3-nc")
+    )
+
+
 def get_effective_model_base_url(
     provider: ModelProvider | str,
     model_type: ModelType | str | None,
@@ -262,8 +275,7 @@ def get_effective_model_base_url(
             if (
                 provider_enum == ModelProvider.MINIMAX
                 and model_type_enum == ModelType.TEXT_TO_VIDEO
-                and identifier
-                in {"minimax-h3", "minimax-h3-highspeed", "minimax-h3-lite"}
+                and is_minimax_h3_model_id(identifier)
             ):
                 return "https://api.minimax.io/v2"
             endpoint = MODEL_TYPE_PROVIDER_DEFAULT_BASE_URLS.get(

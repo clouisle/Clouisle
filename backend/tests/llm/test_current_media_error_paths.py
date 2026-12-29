@@ -35,14 +35,18 @@ def config(model):
         (
             {"task": {"status": "Success", "content": {"url": 4}}},
             TaskStatus.FAILED,
-            "missing",
+            "MiniMax video task completed without video output",
         ),
         (
             {"task": {"status": "Fail", "error": {"message": "blocked"}}},
             TaskStatus.FAILED,
             "blocked",
         ),
-        ({"status": "Fail", "error": "bad"}, TaskStatus.FAILED, "failed"),
+        (
+            {"status": "Fail", "error": "bad"},
+            TaskStatus.FAILED,
+            "MiniMax video generation failed",
+        ),
     ],
 )
 async def test_h3_status_unusable_output_and_failure(response, status, error):
@@ -53,9 +57,7 @@ async def test_h3_status_unusable_output_and_failure(response, status, error):
         "GET", "/v2/query/video_generation/a%2Fb", task_id="a/b"
     )
     assert result.status == status
-    assert result.error
-    if error == "blocked":
-        assert result.error == error
+    assert result.error == error
     assert result.video is None
 
 

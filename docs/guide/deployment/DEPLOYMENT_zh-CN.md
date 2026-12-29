@@ -36,7 +36,7 @@
 
 ## 架构总览
 
-Clouisle 使用 **3 个 Docker 镜像**，运行为 **5 个应用服务** + **3 个基础设施服务**：
+Clouisle 使用 **3 个 Docker 镜像**，运行为 **6 个应用服务** + **3 个基础设施服务**：
 
 ```
                          ┌─────────────────────────────────────────────┐
@@ -63,16 +63,17 @@ frontend 容器在 3000 端口运行 Nginx：静态文件直接返回，`/api/*`
 
 | 镜像 | 服务 | 说明 |
 |------|------|------|
-| `clouisle-backend` | api, worker, beat | Python 3.13：API 服务、Celery worker、Celery beat |
+| `clouisle-backend` | api, worker, bot-worker, beat | Python 3.13：API 服务、Celery worker、Bot Celery worker、Celery beat |
 | `clouisle-sandbox-worker` | sandbox-worker | 沙箱任务执行和产物上传 |
 | `clouisle-frontend` | frontend | Nginx 与静态 React 应用 |
 
-后端镜像被 3 个服务复用，沙箱使用独立镜像，通过启动命令区分：
+后端镜像被 4 个服务复用，沙箱使用独立镜像，通过启动命令区分：
 
 | 服务 | 命令 | 副本数 |
 |------|------|--------|
 | api | `python main.py server -H 0.0.0.0 -w 4 --no-reload` | 1+ |
 | worker | `python main.py worker -c 4 -Q default,agent,knowledge,workflow` | 1+ |
+| bot-worker | `python main.py bot -c 4`（消费 `bot_coordinator,bot_callback`） | 1+ |
 | sandbox-worker | `python main.py sandbox-worker -c ${SANDBOX_WORKER_CONCURRENCY:-1}` | 1+ |
 | beat | `python main.py beat` | **必须为 1** |
 
@@ -102,7 +103,7 @@ Sandbox Worker 消费共享 `sandbox` 队列及每个 Worker 的专属会话队�
 所有命令都在**项目根目录**执行：
 
 ```bash
-# Backend image (shared by api, worker, beat services)
+# Backend image (shared by api, worker, bot-worker, beat services)
 docker build -f deploy/dockerfiles/backend.Dockerfile -t clouisle-backend:latest .
 
 # Sandbox worker image
@@ -298,7 +299,7 @@ volumes:
   - /data/clouisle/uploads:/app/uploads
 ```
 
-> **重要**：`uploads_data` 卷**仅**由 `api` 服务挂载。`worker` 与 `sandbox-worker` 服务没有 uploads 卷；它们通过带认证的内部上传网关访问上传文件（`UPLOAD_STORAGE_MODE=remote`、`API_INTERNAL_BASE_URL` + `INTERNAL_API_TOKEN`，端点为 `/internal/uploads/`）。
+> **重要**：`uploads_data` 卷**仅**由 `api` 服务挂载。`worker`、`bot-worker` 与 `sandbox-worker` 服务没有 uploads 卷；它们通过带认证的内部上传网关访问上传文件（`UPLOAD_STORAGE_MODE=remote`、`API_INTERNAL_BASE_URL` + `INTERNAL_API_TOKEN`，端点为 `/internal/uploads/`）。
 
 ### 端口映射
 
@@ -390,6 +391,7 @@ BACKEND_CORS_ORIGINS='["https://example.com"]'
 ```bash
 # Scale Celery workers (safe to run multiple)
 docker compose up -d --scale worker=4
+docker compose up -d --scale bot-worker=2
 
 # Scale backend API (safe to run multiple behind the frontend/external proxy)
 docker compose up -d --scale api=2
@@ -413,6 +415,7 @@ api:
 # View logs (follow mode)
 docker compose logs -f api
 docker compose logs -f worker
+docker compose logs -f bot-worker
 docker compose logs -f frontend
 
 # View logs for a specific time range
@@ -458,7 +461,7 @@ kubectl -n clouisle get pods
 
 ### 清单结构
 
-该清单包含 13 组资源，不使用 YAML anchor，每段均显式写出：
+该清单包含 14 组资源，不使用 YAML anchor，每段均显式写出：
 
 | # | 资源 | 类型 | 说明 |
 |---|------|------|------|
@@ -471,10 +474,11 @@ kubectl -n clouisle get pods
 | 7 | Uploads | PVC | `uploads-data` 10Gi，ReadWriteMany |
 | 8 | API | Deployment + Service | 2 副本，端口 8000 |
 | 9 | Worker | Deployment | 2 副本，无 Service |
-| 10 | Sandbox Worker | DaemonSet | 每个符合条件的节点一个 Pod，使用节点本地 hostPath，无 Service |
-| 11 | Beat | Deployment | 1 副本，`Recreate` 策略 |
-| 12 | Frontend | Deployment + Service | 2 副本，端口 3000 |
-| 13 | Ingress | Ingress | `/api` → api:8000，`/` → frontend:3000 |
+| 10 | Bot Worker | Deployment | 1 副本，无 Service（`bot_coordinator,bot_callback`） |
+| 11 | Sandbox Worker | DaemonSet | 每个符合条件的节点一个 Pod，使用节点本地 hostPath，无 Service |
+| 12 | Beat | Deployment | 1 副本，`Recreate` 策略 |
+| 13 | Frontend | Deployment + Service | 2 副本，端口 3000 |
+| 14 | Ingress | Ingress | `/api` → api:8000，`/` → frontend:3000 |
 
 ### Secrets 配置
 
@@ -502,7 +506,7 @@ data:
   INTERNAL_API_TOKEN: <paste-base64-here>
 ```
 
-> **说明**：`INTERNAL_API_TOKEN` 为必填，并由 api、worker 与 sandbox-worker 共享。`SANDBOX_ARTIFACT_UPLOAD_API_KEY` 为可选项；设置后可为沙箱产物上传增加 API Key 认证。未使用时，随附 manifest 仍保留该 Secret key，但值可以为空。`deploy/install.sh` 会在 Kubernetes 输出副本中生成内部令牌（权限为 `0600`），请审阅后手动应用；各工作负载通过 `INTERNAL_API_TOKEN_FILE` 挂载读取该令牌。
+> **说明**：`INTERNAL_API_TOKEN` 为必填，并由 api、worker、bot-worker 与 sandbox-worker 共享。`SANDBOX_ARTIFACT_UPLOAD_API_KEY` 为可选项；设置后可为沙箱产物上传增加 API Key 认证。未使用时，随附 manifest 仍保留该 Secret key，但值可以为空。`deploy/install.sh` 会在 Kubernetes 输出副本中生成内部令牌（权限为 `0600`），请审阅后手动应用；各工作负载通过 `INTERNAL_API_TOKEN_FILE` 挂载读取该令牌。
 
 > **提示**：生产环境建议使用外部密钥管理（Vault、AWS Secrets Manager 等）配合 External Secrets Operator，而不是将明文/编码后的密钥直接放在 YAML 中。
 
@@ -525,7 +529,7 @@ spec:
       storage: 50Gi                       # Adjust size
 ```
 
-`uploads-data` PVC（10Gi，`ReadWriteMany`）由 `api` Deployment 挂载到 `/app/uploads`。worker 与 sandbox-worker **不挂载**该卷——它们通过带认证的内部上传网关读写授权文档并上传沙箱产物。仅当使用本地上传存储且将 `api` 扩容到多个副本时才需要 `ReadWriteMany`；使用 `ReadWriteOnce` 时请保持 `api` 为单副本（worker 与 sandbox-worker 副本数仍可独立扩展）。
+`uploads-data` PVC（10Gi，`ReadWriteMany`）由 `api` Deployment 挂载到 `/app/uploads`。worker、bot-worker 与 sandbox-worker **不挂载**该卷——它们通过带认证的内部上传网关读写授权文档并上传沙箱产物。仅当使用本地上传存储且将 `api` 扩容到多个副本时才需要 `ReadWriteMany`；使用 `ReadWriteOnce` 时请保持 `api` 为单副本（worker、bot-worker 与 sandbox-worker 副本数仍可独立扩展）。
 
 ### Ingress 与 TLS
 
@@ -572,6 +576,7 @@ data:
 ```bash
 # Scale workers
 kubectl -n clouisle scale deployment worker --replicas=4
+kubectl -n clouisle scale deployment bot-worker --replicas=2
 
 # Scale backend
 kubectl -n clouisle scale deployment api --replicas=3
@@ -615,6 +620,7 @@ kubectl -n clouisle get pods -o wide
 # View logs
 kubectl -n clouisle logs -f deployment/api
 kubectl -n clouisle logs -f deployment/worker
+kubectl -n clouisle logs -f deployment/bot-worker
 kubectl -n clouisle logs -f deployment/beat
 kubectl -n clouisle logs -f deployment/frontend
 
@@ -645,7 +651,7 @@ kubectl -n clouisle top pods
 |------|------|----------|
 | `SECRET_KEY` | JWT 签名密钥。修改后会使现有会话全部失效。 | `openssl rand -base64 32` |
 | `POSTGRES_PASSWORD` | PostgreSQL 密码 | `openssl rand -base64 16` |
-| `INTERNAL_API_TOKEN` | API、worker、sandbox-worker 共享的内部上传网关令牌 | `openssl rand -hex 32` |
+| `INTERNAL_API_TOKEN` | API、worker、bot-worker、sandbox-worker 共享的内部上传网关令牌 | `openssl rand -hex 32` |
 
 ### 生产环境 URL 与安全配置
 
@@ -792,7 +798,7 @@ git pull
 docker compose pull
 docker compose up -d --force-recreate
 docker compose ps
-docker compose logs --tail=50 api worker sandbox-worker beat frontend
+docker compose logs --tail=50 api worker bot-worker sandbox-worker beat frontend
 ```
 
 ### Kubernetes
@@ -811,12 +817,14 @@ docker push "$REGISTRY/clouisle-sandbox-worker:$IMAGE_TAG"
 
 kubectl -n clouisle set image deployment/api api="$REGISTRY/clouisle-backend:$IMAGE_TAG"
 kubectl -n clouisle set image deployment/worker worker="$REGISTRY/clouisle-backend:$IMAGE_TAG"
+kubectl -n clouisle set image deployment/bot-worker bot-worker="$REGISTRY/clouisle-backend:$IMAGE_TAG"
 kubectl -n clouisle set image daemonset/sandbox-worker sandbox-worker="$REGISTRY/clouisle-sandbox-worker:$IMAGE_TAG"
 kubectl -n clouisle set image deployment/beat beat="$REGISTRY/clouisle-backend:$IMAGE_TAG"
 kubectl -n clouisle set image deployment/frontend frontend="$REGISTRY/clouisle-frontend:$IMAGE_TAG"
 
 kubectl -n clouisle rollout status deployment/api
 kubectl -n clouisle rollout status deployment/worker
+kubectl -n clouisle rollout status deployment/bot-worker
 kubectl -n clouisle rollout status daemonset/sandbox-worker
 kubectl -n clouisle rollout status deployment/beat
 kubectl -n clouisle rollout status deployment/frontend
@@ -880,8 +888,10 @@ docker compose exec frontend wget -qO- http://api:8000/api/v1/health
 ```bash
 # Check worker logs
 docker compose logs worker
+docker compose logs bot-worker
 # or
 kubectl -n clouisle logs deployment/worker
+kubectl -n clouisle logs deployment/bot-worker
 
 # Verify Redis connectivity
 docker compose exec worker python -c "import redis; r = redis.Redis(host='redis'); print(r.ping())"

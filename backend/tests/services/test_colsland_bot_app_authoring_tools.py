@@ -1132,3 +1132,314 @@ async def test_authoring_round3_security_and_atomic_validation():
         )
     finally:
         await Tortoise.close_connections()
+
+
+@pytest.mark.anyio
+async def test_round4_app_authoring_hardening():
+    from app.models.agent import AgentKnowledgeBase, AgentVisibility
+    from app.models.knowledge_base import KnowledgeBase
+    from app.schemas.response import BusinessError, ResponseCode
+
+    await _init_db()
+    try:
+        owner = await _create_user(
+            "r4_app_owner",
+            permissions=(
+                "team:read",
+                "agent:read",
+                "agent:create",
+                "agent:update",
+                "workflow:read",
+                "workflow:create",
+                "workflow:update",
+            ),
+        )
+        _, owner_bot = await ensure_colsland_bot(owner)
+        team = await Team.create(
+            id=uuid4(), name="R4 App Team", description="", owner=owner
+        )
+        await TeamMember.create(id=uuid4(), team=team, user=owner, role="owner")
+
+        # Invalid tools_config item is rejected by Pydantic before creation.
+        bad_create = json.loads(
+            await execute_colsland_bot_platform_tool(
+                "platform_create_agent",
+                {
+                    "team_id": str(team.id),
+                    "name": "Bad Tools Agent",
+                    "tools_config": [{"name": "missing_type"}],
+                },
+                agent=owner_bot,
+                user=owner,
+            )
+        )
+        assert "error" in bad_create
+        assert (
+            await Agent.filter(team_id=team.id, name="Bad Tools Agent").count() == 0
+        )
+
+        created = json.loads(
+            await execute_colsland_bot_platform_tool(
+                "platform_create_agent",
+                {
+                    "team_id": str(team.id),
+                    "name": "Copy Source",
+                    "tools_config": [{"type": "builtin", "name": "web_search"}],
+                },
+                agent=owner_bot,
+                user=owner,
+            )
+        )
+        assert created["success"] is True
+        source_id = created["id"]
+        source_agent = await Agent.get(id=source_id)
+        stored_config = source_agent.tools_config[0]
+        assert stored_config["type"] == "builtin"
+        assert stored_config["name"] == "web_search"
+        assert stored_config["require_approval"] is False
+        assert stored_config["config"] == {"engine": "auto"}
+
+        # Invalid tools_config update is rejected and leaves stored config intact.
+        bad_update = json.loads(
+            await execute_colsland_bot_platform_tool(
+                "platform_update_agent",
+                {
+                    "agent_id": source_id,
+                    "tools_config": [
+                        {
+                            "type": "builtin",
+                            "name": "web_search",
+                            "config": {"engine": "bogus"},
+                        }
+                    ],
+                },
+                agent=owner_bot,
+                user=owner,
+            )
+        )
+        assert "error" in bad_update
+        source_agent = await Agent.get(id=source_id)
+        assert source_agent.tools_config == [stored_config]
+
+        kb = await KnowledgeBase.create(
+            id=uuid4(), team=team, name="Copy KB", created_by=owner
+        )
+        await AgentKnowledgeBase.create(
+            agent_id=source_id,
+            knowledge_base_id=kb.id,
+            retrieval_top_k=9,
+            score_threshold=0.7,
+            search_mode="vector",
+        )
+        dup = json.loads(
+            await execute_colsland_bot_platform_tool(
+                "platform_duplicate_agent",
+                {"agent_id": source_id, "name": "Copy Target"},
+                agent=owner_bot,
+                user=owner,
+            )
+        )
+        assert dup["success"] is True
+        clone_id = dup["id"]
+        clone_kb = await AgentKnowledgeBase.filter(agent_id=clone_id).first()
+        assert clone_kb is not None
+        assert clone_kb.knowledge_base_id == kb.id
+        assert clone_kb.retrieval_top_k == 9
+        assert clone_kb.score_threshold == 0.7
+        assert clone_kb.search_mode == "vector"
+        clone_agent = await Agent.get(id=clone_id)
+        assert clone_agent.tools_config == source_agent.tools_config
+
+        # Duplicating an agent with invalid stored tools_config is rejected.
+        bad_source = await Agent.create(
+            id=uuid4(),
+            team=team,
+            name="Bad Source",
+            created_by=owner,
+            status=AgentStatus.DRAFT,
+            visibility=AgentVisibility.TEAM,
+            tools_config=[{"name": "missing_type"}],
+            is_colsland_bot=False,
+        )
+        bad_dup = json.loads(
+            await execute_colsland_bot_platform_tool(
+                "platform_duplicate_agent",
+                {"agent_id": str(bad_source.id)},
+                agent=owner_bot,
+                user=owner,
+            )
+        )
+        assert "error" in bad_dup
+        assert (
+            await Agent.filter(team_id=team.id, name="Bad Source (Copy)").count() == 0
+        )
+
+        # Workflow node updates merge into toolConfig for tool nodes.
+        wf_created = json.loads(
+            await execute_colsland_bot_platform_tool(
+                "platform_create_workflow",
+                {"team_id": str(team.id), "name": "Node WF"},
+                agent=owner_bot,
+                user=owner,
+            )
+        )
+        wf_id = wf_created["id"]
+        tool_node_id = "tool-1"
+        tool_def = {
+            "nodes": [
+                {
+                    "id": tool_node_id,
+                    "type": "tool",
+                    "data": {
+                        "label": "Tool Node",
+                        "toolConfig": {"toolId": str(uuid4()), "keep": "yes"},
+                    },
+                }
+            ],
+            "edges": [],
+        }
+        await Workflow.filter(id=wf_id).update(definition=tool_def)
+        with patch(
+            "app.services.colsland_bot_app_authoring_tools._validate_workflow_definition",
+            new=AsyncMock(return_value=[]),
+        ):
+            upd = json.loads(
+                await execute_colsland_bot_platform_tool(
+                    "platform_update_workflow_node",
+                    {
+                        "workflow_id": wf_id,
+                        "node_id": tool_node_id,
+                        "label": "Tool Node v2",
+                        "config_patch": {"timeout": 30},
+                    },
+                    agent=owner_bot,
+                    user=owner,
+                )
+            )
+        assert upd["success"] is True
+        wf_after = await Workflow.get(id=wf_id)
+        node_after = wf_after.definition["nodes"][0]
+        assert node_after["data"]["toolConfig"]["keep"] == "yes"
+        assert node_after["data"]["toolConfig"]["timeout"] == 30
+        assert "config" not in node_after["data"]
+
+        # Legacy tool-node config is preserved when migrating the patch to toolConfig.
+        legacy_def = {
+            "nodes": [
+                {
+                    "id": tool_node_id,
+                    "type": "tool",
+                    "data": {
+                        "toolConfig": "not-a-dict",
+                        "config": {"toolId": "legacy", "keep": True},
+                    },
+                }
+            ],
+            "edges": [],
+        }
+        await Workflow.filter(id=wf_id).update(definition=legacy_def)
+        with patch(
+            "app.services.colsland_bot_app_authoring_tools._validate_workflow_definition",
+            new=AsyncMock(return_value=[]),
+        ):
+            legacy_upd = json.loads(
+                await execute_colsland_bot_platform_tool(
+                    "platform_update_workflow_node",
+                    {
+                        "workflow_id": wf_id,
+                        "node_id": tool_node_id,
+                        "config_patch": {"timeout": 45},
+                    },
+                    agent=owner_bot,
+                    user=owner,
+                )
+            )
+        assert legacy_upd["success"] is True
+        wf_legacy = await Workflow.get(id=wf_id)
+        legacy_node = wf_legacy.definition["nodes"][0]
+        assert legacy_node["data"]["toolConfig"] == {
+            "toolId": "legacy",
+            "keep": True,
+            "timeout": 45,
+        }
+
+        # Binding validation failure does not persist the node edit.
+        before_binding = await Workflow.get(id=wf_id)
+        with (
+            patch(
+                "app.services.colsland_bot_app_authoring_tools._validate_workflow_definition",
+                new=AsyncMock(return_value=[]),
+            ),
+            patch(
+                "app.services.colsland_bot_app_authoring_tools.ToolConnectionService.assert_definition_bindings_allowed",
+                new=AsyncMock(
+                    side_effect=BusinessError(
+                        code=ResponseCode.TOOL_CONNECTION_ACCESS_DENIED,
+                        msg_key="tool_connection_access_denied",
+                        status_code=403,
+                    )
+                ),
+            ),
+        ):
+            denied_node = json.loads(
+                await execute_colsland_bot_platform_tool(
+                    "platform_update_workflow_node",
+                    {
+                        "workflow_id": wf_id,
+                        "node_id": tool_node_id,
+                        "label": "Should Not Persist",
+                    },
+                    agent=owner_bot,
+                    user=owner,
+                )
+            )
+        assert "error" in denied_node
+        after_binding = await Workflow.get(id=wf_id)
+        assert after_binding.definition == before_binding.definition
+        assert after_binding.version == before_binding.version
+
+        # Static validation failure also does not persist.
+        with patch(
+            "app.services.colsland_bot_app_authoring_tools._validate_workflow_definition",
+            new=AsyncMock(return_value=["bad graph"]),
+        ):
+            invalid_node = json.loads(
+                await execute_colsland_bot_platform_tool(
+                    "platform_update_workflow_node",
+                    {
+                        "workflow_id": wf_id,
+                        "node_id": tool_node_id,
+                        "label": "Also Should Not Persist",
+                    },
+                    agent=owner_bot,
+                    user=owner,
+                )
+            )
+        assert invalid_node["success"] is False
+        after_invalid = await Workflow.get(id=wf_id)
+        assert after_invalid.definition == before_binding.definition
+        assert after_invalid.version == before_binding.version
+
+        # Workflow meta rename rejects a duplicate name in the same team.
+        wf2_created = json.loads(
+            await execute_colsland_bot_platform_tool(
+                "platform_create_workflow",
+                {"team_id": str(team.id), "name": "Other WF"},
+                agent=owner_bot,
+                user=owner,
+            )
+        )
+        wf2_id = wf2_created["id"]
+        dup_rename = json.loads(
+            await execute_colsland_bot_platform_tool(
+                "platform_update_workflow_meta",
+                {"workflow_id": wf2_id, "name": "Node WF"},
+                agent=owner_bot,
+                user=owner,
+            )
+        )
+        assert "error" in dup_rename
+        wf2_after = await Workflow.get(id=wf2_id)
+        assert wf2_after.name == "Other WF"
+    finally:
+        await Tortoise.close_connections()

@@ -79,7 +79,9 @@ class GoogleImageAdapter(BaseImageAdapter):
         base_url = self.base_url.rstrip("/") if self.base_url else None
         api_version = self.config.get("api_version")
         if base_url and base_url.endswith(("/v1", "/v1alpha", "/v1beta")):
-            base_url, api_version = base_url.rsplit("/", 1)
+            base_url, endpoint_version = base_url.rsplit("/", 1)
+            if not api_version:
+                api_version = endpoint_version
         client_kwargs: dict[str, Any] = {
             "api_key": self.api_key,
             "http_options": types.HttpOptions(

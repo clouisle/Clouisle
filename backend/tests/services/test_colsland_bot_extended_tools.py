@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from unittest.mock import AsyncMock, patch
 from uuid import uuid4
 
 import pytest
@@ -9,6 +10,7 @@ from tortoise import Tortoise
 from app.llm.tools.interaction import ToolInteractionRequest
 from app.models.agent import Agent, AgentStatus, Conversation
 from app.models.api_key import APIKey
+from app.models.colsland import Project, ProjectMember
 from app.models.knowledge_base import (
     Document,
     DocumentChunk,
@@ -16,6 +18,7 @@ from app.models.knowledge_base import (
     KnowledgeBaseVisibility,
 )
 from app.models.memory import MemoryEntity
+from app.models.notification import AutoNotificationType
 from app.models.tool import Tool, ToolType, ToolVisibility
 from app.models.tool_approval import ToolApprovalRequest, ToolExecution
 from app.models.user import Permission, Role, Team, TeamMember, User
@@ -123,6 +126,8 @@ async def test_extended_account_team_authoring_kb_and_workflow_tools():
             "owner",
             permissions=(
                 "apikey:update",
+                "conversation:read",
+                "conversation:delete",
                 "team:read",
                 "team:manage",
                 "tool:create",
@@ -135,7 +140,10 @@ async def test_extended_account_team_authoring_kb_and_workflow_tools():
                 "workflow:update",
             ),
         )
-        member = await _create_user("member", permissions=("team:read",))
+        member = await _create_user(
+            "member", permissions=("team:read", "team:manage")
+        )
+        limited = await _create_user("limited", permissions=("team:read",))
         _, owner_bot = await ensure_colsland_bot(owner)
         _, member_bot = await ensure_colsland_bot(member)
 
@@ -147,6 +155,7 @@ async def test_extended_account_team_authoring_kb_and_workflow_tools():
         )
         await TeamMember.create(id=uuid4(), team=team_a, user=owner, role="owner")
         await TeamMember.create(id=uuid4(), team=team_a, user=member, role="member")
+        await TeamMember.create(id=uuid4(), team=team_a, user=limited, role="member")
         await TeamMember.create(id=uuid4(), team=team_b, user=owner, role="owner")
 
         # Exercise schema builders.
@@ -203,9 +212,15 @@ async def test_extended_account_team_authoring_kb_and_workflow_tools():
             name="A",
             status=AgentStatus.PUBLISHED,
             created_by=owner,
+            conversation_count=1,
+            message_count=2,
         )
         conv = await Conversation.create(
-            id=uuid4(), agent=ag, user=owner, title="Old Chat"
+            id=uuid4(),
+            agent=ag,
+            user=owner,
+            title="Old Chat",
+            message_count=2,
         )
         listed_convs = json.loads(
             await execute_colsland_bot_platform_tool(
@@ -233,10 +248,18 @@ async def test_extended_account_team_authoring_kb_and_workflow_tools():
             call_id="dc-1",
         )
         assert del_conv["success"] is True
+        ag_after_conv_delete = await Agent.get(id=ag.id)
+        assert ag_after_conv_delete.conversation_count == 0
+        assert ag_after_conv_delete.message_count == 0
 
         # Memories list/delete.
         mem = await MemoryEntity.create(
-            id=uuid4(), user=owner, name="FavLang", description="Python"
+            id=uuid4(),
+            user=owner,
+            name="FavLang",
+            description="Python",
+            embedding_id="mem-embed-1",
+            embedding_dimension=1536,
         )
         listed_mem = json.loads(
             await execute_colsland_bot_platform_tool(
@@ -244,24 +267,70 @@ async def test_extended_account_team_authoring_kb_and_workflow_tools():
             )
         )
         assert listed_mem["total"] == 1
-        del_mem = await _approve_and_resume(
-            "platform_delete_memory",
-            {"entity_id": str(mem.id)},
-            agent=owner_bot,
-            user=owner,
-            call_id="dm-1",
-        )
+        with patch(
+            "app.services.memory.MemoryService._delete_entity_embedding",
+            new=AsyncMock(return_value=None),
+        ) as mock_del_mem_embedding:
+            del_mem = await _approve_and_resume(
+                "platform_delete_memory",
+                {"entity_id": str(mem.id)},
+                agent=owner_bot,
+                user=owner,
+                call_id="dm-1",
+            )
         assert del_mem["success"] is True
+        mock_del_mem_embedding.assert_awaited_once()
+        assert mock_del_mem_embedding.await_args.args[0] == "mem-embed-1"
+        assert await MemoryEntity.get_or_none(id=mem.id) is None
 
         # Team transfer ownership & leave team.
-        transferred = await _approve_and_resume(
-            "platform_transfer_team_ownership",
-            {"team_id": str(team_a.id), "new_owner_id": str(member.id)},
-            agent=owner_bot,
-            user=owner,
-            call_id="to-1",
+        # Self-promotion and insufficient-permission targets are rejected.
+        assert "error" in json.loads(
+            await execute_colsland_bot_platform_tool(
+                "platform_transfer_team_ownership",
+                {"team_id": str(team_a.id), "new_owner_id": str(owner.id)},
+                agent=owner_bot,
+                user=owner,
+            )
         )
+        assert "error" in json.loads(
+            await execute_colsland_bot_platform_tool(
+                "platform_transfer_team_ownership",
+                {"team_id": str(team_a.id), "new_owner_id": str(limited.id)},
+                agent=owner_bot,
+                user=owner,
+            )
+        )
+        with patch(
+            "app.services.colsland_bot_extended_tools.AutoNotificationService.send_to_user",
+            new=AsyncMock(return_value=None),
+        ) as mock_ownership_notify:
+            transferred = await _approve_and_resume(
+                "platform_transfer_team_ownership",
+                {"team_id": str(team_a.id), "new_owner_id": str(member.id)},
+                agent=owner_bot,
+                user=owner,
+                call_id="to-1",
+            )
         assert transferred["new_owner_id"] == str(member.id)
+        ownership_notifications = [
+            call
+            for call in mock_ownership_notify.await_args_list
+            if call.kwargs.get("notification_type")
+            == AutoNotificationType.TEAM_OWNERSHIP_TRANSFERRED
+        ]
+        assert len(ownership_notifications) == 2
+        assert {call.kwargs["user_id"] for call in ownership_notifications} == {
+            member.id,
+            owner.id,
+        }
+
+        project = await Project.create(
+            id=uuid4(), team=team_a, name="Ext Project", created_by=owner
+        )
+        await ProjectMember.create(
+            id=uuid4(), project=project, user=owner, role="editor"
+        )
 
         # Former owner is now admin and can leave team_a; owner (member) cannot.
         assert "error" in json.loads(
@@ -280,6 +349,10 @@ async def test_extended_account_team_authoring_kb_and_workflow_tools():
             call_id="lt-1",
         )
         assert left["success"] is True
+        assert (
+            await ProjectMember.filter(project_id=project.id, user_id=owner.id).count()
+            == 0
+        )
 
         # MCP server CRUD + tool share.
         created_mcp = json.loads(
@@ -401,8 +474,69 @@ async def test_extended_account_team_authoring_kb_and_workflow_tools():
             )
         )
         assert upd_doc["name"] == "note-v2.txt"
+        upd_doc_meta = json.loads(
+            await execute_colsland_bot_platform_tool(
+                "platform_update_kb_document",
+                {
+                    "kb_id": str(kb.id),
+                    "doc_id": str(doc.id),
+                    "metadata": {
+                        "tag": "v2",
+                        "notes": "safe",
+                        "feishu_source_id": "fs-1",
+                        "feishu_read_only": True,
+                        "task_id": "task-1",
+                        "rechunk_state": "pending",
+                        "media_storage_document_id": "media-1",
+                    },
+                },
+                agent=owner_bot,
+                user=owner,
+            )
+        )
+        assert upd_doc_meta["changed"] == ["metadata"]
+        reloaded_doc = await Document.get(id=doc.id)
+        assert reloaded_doc.metadata == {"tag": "v2", "notes": "safe"}
 
-        from unittest.mock import AsyncMock, patch
+        staging_doc = await Document.create(
+            id=uuid4(),
+            knowledge_base=kb,
+            name="staging.txt",
+            doc_type="txt",
+            status="rechunk_staging",
+        )
+        assert "error" in json.loads(
+            await execute_colsland_bot_platform_tool(
+                "platform_update_kb_document",
+                {"kb_id": str(kb.id), "doc_id": str(staging_doc.id), "name": "no"},
+                agent=owner_bot,
+                user=owner,
+            )
+        )
+        assert "error" in json.loads(
+            await execute_colsland_bot_platform_tool(
+                "platform_list_kb_chunks",
+                {"kb_id": str(kb.id), "doc_id": str(staging_doc.id)},
+                agent=owner_bot,
+                user=owner,
+            )
+        )
+        feishu_doc = await Document.create(
+            id=uuid4(),
+            knowledge_base=kb,
+            name="feishu.txt",
+            doc_type="txt",
+            status="completed",
+            metadata={"feishu_source_id": "feishu-1"},
+        )
+        assert "error" in json.loads(
+            await execute_colsland_bot_platform_tool(
+                "platform_update_kb_document",
+                {"kb_id": str(kb.id), "doc_id": str(feishu_doc.id), "name": "no"},
+                agent=owner_bot,
+                user=owner,
+            )
+        )
 
         with (
             patch(
@@ -504,6 +638,7 @@ async def test_extended_account_team_authoring_kb_and_workflow_tools():
             )
         )
         assert add1["success"] is True
+        assert (await Workflow.get(id=wf.id)).version == 2
         add2 = json.loads(
             await execute_colsland_bot_platform_tool(
                 "platform_add_workflow_node",
@@ -520,6 +655,7 @@ async def test_extended_account_team_authoring_kb_and_workflow_tools():
             )
         )
         assert add2["success"] is True
+        assert (await Workflow.get(id=wf.id)).version == 3
         edge_res = json.loads(
             await execute_colsland_bot_platform_tool(
                 "platform_update_workflow_edges",
@@ -534,6 +670,7 @@ async def test_extended_account_team_authoring_kb_and_workflow_tools():
             )
         )
         assert edge_res["valid"] is True
+        assert (await Workflow.get(id=wf.id)).version == 4
         del_n = json.loads(
             await execute_colsland_bot_platform_tool(
                 "platform_delete_workflow_node",
@@ -543,6 +680,7 @@ async def test_extended_account_team_authoring_kb_and_workflow_tools():
             )
         )
         assert del_n["removed_edges"] == 1
+        assert (await Workflow.get(id=wf.id)).version == 5
 
         # Edge-branch coverage across extended tools.
         assert "error" in json.loads(
@@ -893,8 +1031,6 @@ async def test_extended_account_team_authoring_kb_and_workflow_tools():
 async def test_group_c1_extended_tools_regressions():
     await _init_db()
     try:
-        from unittest.mock import AsyncMock, patch
-
         from app.models.tool import ToolShare, ToolSharePermission
 
         owner = await _create_user(
@@ -1013,6 +1149,34 @@ async def test_group_c1_extended_tools_regressions():
         assert "platform_add_workflow_node" not in reader_names
         assert "platform_delete_workflow_node" not in reader_names
         assert "platform_update_workflow_edges" not in reader_names
+        assert "platform_list_conversations" not in reader_names
+        assert "platform_get_conversation" not in reader_names
+        assert "platform_delete_conversation" not in reader_names
+
+        # Viewer membership cannot bypass tool:create on MCP server creation.
+        viewer = await _create_user(
+            "c1_ext_viewer", permissions=("team:read", "tool:create")
+        )
+        _, viewer_bot = await ensure_colsland_bot(viewer)
+        await TeamMember.create(id=uuid4(), team=team_a, user=viewer, role="viewer")
+        viewer_mcp = json.loads(
+            await execute_colsland_bot_platform_tool(
+                "platform_create_mcp_server",
+                {
+                    "team_id": str(team_a.id),
+                    "name": "viewer_mcp",
+                    "display_name": "Viewer MCP",
+                    "description": "d",
+                    "mcp_config": {
+                        "transport": "sse",
+                        "url": "https://mcp.example.com/sse",
+                    },
+                },
+                agent=viewer_bot,
+                user=viewer,
+            )
+        )
+        assert "error" in viewer_mcp
 
         # Finding 14: workflow mutation checks require_write & validates before saving
         wf = await Workflow.create(
@@ -1124,8 +1288,6 @@ async def test_group_c1_extended_tools_regressions():
 async def test_extended_tools_error_and_rollback_branches():
     await _init_db()
     try:
-        from unittest.mock import AsyncMock, patch
-
         from app.models.tool import ToolCategory, ToolShare, ToolSharePermission
         from app.schemas.response import BusinessError, ResponseCode
         from app.services import colsland_bot_extended_tools as ext_tools
@@ -1624,5 +1786,37 @@ async def test_extended_tools_error_and_rollback_branches():
             )
             assert "error" in upd_edges_err
         assert (await Workflow.get(id=wf.id)).definition == original_def
+        with patch(
+            "app.services.colsland_bot_extended_tools.ToolConnectionService.assert_definition_bindings_allowed",
+            new=AsyncMock(
+                side_effect=BusinessError(
+                    code=ResponseCode.TOOL_CONNECTION_INVALID,
+                    msg_key="tool_connection_invalid",
+                    status_code=400,
+                )
+            ),
+        ) as mock_binding_check:
+            bind_err = json.loads(
+                await execute_colsland_bot_platform_tool(
+                    "platform_update_workflow_edges",
+                    {
+                        "workflow_id": str(wf.id),
+                        "edges": [
+                            {
+                                "id": "e1",
+                                "source": "user_input-1",
+                                "target": "answer-1",
+                            }
+                        ],
+                    },
+                    agent=owner_bot,
+                    user=owner,
+                )
+            )
+            assert "error" in bind_err
+            mock_binding_check.assert_awaited_once()
+        wf_after_bind_reject = await Workflow.get(id=wf.id)
+        assert wf_after_bind_reject.definition == original_def
+        assert wf_after_bind_reject.version == 1
     finally:
         await Tortoise.close_connections()

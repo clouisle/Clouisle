@@ -62,6 +62,7 @@ _ANTHROPIC_REPLAY_BLOCK_TYPES = frozenset(
     {"text", "thinking", "redacted_thinking", "tool_use", "server_tool_use"}
 )
 _GEMINI_PART_PROVIDERS = frozenset({"google", "gemini"})
+_RESPONSES_PART_PROVIDERS = frozenset({"openai_responses", "xai"})
 
 # Mapping of model providers/families to tiktoken encodings
 MODEL_ENCODING_MAP = {
@@ -228,6 +229,10 @@ def _provider_parts_mode(message: dict, provider: str | None) -> str | None:
         return "native" if _looks_like_anthropic_parts(parts) else "normalized"
     if provider_value in _GEMINI_PART_PROVIDERS:
         return "native" if _looks_like_gemini_parts(parts) else "normalized"
+    if provider_value in _RESPONSES_PART_PROVIDERS:
+        # Responses replay rules depend on saved scope/items; never undercount
+        # native responses_output (including encrypted reasoning) vs normalized.
+        return "conservative"
     # OpenAI, Azure, DeepSeek, ... adapters never replay provider_parts.
     return "normalized"
 

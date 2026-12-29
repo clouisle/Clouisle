@@ -7,6 +7,7 @@ import json
 from typing import Any
 from uuid import UUID
 
+from pydantic import ValidationError
 from tortoise.transactions import in_transaction
 
 from app.api.team_access import check_team_permission
@@ -30,6 +31,7 @@ from app.models.workflow import (
     WorkflowVersion,
     WorkflowVisibility,
 )
+from app.schemas.agent import ToolConfig as AgentToolConfig
 from app.schemas.response import BusinessError, ResponseCode
 from app.services.audit_log import AuditLogService
 from app.services.colsland_bot import is_colsland_bot_agent
@@ -293,10 +295,38 @@ async def _validate_agent_knowledge_bases(team_id: UUID, kb_ids: list[UUID]) -> 
             )
 
 
+def _parse_agent_tools_config(raw: Any) -> list[dict[str, Any]]:
+    if raw is None:
+        return []
+    if not isinstance(raw, list):
+        raise BusinessError(
+            code=ResponseCode.VALIDATION_ERROR,
+            msg_key="validation_error",
+            data={"field": "tools_config", "detail": "must be an array"},
+        )
+    normalized: list[dict[str, Any]] = []
+    for index, item in enumerate(raw):
+        try:
+            normalized.append(
+                AgentToolConfig.model_validate(item).model_dump(mode="json")
+            )
+        except ValidationError as exc:
+            raise BusinessError(
+                code=ResponseCode.VALIDATION_ERROR,
+                msg_key="validation_error",
+                data={
+                    "field": "tools_config",
+                    "index": index,
+                    "detail": str(exc),
+                },
+            ) from exc
+    return normalized
+
+
 async def _validate_agent_tools_config(
     ctx: BotPlatformToolContext,
     team_id: UUID,
-    tools_config: list[Any],
+    tools_config: list[dict[str, Any]],
     *,
     agent: Agent | None = None,
 ) -> None:
@@ -339,9 +369,7 @@ async def _exec_create_agent(args: dict[str, Any], ctx: BotPlatformToolContext) 
         )
     model_id = _parse_optional_uuid(args.get("model_id"), field_name="model_id")
     await _validate_agent_team_model(team.id, model_id)
-    tools_config = (
-        args.get("tools_config") if isinstance(args.get("tools_config"), list) else []
-    )
+    tools_config = _parse_agent_tools_config(args.get("tools_config"))
     await _validate_agent_tools_config(ctx, team.id, tools_config)
     max_iter = args.get("max_iterations", 5)
     if isinstance(max_iter, bool) or not isinstance(max_iter, int):
@@ -506,10 +534,10 @@ async def _exec_update_agent(args: dict[str, Any], ctx: BotPlatformToolContext) 
             )
         new_rag_mode = RAGMode(rm)
 
-    has_tools_config = "tools_config" in args and isinstance(args["tools_config"], list)
-    new_tools_config: list[Any] = []
+    has_tools_config = "tools_config" in args and args["tools_config"] is not None
+    new_tools_config: list[dict[str, Any]] = []
     if has_tools_config:
-        new_tools_config = args["tools_config"]
+        new_tools_config = _parse_agent_tools_config(args["tools_config"])
         await _validate_agent_tools_config(
             ctx, agent.team_id, new_tools_config, agent=agent
         )
@@ -621,26 +649,41 @@ async def _exec_duplicate_agent(
             msg_key="agent_name_exists",
         )
     await _validate_agent_team_model(source.team_id, source.model_id)
-    tools_config = copy.deepcopy(source.tools_config or [])
+    tools_config = _parse_agent_tools_config(source.tools_config)
     await _validate_agent_tools_config(ctx, source.team_id, tools_config)
-    clone = await Agent.create(
-        team_id=source.team_id,
-        name=new_name,
-        description=source.description,
-        icon=source.icon,
-        model_id=source.model_id,
-        system_prompt=source.system_prompt,
-        max_iterations=source.max_iterations,
-        status=AgentStatus.DRAFT,
-        visibility=source.visibility,
-        rag_mode=source.rag_mode,
-        enable_memory=source.enable_memory,
-        enable_attachments=source.enable_attachments,
-        enable_user_input_request=source.enable_user_input_request,
-        tools_config=tools_config,
-        created_by=ctx.user,
-        is_colsland_bot=False,
-    )
+    kb_associations = await AgentKnowledgeBase.filter(agent_id=source.id)
+    async with in_transaction():
+        clone = await Agent.create(
+            team_id=source.team_id,
+            name=new_name,
+            description=source.description,
+            icon=source.icon,
+            model_id=source.model_id,
+            system_prompt=source.system_prompt,
+            max_iterations=source.max_iterations,
+            status=AgentStatus.DRAFT,
+            visibility=source.visibility,
+            rag_mode=source.rag_mode,
+            enable_memory=source.enable_memory,
+            enable_attachments=source.enable_attachments,
+            enable_user_input_request=source.enable_user_input_request,
+            tools_config=tools_config,
+            created_by=ctx.user,
+            is_colsland_bot=False,
+        )
+        if kb_associations:
+            await AgentKnowledgeBase.bulk_create(
+                [
+                    AgentKnowledgeBase(
+                        agent_id=clone.id,
+                        knowledge_base_id=akb.knowledge_base_id,
+                        retrieval_top_k=akb.retrieval_top_k,
+                        score_threshold=akb.score_threshold,
+                        search_mode=akb.search_mode,
+                    )
+                    for akb in kb_associations
+                ]
+            )
     await AuditLogService.log(
         user=ctx.user,
         action="create_agent",
@@ -1032,6 +1075,16 @@ async def _exec_update_workflow_meta(
                 msg_key="validation_error",
                 data={"field": "name"},
             )
+        if (
+            new_name != workflow.name
+            and await Workflow.filter(team_id=workflow.team_id, name=new_name)
+            .exclude(id=workflow.id)
+            .first()
+        ):
+            raise BusinessError(
+                code=ResponseCode.DUPLICATE_NAME,
+                msg_key="workflow_name_exists",
+            )
         workflow.name = new_name
         changed.append("name")
     if "description" in args:
@@ -1104,7 +1157,7 @@ def _update_workflow_node_schema(_user: Any) -> dict[str, Any]:
                     "label": {"type": "string"},
                     "config_patch": {
                         "type": "object",
-                        "description": "Shallow patch merged into node.data.config.",
+                        "description": "Shallow patch merged into node.data.toolConfig (tool nodes) or node.data.config.",
                     },
                 },
                 "required": ["workflow_id", "node_id"],
@@ -1145,12 +1198,22 @@ async def _exec_update_workflow_node(
             data={"field": "node_id", "detail": f"Node {node_id} not found"},
         )
 
-    data_obj = target.setdefault("data", {})
+    data_obj = target.get("data")
+    if not isinstance(data_obj, dict):
+        data_obj = {}
+        target["data"] = data_obj
     if "label" in args and args["label"] is not None:
         data_obj["label"] = str(args["label"])
     if "config_patch" in args and isinstance(args["config_patch"], dict):
-        config = data_obj.setdefault("config", {})
-        config.update(args["config_patch"])
+        node_type = str(target.get("type") or "")
+        container_key = "toolConfig" if node_type == "tool" else "config"
+        container = data_obj.get(container_key)
+        if not isinstance(container, dict):
+            container = {}
+            if node_type == "tool" and isinstance(data_obj.get("config"), dict):
+                container = copy.deepcopy(data_obj["config"])
+        data_obj[container_key] = container
+        container.update(args["config_patch"])
 
     errors = await _validate_workflow_definition(workflow, definition)
     if errors:
@@ -1163,6 +1226,11 @@ async def _exec_update_workflow_node(
             },
             ensure_ascii=False,
         )
+    await ToolConnectionService.assert_definition_bindings_allowed(
+        actor=ctx.user,
+        team_id=workflow.team_id,
+        definition=definition,
+    )
 
     workflow.definition = definition
     workflow.version = (workflow.version or 1) + 1

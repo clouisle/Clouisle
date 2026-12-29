@@ -849,7 +849,7 @@ async def queue_agent_run_approval_resume(
             from app.models.user import User
 
             assert error_key is not None
-            user_locale = payload.get("lang") or payload.get("user_locale")
+            user_locale = payload.get("locale")
             if not user_locale and run.user_id is not None:
                 user_row = (
                     await User.filter(id=run.user_id)

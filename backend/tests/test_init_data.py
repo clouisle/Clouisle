@@ -30,6 +30,31 @@ class FakePooledConnection:
         yield self.session
 
 
+LEGACY_MODEL_ENDPOINT_ALLOWLIST = [
+    "https://api.openai.com",
+    "https://api.anthropic.com",
+    "https://generativelanguage.googleapis.com",
+    "https://api.deepseek.com",
+    "https://api.moonshot.cn",
+    "https://open.bigmodel.cn",
+    "https://dashscope.aliyuncs.com",
+    "https://api.baichuan-ai.com",
+    "https://api.minimax.chat",
+    "https://ark.cn-beijing.volces.com",
+    "https://openspeech.bytedance.com",
+    "https://api.siliconflow.cn",
+    "https://api.x.ai",
+    "https://api.mistral.ai",
+    "http://localhost:11434",
+    "https://api.dev.runwayml.com",
+    "https://api.pika.art",
+    "https://api.lumalabs.ai",
+    "https://api.klingai.com",
+    "https://api.stability.ai",
+    "https://api.typesafe.ai",
+]
+
+
 def test_permission_definitions_include_super_admin_wildcard() -> None:
     definitions = init_data.SystemPermissions.get_all_definitions()
     assert sum(permission["code"] == "*" for permission in definitions) == 1
@@ -139,8 +164,7 @@ async def test_model_endpoint_allowlist_preserves_existing_setting(monkeypatch) 
 @pytest.mark.asyncio
 async def test_model_endpoint_allowlist_upgrades_previous_defaults(monkeypatch) -> None:
     current = model_endpoint_policy.DEFAULT_MODEL_ENDPOINT_ALLOWLIST
-    added = model_endpoint_policy.CURRENT_PROVIDER_ORIGINS
-    previous = json.dumps([origin for origin in current if origin not in added])
+    previous = json.dumps(LEGACY_MODEL_ENDPOINT_ALLOWLIST)
     existing = SimpleNamespace(id="allowlist", value=previous, value_type="json")
     update = AsyncMock()
     query = MagicMock(
@@ -154,6 +178,31 @@ async def test_model_endpoint_allowlist_upgrades_previous_defaults(monkeypatch) 
 
     query.assert_called_with(id=existing.id, value=previous)
     update.assert_awaited_once_with(value=json.dumps(current))
+
+
+@pytest.mark.asyncio
+async def test_model_endpoint_allowlist_upgrades_previous_defaults_with_custom_origins(
+    monkeypatch,
+) -> None:
+    current = model_endpoint_policy.DEFAULT_MODEL_ENDPOINT_ALLOWLIST
+    custom_origins = [
+        "https://gateway.example.test",
+        "https://admin.example.test",
+    ]
+    previous = json.dumps([*LEGACY_MODEL_ENDPOINT_ALLOWLIST, *custom_origins])
+    existing = SimpleNamespace(id="allowlist", value=previous, value_type="json")
+    update = AsyncMock()
+    query = MagicMock(
+        return_value=SimpleNamespace(
+            first=AsyncMock(return_value=existing), update=update
+        )
+    )
+    monkeypatch.setattr(SiteSetting, "filter", query)
+
+    await init_data.init_model_endpoint_allowlist()
+
+    query.assert_called_with(id=existing.id, value=previous)
+    update.assert_awaited_once_with(value=json.dumps([*current, *custom_origins]))
 
 
 @pytest.mark.asyncio

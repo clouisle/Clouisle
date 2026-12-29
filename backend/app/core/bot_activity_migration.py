@@ -1,13 +1,14 @@
 """Idempotent schema migration for Colsland Bot two-plane activities.
 
 Adds nullable/defaulted columns to ``conversations`` and ``messages`` so
-rolling deployments remain backward compatible, and ensures indexes and
-PostgreSQL LISTEN/NOTIFY triggers exist on ``bot_activities``.
+rolling deployments remain backward compatible, ensures indexes on
+``bot_activities``, and drops the retired PostgreSQL notify trigger/function.
 """
 
 from __future__ import annotations
 
 import logging
+from typing import Any
 
 from tortoise import Tortoise
 
@@ -17,6 +18,32 @@ from app.core.init_data import (
 )
 
 logger = logging.getLogger(__name__)
+
+_USER_IDEMPOTENCY_UNIQUE_INDEX_SQL = """
+SELECT 1
+FROM pg_index i
+JOIN pg_class rel ON rel.oid = i.indrelid
+JOIN pg_namespace nsp ON nsp.oid = rel.relnamespace
+WHERE nsp.nspname = current_schema()
+  AND rel.relname = 'bot_activities'
+  AND i.indisunique
+  AND i.indisvalid
+  AND i.indnatts = 2
+  AND (
+      SELECT count(*)
+      FROM pg_attribute att
+      WHERE att.attrelid = rel.oid
+        AND att.attnum = ANY(i.indkey)
+        AND att.attname IN ('user_id', 'idempotency_key')
+  ) = 2
+LIMIT 1
+"""
+
+
+async def _has_user_idempotency_unique_index(connection: Any) -> bool:
+    """Return True when a unique (user_id, idempotency_key) index already exists."""
+    _, rows = await connection.execute_query(_USER_IDEMPOTENCY_UNIQUE_INDEX_SQL)
+    return bool(rows)
 
 
 async def _ensure_optional_index(
@@ -36,7 +63,7 @@ async def _ensure_optional_index(
 
 
 async def init_bot_activity_schema() -> None:
-    """Ensure columns, indexes, and PG notify trigger exist for Bot activities."""
+    """Ensure columns and indexes exist, and retire the unused notify trigger."""
     connection = Tortoise.get_connection("default")
     if connection.capabilities.dialect == "sqlite":
         conv_cols = await connection.execute_query_dict(
@@ -157,44 +184,21 @@ async def init_bot_activity_schema() -> None:
             END $$;
             """,
         )
-        await _ensure_optional_index(
-            connection,
-            "uq_bot_activities_user_idempotency_key",
-            """
-            CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS
-                uq_bot_activities_user_idempotency_key
-                ON bot_activities (user_id, idempotency_key)
-                WHERE idempotency_key IS NOT NULL
-            """,
-        )
+        if not await _has_user_idempotency_unique_index(connection):
+            await _ensure_optional_index(
+                connection,
+                "uq_bot_activities_user_idempotency_key",
+                """
+                CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS
+                    uq_bot_activities_user_idempotency_key
+                    ON bot_activities (user_id, idempotency_key)
+                    WHERE idempotency_key IS NOT NULL
+                """,
+            )
         await connection.execute_script(
             """
-            CREATE OR REPLACE FUNCTION clouisle_bot_activity_notify()
-            RETURNS trigger AS $$
-            DECLARE
-                row_data jsonb;
-            BEGIN
-                IF TG_OP = 'DELETE' THEN
-                    row_data := to_jsonb(OLD);
-                ELSE
-                    row_data := to_jsonb(NEW);
-                END IF;
-                PERFORM pg_notify(
-                    'clouisle_bot_activities',
-                    (row_data->>'user_id') || ':' ||
-                    (row_data->>'bot_conversation_id') || ':' ||
-                    (row_data->>'id') || ':' ||
-                    lower(TG_OP)
-                );
-                IF TG_OP = 'DELETE' THEN RETURN OLD; END IF;
-                RETURN NEW;
-            END;
-            $$ LANGUAGE plpgsql;
-
             DROP TRIGGER IF EXISTS clouisle_bot_activity_feed ON bot_activities;
-            CREATE TRIGGER clouisle_bot_activity_feed
-              AFTER INSERT OR UPDATE OR DELETE ON bot_activities
-              FOR EACH ROW EXECUTE FUNCTION clouisle_bot_activity_notify();
+            DROP FUNCTION IF EXISTS clouisle_bot_activity_notify();
             """
         )
 

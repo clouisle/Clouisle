@@ -34,7 +34,7 @@ helm upgrade --install clouisle deploy/helm/clouisle \
   --set-string secrets.values.INTERNAL_API_TOKEN="$(openssl rand -hex 32)"
 ```
 
-The chart requires a non-empty `INTERNAL_API_TOKEN` when it creates a Secret; the same token is shared by API, worker, and sandbox-worker. For production, create `clouisle-secret` with all required values (including `INTERNAL_API_TOKEN`) and use `values-production.yaml`, which references that existing Secret:
+The chart requires a non-empty `INTERNAL_API_TOKEN` when it creates a Secret; the same token is shared by API, worker, bot-worker, and sandbox-worker. For production, create `clouisle-secret` with all required values (including `INTERNAL_API_TOKEN`) and use `values-production.yaml`, which references that existing Secret:
 
 ```bash
 kubectl create namespace clouisle --dry-run=client -o yaml | kubectl apply -f -
@@ -140,7 +140,7 @@ helm version
 └────────────────┘      └────────────────────┘    └──────────────────┘
 ```
 
-Additional workloads not shown: `worker` (Deployment, 2 replicas), `sandbox-worker` (DaemonSet, one pod per eligible node with node-local storage), `beat` (Deployment, exactly 1 replica, `Recreate` strategy), and the `uploads-data` PVC (10Gi, `ReadWriteMany`, mounted only by `api`).
+Additional workloads not shown: `worker` (Deployment, 2 replicas, consumes `default,agent,knowledge,workflow`), `bot-worker` (Deployment, 1 replica, consumes `bot_coordinator,bot_callback`), `sandbox-worker` (DaemonSet, one pod per eligible node with node-local storage), `beat` (Deployment, exactly 1 replica, `Recreate` strategy), and the `uploads-data` PVC (10Gi, `ReadWriteMany`, mounted only by `api`).
 
 ## Single-File Manifest
 
@@ -166,7 +166,7 @@ kubectl -n clouisle get pods
 
 ### Manifest Sections
 
-The manifest contains 13 resource sections. It does **not** use YAML anchors — each section is written out explicitly:
+The manifest contains 14 resource sections. It does **not** use YAML anchors — each section is written out explicitly:
 
 | # | Resource | Kind | Notes |
 |---|----------|------|-------|
@@ -179,10 +179,11 @@ The manifest contains 13 resource sections. It does **not** use YAML anchors —
 | 7 | Uploads | PVC | `uploads-data` 10Gi, ReadWriteMany |
 | 8 | API | Deployment + Service | 2 replicas, port 8000 |
 | 9 | Worker | Deployment | 2 replicas, no Service |
-| 10 | Sandbox Worker | DaemonSet | One pod per eligible node, retained node-local hostPath |
-| 11 | Beat | Deployment | 1 replica, `Recreate` strategy |
-| 12 | Frontend | Deployment + Service | 2 replicas, port 3000 |
-| 13 | Ingress | Ingress | `/api` → api:8000, `/` → frontend:3000 |
+| 10 | Bot Worker | Deployment | 1 replica, no Service (`bot_coordinator,bot_callback`) |
+| 11 | Sandbox Worker | DaemonSet | One pod per eligible node, retained node-local hostPath |
+| 12 | Beat | Deployment | 1 replica, `Recreate` strategy |
+| 13 | Frontend | Deployment + Service | 2 replicas, port 3000 |
+| 14 | Ingress | Ingress | `/api` → api:8000, `/` → frontend:3000 |
 
 ## Secrets Management
 
@@ -200,7 +201,7 @@ kubectl create secret generic clouisle-secret -n clouisle \
   --from-literal=INTERNAL_API_TOKEN='your-internal-gateway-token'
 ```
 
-> **Note**: `INTERNAL_API_TOKEN` is required and shared by the api, worker, and sandbox-worker workloads (mounted via `INTERNAL_API_TOKEN_FILE`). `SANDBOX_ARTIFACT_UPLOAD_API_KEY` is used for sandbox artifact upload authentication.
+> **Note**: `INTERNAL_API_TOKEN` is required and shared by the api, worker, bot-worker, and sandbox-worker workloads (mounted via `INTERNAL_API_TOKEN_FILE`). `SANDBOX_ARTIFACT_UPLOAD_API_KEY` is used for sandbox artifact upload authentication.
 
 When editing the manifest template directly, base64-encode each value:
 
@@ -295,7 +296,7 @@ spec:
       storage: 50Gi                       # Adjust size
 ```
 
-> **Important**: `uploads-data` (ReadWriteMany) is mounted only by the `api` Deployment at `/app/uploads`. Workers and sandbox-worker do **not** mount it — they read/write authorized documents and upload sandbox artifacts through the authenticated internal upload gateway. `ReadWriteMany` is only required when scaling `api` beyond one replica with local upload storage; with `ReadWriteOnce` keep `api` at one replica. `ReadWriteMany` requires a storage class that supports it (NFS, CephFS, EFS, etc.).
+> **Important**: `uploads-data` (ReadWriteMany) is mounted only by the `api` Deployment at `/app/uploads`. Workers, bot-worker, and sandbox-worker do **not** mount it — they read/write authorized documents and upload sandbox artifacts through the authenticated internal upload gateway. `ReadWriteMany` is only required when scaling `api` beyond one replica with local upload storage; with `ReadWriteOnce` keep `api` at one replica. `ReadWriteMany` requires a storage class that supports it (NFS, CephFS, EFS, etc.).
 
 ## PostgreSQL Deployment
 
@@ -907,6 +908,7 @@ kubectl wait --for=condition=ready pod -l app=qdrant -n clouisle --timeout=300s
 # Watch application rollout
 kubectl -n clouisle rollout status deployment/api
 kubectl -n clouisle rollout status deployment/worker
+kubectl -n clouisle rollout status deployment/bot-worker
 kubectl -n clouisle rollout status daemonset/sandbox-worker
 kubectl -n clouisle rollout status deployment/beat
 kubectl -n clouisle rollout status deployment/frontend
@@ -926,6 +928,7 @@ kubectl get ingress -n clouisle
 
 # View logs
 kubectl logs -f deployment/api -n clouisle
+kubectl logs -f deployment/bot-worker -n clouisle
 kubectl logs -f deployment/frontend -n clouisle
 ```
 

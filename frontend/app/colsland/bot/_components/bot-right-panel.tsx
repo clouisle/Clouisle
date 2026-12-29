@@ -50,7 +50,6 @@ import {
   getFileBadgeFormat,
   groupItemsByDate,
   isAudioFile,
-  mergeBotActivityFiles,
   type BotActivityItem,
 } from '../_lib/bot-bubbles'
 
@@ -114,7 +113,7 @@ export function BotRightPanel({
   const [editingField, setEditingField] = React.useState<CustomizeField | null>(null)
   const [draft, setDraft] = React.useState('')
   const [saving, setSaving] = React.useState(false)
-  const [selectedActivity, setSelectedActivity] = React.useState<BotActivity | null>(null)
+  const [selectedActivityId, setSelectedActivityId] = React.useState<string | null>(null)
   const [cancellingId, setCancellingId] = React.useState<string | null>(null)
   const avatarInput = React.useRef<HTMLInputElement>(null)
   const instructionsHelpId = React.useId()
@@ -141,6 +140,13 @@ export function BotRightPanel({
   }
 
   const usePersistedActivities = persistedActivities !== undefined
+  const selectedActivity = React.useMemo(
+    () =>
+      selectedActivityId
+        ? (persistedActivities ?? []).find((activity) => activity.id === selectedActivityId) ?? null
+        : null,
+    [persistedActivities, selectedActivityId],
+  )
   const fallbackActivities = React.useMemo(
     () => (usePersistedActivities ? [] : extractBotActivities(messages)),
     [messages, usePersistedActivities],
@@ -173,10 +179,7 @@ export function BotRightPanel({
       }),
     [fallbackActivities, locale, t],
   )
-  const fileItems = React.useMemo(
-    () => mergeBotActivityFiles(extractBotFiles(messages), persistedActivities),
-    [messages, persistedActivities],
-  )
+  const fileItems = React.useMemo(() => extractBotFiles(messages), [messages])
 
   const persistedStatusLabel = (status: BotActivity['status']) => {
     switch (status) {
@@ -376,7 +379,7 @@ export function BotRightPanel({
                           >
                             <button
                               type="button"
-                              onClick={() => setSelectedActivity(activity)}
+                              onClick={() => setSelectedActivityId(activity.id)}
                               className="flex min-w-0 flex-1 items-start gap-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                             >
                               <div className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-[#f2f2f3] text-foreground/80 dark:bg-muted">
@@ -762,7 +765,7 @@ export function BotRightPanel({
       <Dialog
         open={selectedActivity !== null}
         onOpenChange={(open) => {
-          if (!open) setSelectedActivity(null)
+          if (!open) setSelectedActivityId(null)
         }}
       >
         <DialogContent className="sm:max-w-lg">
@@ -819,6 +822,7 @@ export function BotRightPanel({
                 <Button
                   type="button"
                   variant="destructive"
+                  data-testid={`bot-activity-detail-cancel-${selectedActivity.id}`}
                   disabled={cancellingId === selectedActivity.id}
                   onClick={() => void handleCancelActivity(selectedActivity.id)}
                 >

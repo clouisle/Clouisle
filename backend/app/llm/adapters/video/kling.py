@@ -123,7 +123,7 @@ class KlingVideoAdapter(BaseVideoAdapter):
         settings: dict[str, Any] = {"duration": int(round(request.duration))}
         if request.start_image is None:
             settings["aspect_ratio"] = request.aspect_ratio
-        for key in ("duration", "aspect_ratio", "resolution", "sound", "mode"):
+        for key in ("duration", "aspect_ratio", "resolution", "audio", "mode"):
             if key in params:
                 settings[key] = params[key]
         settings.update(params.get("settings") or {})

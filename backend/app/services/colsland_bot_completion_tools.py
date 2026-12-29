@@ -675,6 +675,7 @@ async def _exec_get_kb_document(
             msg_key="document_not_found",
             status_code=404,
         )
+    kb_api.ensure_document_is_visible(doc)
     return json.dumps(
         {
             "id": str(doc.id),
@@ -1262,6 +1263,7 @@ for _spec in (
         display_name_key="tool_platform_get_conversation",
         build_schema=_get_conversation_schema,
         execute=_exec_get_conversation,
+        required_permission="conversation:read",
         clearable_after_idle=True,
     ),
     BotPlatformToolSpec(

@@ -388,6 +388,7 @@ async def test_agent_run_worker_prior_discovered_tools_and_bot_activity_edges():
                 )
         await act_no_worker.refresh_from_db()
         assert act_no_worker.status == BotActivityStatus.FAILED
+        assert act_no_worker.error_message == "submit err"
 
         # sync_bot_activity_terminal: missing run -> None, cancelled -> suppressed, exception swallowed
         assert (
@@ -416,6 +417,8 @@ async def test_agent_run_worker_prior_discovered_tools_and_bot_activity_edges():
                 error_message="stopped",
             )
             assert done_cancel is not None
+            assert done_cancel.status == BotActivityStatus.CANCELLED
+            assert done_cancel.error_message == "stopped"
             assert done_cancel.callback_status == BotActivityCallbackStatus.SUPPRESSED
         assert act_cancel.id is not None
 

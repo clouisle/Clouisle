@@ -19,7 +19,6 @@ from ..media_utils import (
     append_prompt_directives,
     closest_aspect_ratio,
     infer_format,
-    require_remote_url,
 )
 from .base import BaseImageAdapter
 
@@ -74,9 +73,7 @@ class LumaImageAdapter(BaseImageAdapter):
         elif request.images:
             payload["image_ref"] = [
                 {
-                    "url": require_remote_url(
-                        image, provider="luma", model=self.model_id, field_name="images"
-                    ),
+                    "url": self._reference_url(image),
                     "weight": 0.85,
                 }
                 for image in request.images
@@ -90,6 +87,16 @@ class LumaImageAdapter(BaseImageAdapter):
                 model=self.model_id,
             )
         return str(generation_id)
+
+    def _reference_url(self, image: ImageContent) -> str:
+        if image.url:
+            return image.url
+        raise InvalidRequestError(
+            message="Luma image references require a remote image URL",
+            field="images",
+            provider="luma",
+            model=self.model_id,
+        )
 
     def _parse_image(self, generation: dict) -> GeneratedImage:
         state = str(generation.get("state", "")).lower()

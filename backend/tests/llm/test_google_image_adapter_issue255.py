@@ -21,7 +21,7 @@ def model(model_id="gemini-3-pro-image-preview", **kwargs):
         provider=kwargs.pop("provider", Provider.GOOGLE),
         model_id=model_id,
         api_key="fake-key",
-        base_url="https://google.invalid",
+        base_url=kwargs.pop("base_url", "https://google.invalid"),
         config=kwargs.pop("config", {}),
         default_params=kwargs.pop("default_params", {}),
         **kwargs,
@@ -397,6 +397,43 @@ def test_parse_generated_images_reports_feedback_and_empty_output():
             ),
             fallback_seed=None,
         )
+
+
+def test_generate_prefers_explicit_api_version_over_base_url_suffix(
+    monkeypatch, fake_google_sdk
+):
+    genai = fake_google_sdk
+    captured: list[dict] = []
+    genai.types.HttpOptions = lambda **kwargs: kwargs
+    fake_client = SimpleNamespace(
+        aio=SimpleNamespace(
+            models=SimpleNamespace(
+                generate_content=AsyncMock(return_value=response_with_image())
+            )
+        )
+    )
+
+    def client_factory(**kwargs):
+        captured.append(kwargs["http_options"])
+        return fake_client
+
+    genai.Client = client_factory
+
+    asyncio.run(
+        adapter(
+            base_url="https://google.invalid/v1beta",
+            config={"api_version": "v1alpha"},
+        ).generate(ImageGenerationRequest(prompt="draw"))
+    )
+    asyncio.run(
+        adapter(base_url="https://google.invalid/v1beta").generate(
+            ImageGenerationRequest(prompt="draw")
+        )
+    )
+    assert captured[0]["base_url"] == "https://google.invalid"
+    assert captured[0]["api_version"] == "v1alpha"
+    assert captured[1]["base_url"] == "https://google.invalid"
+    assert captured[1]["api_version"] == "v1beta"
 
 
 def test_generate_uses_mock_client_and_stops_when_enough_images(

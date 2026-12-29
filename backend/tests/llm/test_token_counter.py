@@ -1,5 +1,7 @@
 from unittest.mock import Mock
 
+import pytest
+
 from app.llm import token_counter
 
 
@@ -332,6 +334,41 @@ def test_cross_provider_parts_fall_back_to_normalized_payload(monkeypatch):
         ) == token_counter.count_message_tokens(
             [normalized], provider=provider, include_tool_calls=True
         )
+
+
+@pytest.mark.parametrize("provider", ["openai_responses", "xai"])
+def test_responses_provider_parts_are_conservatively_counted(monkeypatch, provider):
+    monkeypatch.setattr(
+        token_counter, "get_encoding_for_model", Mock(return_value=Encoding())
+    )
+
+    def message(encrypted: str) -> dict:
+        return {
+            "role": "assistant",
+            "provider_parts": [
+                {
+                    "type": "responses_output",
+                    "scope": ["openai_responses", "cfg", "gpt-test", "digest"],
+                    "item": {
+                        "type": "reasoning",
+                        "id": "rs_1",
+                        "summary": [],
+                        "encrypted_content": encrypted,
+                    },
+                }
+            ],
+        }
+
+    assert token_counter._provider_parts_mode(message("x"), provider) == "conservative"
+    small = token_counter.count_message_tokens([message("x" * 4)], provider=provider)
+    large = token_counter.count_message_tokens(
+        [message("x" * 4000)], provider=provider
+    )
+    assert large - small == 4000 - 4
+    normalized = token_counter.count_message_tokens(
+        [{"role": "assistant", "content": "answer"}], provider=provider
+    )
+    assert small > normalized
 
 
 def test_unknown_provider_uses_larger_of_native_and_normalized(monkeypatch):

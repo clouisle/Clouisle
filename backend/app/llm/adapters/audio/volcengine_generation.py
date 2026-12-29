@@ -275,21 +275,23 @@ class VolcengineAudioGenerationAdapter(BaseAudioGenerationAdapter):
         if request.image:
             references.append(("image", request.image))
         for kind, media in references:
-            reference = self._reference(media, kind)
             key = f"{kind}_url"
-            url = reference.get(key)
-            if url is None:
-                extension = getattr(media, "format", "")
-                mime = (
-                    media.mime_type
-                    or mimetypes.guess_type(
+            if media.url:
+                url = media.url
+            elif media.base64 and media.base64.startswith("data:"):
+                url = media.base64
+            else:
+                reference = self._reference(media, kind)
+                url = reference.get(key)
+                if url is None:
+                    extension = getattr(media, "format", "")
+                    mime = media.mime_type or mimetypes.guess_type(
                         media.file_path or f"reference.{extension}"
                     )[0]
-                )
-                if mime == "audio/x-wav":
-                    mime = "audio/wav"
-                mime = mime or ("image/png" if kind == "image" else "audio/wav")
-                url = f"data:{mime};base64,{reference[f'{kind}_data']}"
+                    if mime == "audio/x-wav":
+                        mime = "audio/wav"
+                    mime = mime or ("image/png" if kind == "image" else "audio/wav")
+                    url = f"data:{mime};base64,{reference[f'{kind}_data']}"
             content.append(
                 {"type": key, key: {"url": url}, "role": f"reference_{kind}"}
             )

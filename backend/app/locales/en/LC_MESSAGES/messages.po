@@ -5266,6 +5266,18 @@ msgstr "{count} background tasks finished"
 msgid "bot_activity_workflow_steer_unsupported"
 msgstr "Cannot steer a running workflow activity; cancel it or wait until it finishes."
 
+msgid "bot_activity_progress_running"
+msgstr "Working on it…"
+
+msgid "bot_activity_waiting_detail"
+msgstr "Waiting for: {tool_name}"
+
+msgid "bot_activity_waiting_user_input"
+msgstr "User input"
+
+msgid "bot_activity_timeout"
+msgstr "Task execution timed out."
+
 msgid "invalid_request"
 msgstr "Invalid request"
 

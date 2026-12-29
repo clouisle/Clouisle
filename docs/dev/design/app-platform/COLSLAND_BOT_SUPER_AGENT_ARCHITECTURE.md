@@ -39,7 +39,7 @@ flowchart TB
 
     subgraph Core["高可用持久化底座 (PostgreSQL 权威源 + Redis 加速唤醒)"]
         ActDB["bot_activities<br/>+ worker_conversation_id 隔离"]
-        EventDB["PG 有序事件流 + active_projection<br/>+ LISTEN/NOTIFY"]
+        EventDB["PostgreSQL 活动/消息权威源 + active_projection<br/>+ Redis Pub/Sub 唤醒 + DB 轮询兜底"]
         Callback["bot_callback 聚合回传器<br/>(BotTimelineInjector + 站内通知)"]
         Watchdog["失联看门狗<br/>(sweep_lost_bot_activities)"]
     end
@@ -103,7 +103,7 @@ flowchart TB
 - `messages.origin` (`VARCHAR(32) NULL`)：消息来源语义，取值 `user` / `coordinator` / `task_callback` / `proactive`（为未来主动触发预留统一来源字段）。
 - `messages.linked_activity_id` (`UUID NULL`, indexed)：关联的 `bot_activities.id`，便于主对话气泡原位挂载对应任务卡或回传状态。
 
-数据库变更通过 `backend/app/core/bot_activity_migration.py` 接入 `run_bootstrap_steps()`，并将 `SCHEMA_REVISION` 递增至 `26`；全部 DDL 幂等且兼容 PostgreSQL 与 SQLite。
+数据库变更通过 `backend/app/core/bot_activity_migration.py` 接入 `run_bootstrap_steps()`；当前 `backend/app/core/runtime_schema.py` 的 `SCHEMA_REVISION` 为 `28`（实际递增以该文件为准）；全部 DDL 幂等且兼容 PostgreSQL 与 SQLite。迁移不创建也不使用 PostgreSQL `LISTEN/NOTIFY` 触发器（并会幂等清理历史遗留对象）；SSE 唤醒链路使用 Redis Pub/Sub + 数据库轮询兜底（见第 6 节）。
 
 ---
 
@@ -127,11 +127,11 @@ flowchart TB
 
 ## 5. Celery 队列舱壁隔离与高可用
 
-在 `backend/app/core/celery.py` 新增两个独立队列，实现舱壁隔离（Bulkhead）：
+在 `backend/app/core/celery.py` 的任务路由中：
 
-- `bot_coordinator`：承载 L1 Coordinator 主对话运行，高优先级独立轻量 Worker 池。即使 `agent` / `workflow` / `sandbox` 队列严重积压，主对话依旧毫秒入队、秒级响应。
-- `bot_callback`：承载后台任务终态聚合回传（`deliver_bot_activity_callback_task`）与离页站内通知投递，不与实时对话争抢执行槽位。
+- 静态路由仅将 `app.tasks.bot_activity.*` 指向 `bot_callback`（承载后台任务终态聚合回传与离页站内通知投递）；`bot_coordinator` **不在静态路由中**，而是由 `agent_submission.py`（以及 `chat.py` 兼容路径）在 `is_colsland_bot_agent(agent)` 且非 `is_internal_worker` 时动态写入 `payload["celery_queue"] = "bot_coordinator"`。
 - `agent` / `workflow` / `sandbox`：承载 L2 后台耗时执行。
+- `main.py bot`（默认命令 `python main.py bot -c 4`）同时消费 `bot_coordinator,bot_callback` 两条队列。随附的 Compose、Kubernetes 与 Helm 清单均单独声明 `bot-worker` 服务/Deployment 并执行该命令，因此 L1 主对话与 `bot_callback` 不与普通 `worker`（`default,agent,knowledge,workflow`）争抢执行槽位；但两条 Bot 队列共享同一个 4 进程 worker 池，并非每队列各自独立的 worker 池。若自定义部署只运行普通 `worker`，必须额外部署消费 `bot_coordinator,bot_callback` 的 worker，否则 Bot 队列无人消费。
 
 ### 并发保护与失联回收
 - **并发上限**：单用户默认最多并行 5 个活跃 `bot_activities`（`queued` / `running` / `waiting_*`），超限拒绝并给出清晰提示，防失控派单。
@@ -151,7 +151,7 @@ flowchart TB
 ### 并发与离页保障
 - **离页持续运行**：SSE 断连仅关闭观察流，绝不取消任何 Run 或 Activity；回传消息仍写入主对话并触发 `AutoNotificationService.send` 站内通知。
 - **锁冲突处理**：`BotTimelineInjector` 将结果消息持久化至主对话时遵循幂等去重（若该批次/活动已完成 `delivered` 则跳过），避免重复气泡。
-- **冷恢复协议**：重开 `/colsland/bot` 时并行拉取 Bot 元信息、主对话历史及 `GET /api/v1/colsland/bot/activities`，同时订阅 `GET /api/v1/colsland/bot/activities/stream`（PostgreSQL `LISTEN/NOTIFY` 唤醒 + 1s 轮询降级，Redis 异常不丢状态）。收到 `timeline_updated` 时增量刷新主对话状态。
+- **冷恢复协议**：重开 `/colsland/bot` 时并行拉取 Bot 元信息、主对话历史及 `GET /api/v1/colsland/bot/activities`，同时订阅 `GET /api/v1/colsland/bot/activities/stream`（Redis Pub/Sub 实时唤醒，发布到 `bot_activity_events:<user_id>:<conversation_id>`；同时以约 1s tick 周期性查询 PostgreSQL 对账，Redis 不可用或事件丢失时降级为每秒数据库轮询，不丢状态）。收到 `timeline_updated` 时增量刷新主对话状态。
 
 ---
 

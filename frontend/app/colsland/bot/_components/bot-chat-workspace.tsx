@@ -18,9 +18,11 @@ import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import {
   ApiError,
+  agentsApi,
   parseSSEStream,
   colslandApi,
   uploadApi,
+  type AgentRunAnswerPayload,
   type BotActivity,
   type ChatFileUrl,
   type ColslandBot,
@@ -31,7 +33,7 @@ import { isRunOpenForInteractions } from '@/lib/chat/pending-approval'
 import { useDocumentMetadata } from '@/lib/document-title'
 import { useChat, type ChatImageContent } from '@/hooks/use-chat'
 import { FullPageLoader } from '@/components/full-page-loader'
-import { PendingAskUserForm, type ChatInputFile, type ChatPreviewPayload } from '@/components/chat'
+import { PendingAskUserForm, type ChatInputFile, type ChatMessage, type ChatPreviewPayload } from '@/components/chat'
 import { useAuthenticatedAssetUrl } from '@/components/chat/authenticated-asset'
 import { PendingToolApprovalCard } from '@/components/tool-interactions'
 import { RunInteractionPanel } from '@/components/chat/run-interaction-panel'
@@ -96,6 +98,8 @@ export function BotChatWorkspace() {
   const feedRunsRef = React.useRef(new Map<string, string>())
   const finishedTimerRef = React.useRef<ReturnType<typeof globalThis.setTimeout> | null>(null)
   const isStreamingRef = React.useRef(false)
+  const isBusyRef = React.useRef(false)
+  const timelineTurnGenerationRef = React.useRef(0)
   const pendingTimelineReloadRef = React.useRef(false)
   const pendingPrimeRef = React.useRef<{ conversationId: string; history: { messages: typeof messages; activeRunId?: string | null; updatedAt?: string } } | null>(null)
   const seenDeliveredIdsRef = React.useRef(new Set<string>())
@@ -227,6 +231,7 @@ export function BotChatWorkspace() {
   })
   activeConversationIdRef.current = conversationId
   isStreamingRef.current = isStreaming
+  isBusyRef.current = isStreaming || chatLoading
 
   const refreshConversationStateRef = React.useRef(refreshConversationState)
   refreshConversationStateRef.current = refreshConversationState
@@ -245,14 +250,21 @@ export function BotChatWorkspace() {
   setMessagesRef.current = setMessages
 
   const reloadTimelineMessages = React.useCallback(async (targetConvId: string, force = false) => {
-    if (!force && isStreamingRef.current) {
+    if (!force && isBusyRef.current) {
       pendingTimelineReloadRef.current = true
       return
     }
+    const turnGeneration = timelineTurnGenerationRef.current
     try {
       const history = await defaultChatAdapter.getConversation(targetConvId)
       if (activeConversationIdRef.current !== targetConvId) return
-      if (!force && isStreamingRef.current) {
+      if (timelineTurnGenerationRef.current !== turnGeneration) {
+        if (isStreamingRef.current || isBusyRef.current) {
+          pendingTimelineReloadRef.current = true
+        }
+        return
+      }
+      if (!force && isBusyRef.current) {
         pendingTimelineReloadRef.current = true
         return
       }
@@ -515,6 +527,30 @@ export function BotChatWorkspace() {
     }
   }, [])
 
+  const handleEditMessage = React.useCallback(
+    async (messageId: string, content: string) => {
+      timelineTurnGenerationRef.current += 1
+      await editMessage(messageId, content)
+    },
+    [editMessage],
+  )
+
+  const handleRegenerate = React.useCallback(
+    (messageId: string) => {
+      timelineTurnGenerationRef.current += 1
+      regenerate(messageId)
+    },
+    [regenerate],
+  )
+
+  const handleSwitchVersion = React.useCallback(
+    (messageId: string, versionIndex: number) => {
+      timelineTurnGenerationRef.current += 1
+      switchVersion(messageId, versionIndex)
+    },
+    [switchVersion],
+  )
+
   const scrollToBottom = React.useCallback((behavior: ScrollBehavior = 'smooth') => {
     const el = scrollRef.current
     if (!el) return
@@ -619,6 +655,7 @@ export function BotChatWorkspace() {
       }
     }
 
+    timelineTurnGenerationRef.current += 1
     setInput('')
     setFiles([])
     isNearBottomRef.current = true
@@ -626,6 +663,7 @@ export function BotChatWorkspace() {
   }
 
   const handleClearConversation = async () => {
+    timelineTurnGenerationRef.current += 1
     if (!conversationId) {
       resetChat()
       setActivities([])
@@ -653,15 +691,58 @@ export function BotChatWorkspace() {
   const hasActiveActivities = activities.some(
     (item) => item.status === 'queued' || item.status === 'running',
   )
-  const waitingActivity = activities.find(
+  const waitingActivities = activities.filter(
     (item) =>
       item.status === 'waiting_approval' || item.status === 'waiting_input',
   )
-  const waitingActivityApproval =
-    waitingActivity?.pending_interaction?.kind === 'approval' &&
-    waitingActivity.pending_interaction.execution_id
-      ? waitingActivity.pending_interaction
-      : null
+  const waitingApprovalActivities = waitingActivities.filter(
+    (item) =>
+      item.pending_interaction?.kind === 'approval' &&
+      Boolean(item.pending_interaction.execution_id),
+  )
+  const waitingAskUserActivities = waitingActivities.filter(
+    (item) =>
+      item.pending_interaction?.kind === 'ask_user' &&
+      Boolean(item.pending_interaction.run_id) &&
+      Boolean(item.pending_interaction.tool_call_id),
+  )
+  const visibleWaitingApprovalActivities = waitingApprovalActivities.filter(
+    (item) =>
+      item.pending_interaction?.execution_id !== pendingToolApproval?.executionId,
+  )
+  const visibleWaitingAskUserActivities = waitingAskUserActivities.filter(
+    (item) => item.pending_interaction?.tool_call_id !== pendingAskUserToolCallId,
+  )
+  const hasInteractionCards = Boolean(
+    pendingToolApproval ||
+      visibleWaitingApprovalActivities.length > 0 ||
+      pendingAskUserToolCallId ||
+      visibleWaitingAskUserActivities.length > 0,
+  )
+
+  const submitWaitingActivityAnswer = async (
+    activity: BotActivity,
+    toolCallId: string,
+    answer: AgentRunAnswerPayload,
+  ) => {
+    const pending = activity.pending_interaction
+    if (!agent?.id || !pending?.run_id) return
+    await agentsApi.postRunAnswer(agent.id, pending.run_id, {
+      tool_call_id: toolCallId,
+      answers: answer.answers,
+      ...(answer.skipped !== undefined ? { skipped: answer.skipped } : {}),
+    })
+    const targetConvId = activity.bot_conversation_id || activeConversationIdRef.current
+    if (!targetConvId) return
+    try {
+      const result = await colslandApi.listActivities(targetConvId)
+      if (activeConversationIdRef.current === targetConvId) {
+        setActivities(result.items ?? [])
+      }
+    } catch {
+      // SSE reconciliation will refresh the activity if the list request fails.
+    }
+  }
 
   const lastMessage = messages[messages.length - 1]
   const hasLastError = Boolean(
@@ -673,7 +754,7 @@ export function BotChatWorkspace() {
     runStatus,
     hasPendingInteraction: Boolean(pendingToolApproval || pendingAskUserToolCallId),
     hasActiveActivities,
-    hasWaitingActivities: Boolean(waitingActivity),
+    hasWaitingActivities: waitingActivities.length > 0,
     hasError: hasLastError,
     isTyping: input.trim().length > 0,
     justFinished,
@@ -843,9 +924,9 @@ export function BotChatWorkspace() {
                         isStreaming={isStreaming}
                         activities={activities}
                         onOpenActivityPanel={openPanel}
-                        onEditMessage={editMessage}
-                        onRegenerate={regenerate}
-                        onSwitchVersion={switchVersion}
+                        onEditMessage={handleEditMessage}
+                        onRegenerate={handleRegenerate}
+                        onSwitchVersion={handleSwitchVersion}
                         onOpenPreview={setActivePreview}
                       />
                     ))}
@@ -881,7 +962,7 @@ export function BotChatWorkspace() {
 
             {/* Floating bottom full-pill composer */}
             <div className="shrink-0 bg-gradient-to-t from-background via-background/95 to-transparent pb-4 pt-2 sm:pb-6">
-              {pendingToolApproval ? (
+              {pendingToolApproval && (
                 <div className="mx-auto mb-2 w-full max-w-[740px] px-4 sm:px-6">
                   <PendingToolApprovalCard
                     key={pendingToolApproval.executionId}
@@ -891,23 +972,32 @@ export function BotChatWorkspace() {
                     onRefreshRun={reconnect}
                   />
                 </div>
-              ) : waitingActivityApproval?.execution_id ? (
-                <div className="mx-auto mb-2 w-full max-w-[740px] px-4 sm:px-6">
-                  <PendingToolApprovalCard
-                    key={waitingActivityApproval.execution_id}
-                    executionId={waitingActivityApproval.execution_id}
-                    toolName={waitingActivityApproval.tool_name || 'tool'}
-                    onRefreshRun={() => {
-                      if (conversationId) {
-                        void colslandApi
-                          .listActivities(conversationId)
-                          .then((res) => setActivities(res.items ?? []))
-                          .catch(() => undefined)
-                      }
-                    }}
-                  />
-                </div>
-              ) : pendingAskUserToolCallId ? (
+              )}
+              {visibleWaitingApprovalActivities.map((activity) => {
+                const approval = activity.pending_interaction
+                const executionId = approval?.execution_id
+                if (!approval || !executionId) return null
+                return (
+                  <div
+                    key={`approval-${activity.id}-${executionId}`}
+                    className="mx-auto mb-2 w-full max-w-[740px] px-4 sm:px-6"
+                  >
+                    <PendingToolApprovalCard
+                      executionId={executionId}
+                      toolName={approval.tool_name || 'tool'}
+                      onRefreshRun={() => {
+                        if (conversationId) {
+                          void colslandApi
+                            .listActivities(conversationId)
+                            .then((res) => setActivities(res.items ?? []))
+                            .catch(() => undefined)
+                        }
+                      }}
+                    />
+                  </div>
+                )
+              })}
+              {pendingAskUserToolCallId && (
                 <div className="mx-auto mb-2 w-full max-w-[740px] px-4 sm:px-6">
                   <PendingAskUserForm
                     messages={messages}
@@ -916,7 +1006,42 @@ export function BotChatWorkspace() {
                     onSubmit={submitAskUser}
                   />
                 </div>
-              ) : pendingRunInputs && pendingRunInputs.length > 0 ? (
+              )}
+              {visibleWaitingAskUserActivities.map((activity) => {
+                const pending = activity.pending_interaction
+                const toolCallId = pending?.tool_call_id
+                if (!pending || !toolCallId) return null
+                const askUserMessages: ChatMessage[] = [
+                  {
+                    id: `activity-ask-user-${activity.id}`,
+                    role: 'assistant',
+                    parts: [
+                      {
+                        type: 'tool-call',
+                        toolCallId,
+                        toolName: 'ask_user',
+                        input: pending.tool_input ?? {},
+                        state: 'running',
+                      },
+                    ],
+                  },
+                ]
+                return (
+                  <div
+                    key={`ask-${activity.id}-${toolCallId}`}
+                    className="mx-auto mb-2 w-full max-w-[740px] px-4 sm:px-6"
+                  >
+                    <PendingAskUserForm
+                      messages={askUserMessages}
+                      pendingToolCallId={toolCallId}
+                      onSubmit={(submittedToolCallId, answer) =>
+                        submitWaitingActivityAnswer(activity, submittedToolCallId, answer)
+                      }
+                    />
+                  </div>
+                )
+              })}
+              {!hasInteractionCards && pendingRunInputs && pendingRunInputs.length > 0 && (
                 <div className="mx-auto mb-2 w-full max-w-[740px] px-4 sm:px-6">
                   <div className="flex items-center gap-2 rounded-full bg-[#f2f2f3] px-3.5 py-1.5 text-xs text-muted-foreground dark:bg-muted">
                     <span className="size-2 shrink-0 animate-pulse rounded-full bg-[#22a7f2]" />
@@ -930,7 +1055,7 @@ export function BotChatWorkspace() {
                     )}
                   </div>
                 </div>
-              ) : null}
+              )}
 
               <RunInteractionPanel
                 runId={runId}

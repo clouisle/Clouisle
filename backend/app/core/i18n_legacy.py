@@ -517,6 +517,13 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "en": "Task failed: {title}",
         "zh": "任务失败：{title}",
     },
+    "bot_activity_progress_running": {"en": "Working on it…", "zh": "正在执行任务…"},
+    "bot_activity_timeout": {"en": "Task execution timed out.", "zh": "任务执行超时。"},
+    "bot_activity_waiting_detail": {
+        "en": "Waiting for: {tool_name}",
+        "zh": "等待处理：{tool_name}",
+    },
+    "bot_activity_waiting_user_input": {"en": "User input", "zh": "用户输入"},
     "bot_activity_workflow_steer_unsupported": {
         "en": "Cannot steer a running workflow activity; cancel it or wait until it finishes.",
         "zh": "运行中的工作流活动暂不支持追加指令，请先取消或等待其完成后再继续。",

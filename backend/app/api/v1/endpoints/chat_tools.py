@@ -664,6 +664,7 @@ async def _execute_policy_managed_tool(
     conversation_id: Any,
     workflow_run_id: Any,
     session_id: str | None,
+    source_message_id: Any = None,
 ) -> Any:
     """One authorization/approval boundary for early chat tool operations.
 
@@ -747,11 +748,20 @@ async def _execute_policy_managed_tool(
                 ensure_ascii=False,
             )
         if is_coordinator_tool:
+            from uuid import UUID
+
+            source_uuid = source_message_id
+            if source_uuid is not None and not isinstance(source_uuid, UUID):
+                try:
+                    source_uuid = UUID(str(source_uuid))
+                except (TypeError, ValueError):
+                    source_uuid = None
             return await execute_coordinator_tool(
                 tool_name,
                 arguments,
                 user=actor,
                 bot_conversation_id=conversation_id,
+                source_message_id=source_uuid,
             )
         if is_platform_tool:
             return await execute_colsland_bot_platform_tool(
@@ -1030,6 +1040,50 @@ async def _execute_memory_tool(tool_name: str, arguments: dict, user: Any) -> st
         )
 
 
+def _plane_tool_rejection(tool_name: str) -> str:
+    from app.core.i18n import t
+
+    return json.dumps(
+        {"error": t("tool_not_found", tool_name=tool_name)},
+        ensure_ascii=False,
+    )
+
+
+def _plane_tool_error(
+    tool_name: str,
+    agent: Any,
+    is_internal_worker: bool | None,
+) -> str | None:
+    """Keep L1 coordinator and L2 worker tool execution planes disjoint.
+
+    The declared-tool boundary already filters model-emitted names; this guard
+    is a second line for direct or stale callers that pass the plane flag.
+    """
+    if is_internal_worker is None:
+        return None
+    from app.services.colsland_bot import is_colsland_bot_agent
+
+    if not is_colsland_bot_agent(agent):
+        return None
+    from app.services.colsland_bot_coordinator_tools import (
+        is_colsland_bot_coordinator_tool,
+    )
+    from app.services.tool_result_readback import READ_TOOL_RESULT_TOOL
+
+    is_coordinator_tool = is_colsland_bot_coordinator_tool(tool_name)
+    if is_internal_worker:
+        if is_coordinator_tool:
+            return _plane_tool_rejection(tool_name)
+        return None
+    if (
+        is_coordinator_tool
+        or tool_name in _CHAT_MEMORY_TOOL_NAMES
+        or tool_name == READ_TOOL_RESULT_TOOL
+    ):
+        return None
+    return _plane_tool_rejection(tool_name)
+
+
 async def execute_tool_call(
     tool_name: str,
     arguments: dict,
@@ -1040,6 +1094,8 @@ async def execute_tool_call(
     current_images: list[Any] | None = None,
     conversation_id: Any = None,
     workflow_run_id: Any = None,
+    source_message_id: Any = None,
+    is_internal_worker: bool | None = None,
 ) -> Any:
     """Execute a tool and return the result payload."""
     from app.core.i18n import t
@@ -1059,6 +1115,10 @@ async def execute_tool_call(
         # context and re-authorize on every call; no stored-tool approval path.
         return await execute_document_tool(tool_name, arguments)
 
+    plane_error = _plane_tool_error(tool_name, agent, is_internal_worker)
+    if plane_error is not None:
+        return plane_error
+
     from app.services.error_messages import exception_to_user_message
 
     if _is_policy_managed_tool(tool_name):
@@ -1070,6 +1130,7 @@ async def execute_tool_call(
             conversation_id=conversation_id,
             workflow_run_id=workflow_run_id,
             session_id=session_id,
+            source_message_id=source_message_id,
         )
 
     if tool_timeouts is None:

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from unittest.mock import AsyncMock, patch
 from uuid import uuid4
 
 import pytest
@@ -325,7 +326,10 @@ async def test_custom_tool_and_skill_authoring_lifecycle():
                         "method": "POST",
                         "url": "https://api.example.com/v2",
                     },
-                    "code_config": {},
+                    "code_config": {
+                        "language": "python",
+                        "code": "print('hi')",
+                    },
                     "parameters": [{"name": "text", "type": "string"}],
                 },
                 agent=owner_bot,
@@ -623,6 +627,8 @@ async def test_group_c1_asset_authoring_regressions():
                 "tool:delete",
                 "skill:read",
                 "skill:create",
+                "skill:update",
+                "skill:delete",
             ),
         )
         member = await _create_user(
@@ -798,5 +804,267 @@ async def test_group_c1_asset_authoring_regressions():
             )
         )
         assert "error" in del_denied
+    finally:
+        await Tortoise.close_connections()
+
+
+@pytest.mark.anyio
+async def test_round4_asset_authoring_hardening():
+    from app.models.agent import Agent, AgentStatus
+    from app.schemas.response import BusinessError
+    from app.services.audit_log import AuditLogService
+    from app.services.colsland_bot_asset_authoring_tools import _exec_delete_skill
+    from app.services.colsland_bot_platform_tools import BotPlatformToolContext
+    from app.services.skill_import import SkillImportService
+
+    await _init_db()
+    try:
+        owner = await _create_user(
+            "r4_asset_owner",
+            permissions=(
+                "team:read",
+                "team:manage",
+                "tool:read",
+                "tool:create",
+                "tool:update",
+                "tool:delete",
+                "skill:read",
+                "skill:create",
+                "skill:update",
+                "skill:delete",
+            ),
+        )
+        _, owner_bot = await ensure_colsland_bot(owner)
+        team = await Team.create(
+            id=uuid4(), name="R4 Asset Team", description="", owner=owner
+        )
+        await TeamMember.create(id=uuid4(), team=team, user=owner, role="owner")
+
+        viewer = await _create_user(
+            "r4_asset_viewer", permissions=("team:read", "tool:create")
+        )
+        _, viewer_bot = await ensure_colsland_bot(viewer)
+        await TeamMember.create(id=uuid4(), team=team, user=viewer, role="viewer")
+
+        # Viewers cannot bypass write denial with global tool:create.
+        viewer_create = json.loads(
+            await execute_colsland_bot_platform_tool(
+                "platform_create_custom_tool",
+                {
+                    "team_id": str(team.id),
+                    "name": "viewer_tool",
+                    "display_name": "Viewer Tool",
+                    "description": "d",
+                    "custom_type": "http",
+                },
+                agent=viewer_bot,
+                user=viewer,
+            )
+        )
+        assert "error" in viewer_create
+
+        # Empty config objects must not bypass required config fields.
+        for name, custom_type, config_key in (
+            ("empty_http_cfg", "http", "http_config"),
+            ("empty_code_cfg", "code", "code_config"),
+        ):
+            rejected = json.loads(
+                await execute_colsland_bot_platform_tool(
+                    "platform_create_custom_tool",
+                    {
+                        "team_id": str(team.id),
+                        "name": name,
+                        "display_name": "Empty Config",
+                        "description": "d",
+                        "custom_type": custom_type,
+                        config_key: {},
+                    },
+                    agent=owner_bot,
+                    user=owner,
+                )
+            )
+            assert "error" in rejected
+        assert (
+            await Tool.filter(
+                team_id=team.id,
+                name__in=["empty_http_cfg", "empty_code_cfg"],
+            ).count()
+            == 0
+        )
+
+        # display_name/name bounds on create.
+        too_long_display = json.loads(
+            await execute_colsland_bot_platform_tool(
+                "platform_create_custom_tool",
+                {
+                    "team_id": str(team.id),
+                    "name": "long_display_tool",
+                    "display_name": "x" * 101,
+                    "description": "d",
+                    "custom_type": "http",
+                },
+                agent=owner_bot,
+                user=owner,
+            )
+        )
+        assert "error" in too_long_display
+        too_long_name = json.loads(
+            await execute_colsland_bot_platform_tool(
+                "platform_create_custom_tool",
+                {
+                    "team_id": str(team.id),
+                    "name": "t" * 101,
+                    "display_name": "Long Name",
+                    "description": "d",
+                    "custom_type": "http",
+                },
+                agent=owner_bot,
+                user=owner,
+            )
+        )
+        assert "error" in too_long_name
+
+        created_tool = json.loads(
+            await execute_colsland_bot_platform_tool(
+                "platform_create_custom_tool",
+                {
+                    "team_id": str(team.id),
+                    "name": "r4_tool",
+                    "display_name": "R4 Tool",
+                    "description": "d",
+                    "custom_type": "http",
+                    "http_config": {
+                        "method": "GET",
+                        "url": "https://api.example.com/v2",
+                    },
+                },
+                agent=owner_bot,
+                user=owner,
+            )
+        )
+        assert created_tool["success"] is True
+        tool_id = created_tool["id"]
+
+        # Invalid tool updates must not persist or bump definition_version.
+        for bad_patch in (
+            {"display_name": "   "},
+            {"display_name": "x" * 101},
+            {"http_config": {}},
+            {"code_config": {}},
+            {"category": "not_a_category"},
+        ):
+            rejected = json.loads(
+                await execute_colsland_bot_platform_tool(
+                    "platform_update_custom_tool",
+                    {"tool_id": tool_id, **bad_patch},
+                    agent=owner_bot,
+                    user=owner,
+                )
+            )
+            assert "error" in rejected
+        reloaded_tool = await Tool.get(id=tool_id)
+        assert reloaded_tool.display_name == "R4 Tool"
+        assert reloaded_tool.definition_version == 1
+
+        # Tool detail exposes MCP config, approval policy, and identity policy.
+        await Tool.filter(id=tool_id).update(
+            mcp_config={"transport": "sse", "url": "https://mcp.example.com"},
+            approval_policy={"default": "allow"},
+            identity_policy="team_only",
+        )
+        detail = json.loads(
+            await execute_colsland_bot_platform_tool(
+                "platform_get_tool", {"tool_id": tool_id}, agent=owner_bot, user=owner
+            )
+        )
+        assert detail["mcp_config"] == {
+            "transport": "sse",
+            "url": "https://mcp.example.com",
+        }
+        assert detail["approval_policy"] == {"default": "allow"}
+        assert detail["identity_policy"] == "team_only"
+
+        # Skill update bounds.
+        skill = await Skill.create(
+            id=uuid4(),
+            team=team,
+            name="r4_skill",
+            display_name="R4 Skill",
+            instructions="# R4",
+            version="1.0.0",
+            package_storage_path="skills/r4/package.zip",
+        )
+        for bad_patch in (
+            {"display_name": ""},
+            {"display_name": "x" * 101},
+            {"version": ""},
+            {"version": "x" * 51},
+        ):
+            rejected = json.loads(
+                await execute_colsland_bot_platform_tool(
+                    "platform_update_skill",
+                    {"skill_id": str(skill.id), **bad_patch},
+                    agent=owner_bot,
+                    user=owner,
+                )
+            )
+            assert "error" in rejected
+        reloaded_skill = await Skill.get(id=skill.id)
+        assert reloaded_skill.display_name == "R4 Skill"
+        assert reloaded_skill.version == "1.0.0"
+
+        # Referenced skill cannot be deleted.
+        referencing_agent = await Agent.create(
+            id=uuid4(),
+            team=team,
+            name="Skill Ref Agent",
+            created_by=owner,
+            status=AgentStatus.DRAFT,
+            tools_config=[{"type": "skill", "skill_id": str(skill.id)}],
+            is_colsland_bot=False,
+        )
+        ctx = BotPlatformToolContext(agent=owner_bot, user=owner)
+        with pytest.raises(BusinessError) as exc:
+            await _exec_delete_skill({"skill_id": str(skill.id)}, ctx)
+        assert exc.value.msg_key == "skill_referenced_by_agent"
+        assert await Skill.get_or_none(id=skill.id) is not None
+        await referencing_agent.delete()
+
+        # Storage cleanup happens before deletion, and audit is written after success.
+        events: list[tuple[str, object]] = []
+
+        async def _fake_storage(path):
+            events.append(("storage", path))
+
+        async def _fake_audit(*_args, **kwargs):
+            events.append(("audit", kwargs.get("action")))
+
+        original_delete = Skill.delete
+
+        async def _wrapped_delete(self):
+            events.append(("delete", None))
+            return await original_delete(self)
+
+        with (
+            patch.object(
+                SkillImportService,
+                "delete_private_storage",
+                new=AsyncMock(side_effect=_fake_storage),
+            ),
+            patch.object(
+                AuditLogService, "log", new=AsyncMock(side_effect=_fake_audit)
+            ),
+            patch.object(Skill, "delete", new=_wrapped_delete),
+        ):
+            deleted = json.loads(
+                await _exec_delete_skill({"skill_id": str(skill.id)}, ctx)
+            )
+        assert deleted["success"] is True
+        assert events == [
+            ("storage", "skills/r4/package.zip"),
+            ("delete", None),
+            ("audit", "delete_skill"),
+        ]
+        assert await Skill.get_or_none(id=skill.id) is None
     finally:
         await Tortoise.close_connections()

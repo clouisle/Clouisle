@@ -352,7 +352,74 @@ async def test_admin_models_and_team_models_crud_with_secret_masking():
                 user=admin,
                 call_id="tm-add-2",
             )
-            assert tm2["priority"] == 0
+            assert tm2["priority"] == 1
+            # Team-model previews include action and validated values.
+            from app.services.colsland_bot_admin_crud_tools import (
+                _prepare_remove_team_model_approval,
+                _prepare_update_team_model_approval,
+            )
+            from app.services.colsland_bot_platform_tools import (
+                BotPlatformToolContext,
+            )
+
+            ctx = BotPlatformToolContext(agent=admin_bot, user=admin)
+            upd_plan = await _prepare_update_team_model_approval(
+                {
+                    "team_id": str(team.id),
+                    "model_id": m2["id"],
+                    "daily_token_limit": 321,
+                },
+                ctx,
+            )
+            assert upd_plan.preview["action"] == "update_team_model"
+            assert upd_plan.preview["updates"] == {"daily_token_limit": 321}
+            rem_plan = await _prepare_remove_team_model_approval(
+                {"team_id": str(team.id), "model_id": m2["id"]}, ctx
+            )
+            assert rem_plan.preview["action"] == "remove_team_model"
+            assert "updates" not in rem_plan.preview
+
+            # Quota validation rejects negatives and invalid types.
+            assert "error" in json.loads(
+                await execute_colsland_bot_platform_tool(
+                    "admin_add_team_model",
+                    {
+                        "team_id": str(team.id),
+                        "model_id": m2["id"],
+                        "daily_token_limit": -1,
+                    },
+                    agent=admin_bot,
+                    user=admin,
+                )
+            )
+            assert "error" in json.loads(
+                await execute_colsland_bot_platform_tool(
+                    "admin_update_team_model",
+                    {
+                        "team_id": str(team.id),
+                        "model_id": m2["id"],
+                        "monthly_request_limit": "many",
+                    },
+                    agent=admin_bot,
+                    user=admin,
+                )
+            )
+            # model_identifier wins over legacy model_id when both are sent.
+            pref = await _approve_and_resume(
+                "admin_create_model",
+                {
+                    "name": "Preferred Identifier",
+                    "provider": "ollama",
+                    "model_identifier": "preferred-id",
+                    "model_id": "legacy-id",
+                    "model_type": "chat",
+                },
+                agent=admin_bot,
+                user=admin,
+                call_id="c-model-pref",
+            )
+            assert pref["model_identifier"] == "preferred-id"
+            assert pref["model_id"] != "legacy-id"
             noop_tm = await _approve_and_resume(
                 "admin_update_team_model",
                 {"team_id": str(team.id), "model_id": m2["id"]},
@@ -476,6 +543,14 @@ async def test_admin_users_and_roles_crud():
         assert "error" in json.loads(
             await execute_colsland_bot_platform_tool(
                 "admin_create_user",
+                {"username": "badmail", "email": "not-an-email"},
+                agent=admin_bot,
+                user=admin,
+            )
+        )
+        assert "error" in json.loads(
+            await execute_colsland_bot_platform_tool(
+                "admin_create_user",
                 {"username": "newqa", "email": "x@example.com"},
                 agent=admin_bot,
                 user=admin,
@@ -526,6 +601,16 @@ async def test_admin_users_and_roles_crud():
         )
         assert upd_user["username"] == "newqa2"
         assert upd_user["roles"] == []
+        upd_user_audit = (
+            await AuditLog.filter(
+                action="update_user", resource_id=user_id
+            )
+            .order_by("-created_at")
+            .first()
+        )
+        assert upd_user_audit is not None
+        assert upd_user_audit.changes["before"]["roles"] == ["QA Role v2"]
+        assert upd_user_audit.changes["after"]["roles"] == []
 
         # Delete user then delete now-unused role.
         del_user = await _approve_and_resume(
@@ -569,6 +654,14 @@ async def test_admin_users_and_roles_crud():
             await execute_colsland_bot_platform_tool(
                 "admin_update_user",
                 {"user_id": str(other_admin.id), "username": "admin"},
+                agent=admin_bot,
+                user=admin,
+            )
+        )
+        assert "error" in json.loads(
+            await execute_colsland_bot_platform_tool(
+                "admin_update_user",
+                {"user_id": str(other_admin.id), "email": "not-an-email"},
                 agent=admin_bot,
                 user=admin,
             )

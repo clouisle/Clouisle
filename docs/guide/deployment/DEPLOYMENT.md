@@ -36,7 +36,7 @@ This guide covers deploying Clouisle in production using **Docker Compose** or *
 
 ## Architecture Overview
 
-Clouisle uses **3 Docker images** running as **5 application services** + **3 infrastructure services**:
+Clouisle uses **3 Docker images** running as **6 application services** + **3 infrastructure services**:
 
 ```
                          ┌─────────────────────────────────────────────┐
@@ -63,16 +63,17 @@ The frontend container runs Nginx on port 3000. Nginx serves static files, forwa
 
 | Image | Services | Description |
 |-------|----------|-------------|
-| `clouisle-backend` | api, worker, beat | Python 3.13 — API server, Celery worker, Celery beat |
+| `clouisle-backend` | api, worker, bot-worker, beat | Python 3.13 — API server, general Celery worker, Bot Celery worker, Celery beat |
 | `clouisle-sandbox-worker` | sandbox-worker | Sandbox task execution and artifact upload |
 | `clouisle-frontend` | frontend | Nginx and static React app |
 
-The backend image is shared across three services, and sandbox execution uses a separate image. Services are differentiated by startup command:
+The backend image is shared across four services, and sandbox execution uses a separate image. Services are differentiated by startup command:
 
 | Service | Command | Replicas |
 |---------|---------|----------|
 | api | `python main.py server -H 0.0.0.0 -w 4 --no-reload` | 1+ |
 | worker | `python main.py worker -c 4 -Q default,agent,knowledge,workflow` | 1+ |
+| bot-worker | `python main.py bot -c 4` (consumes `bot_coordinator,bot_callback`) | 1+ |
 | sandbox-worker | `python main.py sandbox-worker -c ${SANDBOX_WORKER_CONCURRENCY:-1}` | 1+ |
 | beat | `python main.py beat` | **Exactly 1** |
 
@@ -102,7 +103,7 @@ Sandbox workers consume the shared `sandbox` queue plus a dedicated affinity que
 All commands run from the **project root** directory:
 
 ```bash
-# Backend image (shared by api, worker, beat services)
+# Backend image (shared by api, worker, bot-worker, beat services)
 docker build -f deploy/dockerfiles/backend.Dockerfile -t clouisle-backend:latest .
 
 # Sandbox worker image
@@ -288,7 +289,7 @@ volumes:
   - /data/clouisle/uploads:/app/uploads
 ```
 
-> **Important**: The `uploads_data` volume is mounted **only** by the `api` service. The `worker` and `sandbox-worker` services have no uploads volume; they access uploaded files through the authenticated internal upload gateway (`UPLOAD_STORAGE_MODE=remote`, `API_INTERNAL_BASE_URL` + `INTERNAL_API_TOKEN`, endpoints under `/internal/uploads/`).
+> **Important**: The `uploads_data` volume is mounted **only** by the `api` service. The `worker`, `bot-worker`, and `sandbox-worker` services have no uploads volume; they access uploaded files through the authenticated internal upload gateway (`UPLOAD_STORAGE_MODE=remote`, `API_INTERNAL_BASE_URL` + `INTERNAL_API_TOKEN`, endpoints under `/internal/uploads/`).
 
 ### Port Mapping
 
@@ -382,6 +383,7 @@ BACKEND_CORS_ORIGINS='["https://example.com"]'
 ```bash
 # Scale Celery workers (safe to run multiple)
 docker compose up -d --scale worker=4
+docker compose up -d --scale bot-worker=2
 
 # Scale backend API (safe to run multiple behind the frontend/external proxy)
 docker compose up -d --scale api=2
@@ -405,6 +407,7 @@ api:
 # View logs (follow mode)
 docker compose logs -f api
 docker compose logs -f worker
+docker compose logs -f bot-worker
 docker compose logs -f frontend
 
 # View logs for a specific time range
@@ -450,7 +453,7 @@ kubectl -n clouisle get pods
 
 ### Manifest Structure
 
-The manifest contains 13 resource sections. It does **not** use YAML anchors — each section is written out explicitly:
+The manifest contains 14 resource sections. It does **not** use YAML anchors — each section is written out explicitly:
 
 | # | Resource | Kind | Notes |
 |---|----------|------|-------|
@@ -463,10 +466,11 @@ The manifest contains 13 resource sections. It does **not** use YAML anchors —
 | 7 | Uploads | PVC | `uploads-data` 10Gi, ReadWriteMany |
 | 8 | API | Deployment + Service | 2 replicas, port 8000 |
 | 9 | Worker | Deployment | 2 replicas, no Service |
-| 10 | Sandbox Worker | DaemonSet | One pod per eligible node, node-local hostPath, no Service |
-| 11 | Beat | Deployment | 1 replica, `Recreate` strategy |
-| 12 | Frontend | Deployment + Service | 2 replicas, port 3000 |
-| 13 | Ingress | Ingress | `/api` → api:8000, `/` → frontend:3000 |
+| 10 | Bot Worker | Deployment | 1 replica, no Service (`bot_coordinator,bot_callback`) |
+| 11 | Sandbox Worker | DaemonSet | One pod per eligible node, node-local hostPath, no Service |
+| 12 | Beat | Deployment | 1 replica, `Recreate` strategy |
+| 13 | Frontend | Deployment + Service | 2 replicas, port 3000 |
+| 14 | Ingress | Ingress | `/api` → api:8000, `/` → frontend:3000 |
 
 ### Secrets Configuration
 
@@ -494,7 +498,7 @@ data:
   INTERNAL_API_TOKEN: <paste-base64-here>
 ```
 
-> **Note**: `INTERNAL_API_TOKEN` is required and shared by the API, worker, and sandbox-worker workloads. `SANDBOX_ARTIFACT_UPLOAD_API_KEY` is optional; set it to add API-key authentication to sandbox artifact uploads. The supplied manifest keeps that Secret key with an empty value when it is unused. `deploy/install.sh` generates the internal token in Kubernetes output copies (mode `0600`); review and apply them manually. The workloads read `INTERNAL_API_TOKEN` through the `INTERNAL_API_TOKEN_FILE` mount.
+> **Note**: `INTERNAL_API_TOKEN` is required and shared by the API, worker, bot-worker, and sandbox-worker workloads. `SANDBOX_ARTIFACT_UPLOAD_API_KEY` is optional; set it to add API-key authentication to sandbox artifact uploads. The supplied manifest keeps that Secret key with an empty value when it is unused. `deploy/install.sh` generates the internal token in Kubernetes output copies (mode `0600`); review and apply them manually. The workloads read `INTERNAL_API_TOKEN` through the `INTERNAL_API_TOKEN_FILE` mount.
 
 > **Tip**: For production, consider using an external secret manager (Vault, AWS Secrets Manager, etc.) with the External Secrets Operator instead of storing secrets in YAML.
 
@@ -517,7 +521,7 @@ spec:
       storage: 50Gi                       # Adjust size
 ```
 
-The `uploads-data` PVC (10Gi, `ReadWriteMany`) is mounted by the `api` Deployment at `/app/uploads`. Workers and sandbox-worker do **not** mount it — they read/write authorized documents and upload sandbox artifacts through the authenticated internal upload gateway. `ReadWriteMany` is only required when scaling `api` beyond one replica with local upload storage; with `ReadWriteOnce` keep `api` at one replica (worker and sandbox-worker replicas remain independently scalable).
+The `uploads-data` PVC (10Gi, `ReadWriteMany`) is mounted by the `api` Deployment at `/app/uploads`. Workers, bot-worker, and sandbox-worker do **not** mount it — they read/write authorized documents and upload sandbox artifacts through the authenticated internal upload gateway. `ReadWriteMany` is only required when scaling `api` beyond one replica with local upload storage; with `ReadWriteOnce` keep `api` at one replica (worker, bot-worker, and sandbox-worker replicas remain independently scalable).
 
 ### Ingress & TLS
 
@@ -564,6 +568,7 @@ data:
 ```bash
 # Scale workers
 kubectl -n clouisle scale deployment worker --replicas=4
+kubectl -n clouisle scale deployment bot-worker --replicas=2
 
 # Scale backend
 kubectl -n clouisle scale deployment api --replicas=3
@@ -607,6 +612,7 @@ kubectl -n clouisle get pods -o wide
 # View logs
 kubectl -n clouisle logs -f deployment/api
 kubectl -n clouisle logs -f deployment/worker
+kubectl -n clouisle logs -f deployment/bot-worker
 kubectl -n clouisle logs -f deployment/beat
 kubectl -n clouisle logs -f deployment/frontend
 
@@ -637,7 +643,7 @@ kubectl -n clouisle top pods
 |----------|-------------|----------------|
 | `SECRET_KEY` | JWT token signing key. Changing this invalidates all existing sessions. | `openssl rand -base64 32` |
 | `POSTGRES_PASSWORD` | PostgreSQL password | `openssl rand -base64 16` |
-| `INTERNAL_API_TOKEN` | Shared internal upload-gateway token for API, worker, and sandbox-worker | `openssl rand -hex 32` |
+| `INTERNAL_API_TOKEN` | Shared internal upload-gateway token for API, worker, bot-worker, and sandbox-worker | `openssl rand -hex 32` |
 
 ### Recommended (Should Change for Production)
 | Variable | Default | Description |
@@ -784,7 +790,7 @@ git pull
 docker compose -f deploy/docker-compose.yml pull
 docker compose -f deploy/docker-compose.yml up -d --force-recreate
 docker compose -f deploy/docker-compose.yml ps
-docker compose -f deploy/docker-compose.yml logs --tail=50 api worker sandbox-worker beat frontend
+docker compose -f deploy/docker-compose.yml logs --tail=50 api worker bot-worker sandbox-worker beat frontend
 ```
 
 ### Kubernetes
@@ -804,12 +810,14 @@ docker push "$REGISTRY/clouisle-sandbox-worker:$IMAGE_TAG"
 
 kubectl -n clouisle set image deployment/api api="$REGISTRY/clouisle-backend:$IMAGE_TAG"
 kubectl -n clouisle set image deployment/worker worker="$REGISTRY/clouisle-backend:$IMAGE_TAG"
+kubectl -n clouisle set image deployment/bot-worker bot-worker="$REGISTRY/clouisle-backend:$IMAGE_TAG"
 kubectl -n clouisle set image daemonset/sandbox-worker sandbox-worker="$REGISTRY/clouisle-sandbox-worker:$IMAGE_TAG"
 kubectl -n clouisle set image deployment/beat beat="$REGISTRY/clouisle-backend:$IMAGE_TAG"
 kubectl -n clouisle set image deployment/frontend frontend="$REGISTRY/clouisle-frontend:$IMAGE_TAG"
 
 kubectl -n clouisle rollout status deployment/api
 kubectl -n clouisle rollout status deployment/worker
+kubectl -n clouisle rollout status deployment/bot-worker
 kubectl -n clouisle rollout status daemonset/sandbox-worker
 kubectl -n clouisle rollout status deployment/beat
 kubectl -n clouisle rollout status deployment/frontend
@@ -874,8 +882,10 @@ docker compose exec frontend wget -qO- http://api:8000/api/v1/health
 ```bash
 # Check worker logs
 docker compose logs worker
+docker compose logs bot-worker
 # or
 kubectl -n clouisle logs deployment/worker
+kubectl -n clouisle logs deployment/bot-worker
 
 # Verify Redis connectivity
 docker compose exec worker python -c "import redis; r = redis.Redis(host='redis'); print(r.ping())"

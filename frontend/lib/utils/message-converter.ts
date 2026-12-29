@@ -99,6 +99,8 @@ export interface BackendMessage {
   round_status?: 'completed' | 'steered' | 'output_truncated' | 'max_iterations_reached' | 'manually_stopped' | 'error' | null
   /** Associated AgentRun ID when recorded for this canonical assistant message. */
   run_id?: string | null
+  /** Durable BotActivity linked to a task_callback timeline message. */
+  linked_activity_id?: string | null
   /** Terminal failure error code/type persisted with the failed run. */
   error_code?: string | null
   /** Terminal failure reason persisted with the failed run. */
@@ -649,6 +651,12 @@ export function convertBackendMessage(
         timing.duration_ms = durationMs
       }
       metadata.timing = timing
+    }
+  }
+  if (message.linked_activity_id) {
+    metadata = {
+      ...(metadata ?? {}),
+      linkedActivityId: message.linked_activity_id,
     }
   }
 

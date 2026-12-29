@@ -47,6 +47,7 @@ _VALID_SHARE_PERMISSIONS = frozenset(p.value for p in KnowledgeBaseSharePermissi
 _VALID_SHARE_ACTIONS = frozenset({"share", "unshare"})
 _VALID_ADD_MODES = frozenset({"text", "markdown", "url"})
 _MAX_INLINE_CONTENT_BYTES = 2 * 1024 * 1024
+_RECHUNK_STAGING_STATUS = "rechunk_staging"
 
 
 def _enum_str(value: Any) -> str:
@@ -140,7 +141,7 @@ def _serialize_doc_brief(doc: Document) -> dict[str, Any]:
         "source_url": doc.source_url,
         "chunk_count": doc.chunk_count,
         "token_count": doc.token_count,
-        "error_message": doc.error_message,
+        "error_message": kb_api.serialize_document_error(doc.error_message),
         "created_at": _iso_or_none(doc.created_at),
         "updated_at": _iso_or_none(doc.updated_at),
     }
@@ -174,20 +175,16 @@ def _get_kb_schema(_user: Any) -> dict[str, Any]:
 
 async def _exec_get_kb(args: dict[str, Any], ctx: BotPlatformToolContext) -> str:
     kb_id = _parse_uuid(args.get("kb_id"), field_name="kb_id")
-    kb_row = await KnowledgeBase.filter(id=kb_id).first()
-    if kb_row is None:
-        raise BusinessError(
-            code=ResponseCode.KB_NOT_FOUND,
-            msg_key="kb_not_found",
-            status_code=404,
-        )
-    await kb_api.check_team_access(kb_row.team_id, ctx.user)
     kb = await kb_api.check_kb_access(kb_id, ctx.user)
-    shares = await KnowledgeBaseShare.filter(knowledge_base_id=kb.id).prefetch_related(
-        "shared_with_team"
-    )
-    docs_statuses = await Document.filter(knowledge_base_id=kb.id).values_list(
-        "status", flat=True
+    try:
+        await kb_api.check_team_access(kb.team_id, ctx.user)
+        can_view_shares = True
+    except BusinessError:
+        can_view_shares = False
+    docs_statuses = (
+        await Document.filter(knowledge_base_id=kb.id)
+        .exclude(status=_RECHUNK_STAGING_STATUS)
+        .values_list("status", flat=True)
     )
     status_counts = {
         DocumentStatus.PENDING.value: 0,
@@ -199,14 +196,18 @@ async def _exec_get_kb(args: dict[str, Any], ctx: BotPlatformToolContext) -> str
         status_counts[st] = status_counts.get(st, 0) + 1
     data = await _serialize_kb_summary(kb)
     data["document_status_counts"] = status_counts
-    data["shares"] = [
-        {
-            "team_id": str(s.shared_with_team_id),
-            "team_name": s.shared_with_team.name,
-            "permission": _enum_str(s.permission),
-        }
-        for s in shares
-    ]
+    if can_view_shares:
+        shares = await KnowledgeBaseShare.filter(
+            knowledge_base_id=kb.id
+        ).prefetch_related("shared_with_team")
+        data["shares"] = [
+            {
+                "team_id": str(s.shared_with_team_id),
+                "team_name": s.shared_with_team.name,
+                "permission": _enum_str(s.permission),
+            }
+            for s in shares
+        ]
     return json.dumps(data, ensure_ascii=False, default=_json_default)
 
 
@@ -833,7 +834,9 @@ async def _exec_list_kb_documents(
     status = _clean_optional_str(args.get("status"))
     search = _clean_optional_str(args.get("search"))
 
-    query = Document.filter(knowledge_base_id=kb_id)
+    query = Document.filter(knowledge_base_id=kb_id).exclude(
+        status=_RECHUNK_STAGING_STATUS
+    )
     if status:
         query = query.filter(status=status)
     if search:
@@ -1066,6 +1069,28 @@ async def _exec_reindex_kb_document(
             status_code=404,
         )
     kb_api.ensure_document_is_locally_managed(doc)
+    if doc.status == DocumentStatus.PROCESSING.value:
+        raise BusinessError(
+            code=ResponseCode.DOCUMENT_PROCESSING,
+            msg_key="document_processing",
+        )
+    old_task_id = (doc.metadata or {}).get("task_id")
+    if old_task_id and doc.status in [
+        DocumentStatus.PENDING.value,
+        DocumentStatus.PROCESSING.value,
+    ]:
+        try:
+            from app.core.celery import celery_app
+
+            celery_app.control.revoke(old_task_id, terminate=True)
+            logger.info("Revoked Celery task %s for document %s", old_task_id, doc.id)
+        except Exception as exc:
+            logger.warning(
+                "Failed to revoke Celery task %s for document %s: %s",
+                old_task_id,
+                doc.id,
+                exc,
+            )
     if kb.embedding_model_id is None:
         raise BusinessError(
             code=ResponseCode.VALIDATION_ERROR,

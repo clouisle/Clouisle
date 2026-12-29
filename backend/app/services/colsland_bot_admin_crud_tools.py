@@ -7,6 +7,7 @@ import secrets
 from typing import Any
 from uuid import UUID
 
+from pydantic import EmailStr, TypeAdapter, ValidationError
 from tortoise.transactions import in_transaction
 
 from app.api.v1.admin.endpoints import models as admin_models_api
@@ -20,6 +21,8 @@ from app.schemas.model import (
     ModelProvider,
     ModelType,
     ModelUpdate,
+    TeamModelCreate,
+    TeamModelUpdate,
     validate_model_capabilities,
 )
 from app.schemas.response import BusinessError, ResponseCode
@@ -32,6 +35,28 @@ from app.services.colsland_bot_platform_tools import (
 )
 
 GROUP_ADMIN = "Admin"
+_EMAIL_ADAPTER = TypeAdapter(EmailStr)
+_TEAM_MODEL_QUOTA_FIELDS = (
+    "daily_token_limit",
+    "monthly_token_limit",
+    "daily_request_limit",
+    "monthly_request_limit",
+)
+
+
+def _validate_email(raw: str) -> str:
+    try:
+        return str(_EMAIL_ADAPTER.validate_python(raw))
+    except ValidationError as exc:
+        errors = exc.errors()
+        detail = (
+            str(errors[0].get("msg") or "invalid email") if errors else "invalid email"
+        )
+        raise BusinessError(
+            code=ResponseCode.VALIDATION_ERROR,
+            msg_key="validation_error",
+            data={"field": "email", "detail": detail},
+        ) from exc
 
 
 def _enum_str(value: Any) -> str:
@@ -185,7 +210,7 @@ def _create_model_schema(_user: Any) -> dict[str, Any]:
 async def _validate_create_model(args: dict[str, Any]) -> ModelCreate:
     normalized = dict(args)
     model_identifier = normalized.pop("model_identifier", None)
-    if model_identifier is not None and not normalized.get("model_id"):
+    if model_identifier is not None:
         normalized["model_id"] = model_identifier
     model_in = ModelCreate(**normalized)
     admin_models_api._validate_provider_model_type(
@@ -201,7 +226,10 @@ async def _prepare_create_model_approval(
     args: dict[str, Any], _ctx: BotPlatformToolContext
 ) -> BotPlatformApprovalPlan:
     model_in = await _validate_create_model(args)
-    preview = _mask_secret_dict(model_in.model_dump(mode="json", exclude_none=True))
+    preview = {
+        "action": "create_model",
+        **_mask_secret_dict(model_in.model_dump(mode="json", exclude_none=True)),
+    }
     return BotPlatformApprovalPlan(preview=preview)
 
 
@@ -324,6 +352,7 @@ async def _prepare_update_model_approval(
     model, update_data = await _validate_update_model(args)
     return BotPlatformApprovalPlan(
         preview={
+            "action": "update_model",
             "model_id": str(model.id),
             "name": model.name,
             "updates": _mask_secret_dict(update_data),
@@ -409,6 +438,7 @@ async def _prepare_delete_model_approval(
     model = await _load_model_or_404(args)
     return BotPlatformApprovalPlan(
         preview={
+            "action": "delete_model",
             "model_id": str(model.id),
             "name": model.name,
             "provider": _enum_str(model.provider),
@@ -466,6 +496,7 @@ async def _prepare_set_default_model_approval(
     model = await _load_model_or_404(args)
     return BotPlatformApprovalPlan(
         preview={
+            "action": "set_default_model",
             "model_id": str(model.id),
             "name": model.name,
             "model_type": _enum_str(model.model_type),
@@ -570,7 +601,9 @@ def _add_team_model_schema(_user: Any) -> dict[str, Any]:
     }
 
 
-async def _validate_add_team_model(args: dict[str, Any]) -> tuple[Team, Model]:
+async def _validate_add_team_model(
+    args: dict[str, Any],
+) -> tuple[Team, Model, TeamModelCreate]:
     team_id = _parse_uuid(args.get("team_id"), field_name="team_id")
     model_id = _parse_uuid(args.get("model_id"), field_name="model_id")
     team = await Team.get_or_none(id=team_id)
@@ -590,20 +623,27 @@ async def _validate_add_team_model(args: dict[str, Any]) -> tuple[Team, Model]:
             code=ResponseCode.TEAM_MODEL_EXISTS,
             msg_key="team_model_already_authorized",
         )
-    return team, model
+    payload: dict[str, Any] = {"model_id": model.id}
+    for field in (*_TEAM_MODEL_QUOTA_FIELDS, "is_enabled", "priority"):
+        if field in args:
+            payload[field] = args[field]
+    tm_in = TeamModelCreate(**payload)
+    return team, model, tm_in
 
 
 async def _prepare_add_team_model_approval(
     args: dict[str, Any], _ctx: BotPlatformToolContext
 ) -> BotPlatformApprovalPlan:
-    team, model = await _validate_add_team_model(args)
+    team, model, tm_in = await _validate_add_team_model(args)
     return BotPlatformApprovalPlan(
         team_id=team.id,
         preview={
+            "action": "add_team_model",
             "team_id": str(team.id),
             "team_name": team.name,
             "model_id": str(model.id),
             "model_name": model.name,
+            "values": tm_in.model_dump(mode="json", exclude={"model_id"}),
         },
     )
 
@@ -611,19 +651,16 @@ async def _prepare_add_team_model_approval(
 async def _exec_add_team_model(
     args: dict[str, Any], ctx: BotPlatformToolContext
 ) -> str:
-    team, model = await _validate_add_team_model(args)
+    team, model, tm_in = await _validate_add_team_model(args)
     tm = await TeamModel.create(
         team=team,
         model=model,
-        daily_token_limit=args.get("daily_token_limit"),
-        monthly_token_limit=args.get("monthly_token_limit"),
-        daily_request_limit=args.get("daily_request_limit"),
-        monthly_request_limit=args.get("monthly_request_limit"),
-        is_enabled=bool(args.get("is_enabled", True)),
-        priority=int(args["priority"])
-        if isinstance(args.get("priority"), int)
-        and not isinstance(args.get("priority"), bool)
-        else 0,
+        daily_token_limit=tm_in.daily_token_limit,
+        monthly_token_limit=tm_in.monthly_token_limit,
+        daily_request_limit=tm_in.daily_request_limit,
+        monthly_request_limit=tm_in.monthly_request_limit,
+        is_enabled=tm_in.is_enabled,
+        priority=tm_in.priority,
     )
     await AuditLogService.log(
         user=ctx.user,
@@ -690,13 +727,40 @@ async def _load_team_model_or_404(args: dict[str, Any]) -> TeamModel:
     return tm
 
 
-async def _prepare_team_model_approval(
+def _validate_team_model_update(args: dict[str, Any]) -> dict[str, Any]:
+    payload: dict[str, Any] = {}
+    for field in (*_TEAM_MODEL_QUOTA_FIELDS, "is_enabled", "priority"):
+        if field in args:
+            payload[field] = args[field]
+    tm_in = TeamModelUpdate(**payload)
+    return tm_in.model_dump(exclude_unset=True)
+
+
+async def _prepare_update_team_model_approval(
+    args: dict[str, Any], _ctx: BotPlatformToolContext
+) -> BotPlatformApprovalPlan:
+    tm = await _load_team_model_or_404(args)
+    updates = _validate_team_model_update(args)
+    return BotPlatformApprovalPlan(
+        team_id=tm.team_id,
+        preview={
+            "action": "update_team_model",
+            "team_id": str(tm.team_id),
+            "model_id": str(tm.model_id),
+            "model_name": tm.model.name,
+            "updates": updates,
+        },
+    )
+
+
+async def _prepare_remove_team_model_approval(
     args: dict[str, Any], _ctx: BotPlatformToolContext
 ) -> BotPlatformApprovalPlan:
     tm = await _load_team_model_or_404(args)
     return BotPlatformApprovalPlan(
         team_id=tm.team_id,
         preview={
+            "action": "remove_team_model",
             "team_id": str(tm.team_id),
             "model_id": str(tm.model_id),
             "model_name": tm.model.name,
@@ -708,19 +772,12 @@ async def _exec_update_team_model(
     args: dict[str, Any], ctx: BotPlatformToolContext
 ) -> str:
     tm = await _load_team_model_or_404(args)
+    updates = _validate_team_model_update(args)
     audit_before = AuditLogService.snapshot(tm, "team_model")
     changed: list[str] = []
-    for field in (
-        "daily_token_limit",
-        "monthly_token_limit",
-        "daily_request_limit",
-        "monthly_request_limit",
-        "is_enabled",
-        "priority",
-    ):
-        if field in args:
-            setattr(tm, field, args[field])
-            changed.append(field)
+    for field, value in updates.items():
+        setattr(tm, field, value)
+        changed.append(field)
     if changed:
         await tm.save()
         await AuditLogService.log(
@@ -828,6 +885,7 @@ async def _validate_create_user(args: dict[str, Any]) -> tuple[str, str, list[Ro
             msg_key="validation_error",
             data={"detail": "username and email are required"},
         )
+    email = _validate_email(email)
     if await User.filter(username=username).exists():
         raise BusinessError(
             code=ResponseCode.USERNAME_EXISTS, msg_key="user_with_username_exists"
@@ -855,9 +913,11 @@ async def _prepare_create_user_approval(
         _reject_wildcard_for_non_superuser([p.code for p in role.permissions], ctx.user)
     return BotPlatformApprovalPlan(
         preview={
+            "action": "create_user",
             "username": username,
             "email": email,
             "roles": [r.name for r in roles],
+            "is_active": bool(args.get("is_active", True)),
         }
     )
 
@@ -933,14 +993,16 @@ def _update_user_schema(_user: Any) -> dict[str, Any]:
 async def _prepare_update_user_approval(
     args: dict[str, Any], ctx: BotPlatformToolContext
 ) -> BotPlatformApprovalPlan:
-    target, _changed, _roles = await _validate_update_user(args, ctx)
-    return BotPlatformApprovalPlan(
-        preview={
-            "user_id": str(target.id),
-            "username": target.username,
-            "updates": {k: v for k, v in args.items() if k != "user_id"},
-        }
-    )
+    target, updates, roles = await _validate_update_user(args, ctx)
+    preview: dict[str, Any] = {
+        "action": "update_user",
+        "user_id": str(target.id),
+        "username": target.username,
+        "updates": updates,
+    }
+    if roles is not None:
+        preview["roles"] = [r.name for r in roles]
+    return BotPlatformApprovalPlan(preview=preview)
 
 
 async def _validate_update_user(
@@ -976,6 +1038,7 @@ async def _validate_update_user(
                 msg_key="validation_error",
                 data={"field": "email"},
             )
+        new_email = _validate_email(new_email)
         if await User.filter(email=new_email).exclude(id=target.id).exists():
             raise BusinessError(
                 code=ResponseCode.EMAIL_EXISTS, msg_key="user_with_email_exists"
@@ -1012,6 +1075,9 @@ async def _validate_update_user(
 async def _exec_update_user(args: dict[str, Any], ctx: BotPlatformToolContext) -> str:
     target, updates, roles = await _validate_update_user(args, ctx)
     audit_before = AuditLogService.snapshot(target, "user")
+    roles_before: list[str] | None = None
+    if roles is not None:
+        roles_before = sorted(r.name for r in await target.roles.all())
     changed = list(updates.keys())
     role_names_out: list[str] | None = None
     async with in_transaction() as connection:
@@ -1027,6 +1093,15 @@ async def _exec_update_user(args: dict[str, Any], ctx: BotPlatformToolContext) -
             changed.append("roles")
 
     await target.fetch_related("roles")
+    changes = AuditLogService.build_changes(
+        audit_before, AuditLogService.snapshot(target, "user")
+    )
+    if roles_before is not None:
+        roles_after = sorted({r.name for r in target.roles})
+        if roles_before != roles_after:
+            changes = changes or {"before": {}, "after": {}}
+            changes["before"]["roles"] = roles_before
+            changes["after"]["roles"] = roles_after
     await AuditLogService.log(
         user=ctx.user,
         action="update_user",
@@ -1036,9 +1111,7 @@ async def _exec_update_user(args: dict[str, Any], ctx: BotPlatformToolContext) -
         operation="update",
         status="success",
         request=None,
-        changes=AuditLogService.build_changes(
-            audit_before, AuditLogService.snapshot(target, "user")
-        ),
+        changes=changes,
         metadata={"changed": changed, "source": "colsland_bot"},
     )
     return json.dumps(
@@ -1103,6 +1176,7 @@ async def _prepare_delete_user_approval(
     target = await _load_deletable_user(args, ctx)
     return BotPlatformApprovalPlan(
         preview={
+            "action": "delete_user",
             "user_id": str(target.id),
             "username": target.username,
             "email": target.email,
@@ -1174,7 +1248,14 @@ async def _prepare_create_role_approval(
         )
     perms = [str(p) for p in (args.get("permissions") or [])]
     _reject_wildcard_for_non_superuser(perms, ctx.user)
-    return BotPlatformApprovalPlan(preview={"name": name, "permissions": perms})
+    return BotPlatformApprovalPlan(
+        preview={
+            "action": "create_role",
+            "name": name,
+            "description": args.get("description"),
+            "permissions": perms,
+        }
+    )
 
 
 async def _exec_create_role(args: dict[str, Any], ctx: BotPlatformToolContext) -> str:
@@ -1263,6 +1344,7 @@ async def _prepare_update_role_approval(
         )
     return BotPlatformApprovalPlan(
         preview={
+            "action": "update_role",
             "role_id": str(role.id),
             "name": role.name,
             "updates": {k: v for k, v in args.items() if k != "role_id"},
@@ -1370,7 +1452,13 @@ async def _prepare_delete_role_approval(
     args: dict[str, Any], _ctx: BotPlatformToolContext
 ) -> BotPlatformApprovalPlan:
     role = await _load_deletable_role(args)
-    return BotPlatformApprovalPlan(preview={"role_id": str(role.id), "name": role.name})
+    return BotPlatformApprovalPlan(
+        preview={
+            "action": "delete_role",
+            "role_id": str(role.id),
+            "name": role.name,
+        }
+    )
 
 
 async def _exec_delete_role(args: dict[str, Any], ctx: BotPlatformToolContext) -> str:
@@ -1463,7 +1551,7 @@ for _spec in (
         execute=_exec_update_team_model,
         is_available=_is_superuser_only,
         requires_approval=True,
-        prepare_approval=_prepare_team_model_approval,
+        prepare_approval=_prepare_update_team_model_approval,
     ),
     BotPlatformToolSpec(
         name="admin_remove_team_model",
@@ -1473,7 +1561,7 @@ for _spec in (
         execute=_exec_remove_team_model,
         is_available=_is_superuser_only,
         requires_approval=True,
-        prepare_approval=_prepare_team_model_approval,
+        prepare_approval=_prepare_remove_team_model_approval,
     ),
     BotPlatformToolSpec(
         name="admin_create_user",
