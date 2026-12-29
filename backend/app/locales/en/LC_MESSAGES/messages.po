@@ -5254,6 +5254,15 @@ msgstr "Background activity not found"
 msgid "bot_activity_limit_reached"
 msgstr "Maximum concurrent background tasks reached. Please wait for an existing task to finish or cancel one."
 
+msgid "bot_activity_notify_completed"
+msgstr "Task completed: {title}"
+
+msgid "bot_activity_notify_failed"
+msgstr "Task failed: {title}"
+
+msgid "bot_activity_notify_batch_completed"
+msgstr "{count} background tasks finished"
+
 msgid "invalid_request"
 msgstr "Invalid request"
 

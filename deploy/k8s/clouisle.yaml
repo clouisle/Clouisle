@@ -548,6 +548,92 @@ spec:
                 path: internal-api-token
 
 # ===========================================================================
+# 10. Bot Worker — Deployment (isolated bot_coordinator & bot_callback queues)
+# ===========================================================================
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: bot-worker
+  namespace: clouisle
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: bot-worker
+  template:
+    metadata:
+      labels:
+        app: bot-worker
+    spec:
+      initContainers:
+        - name: wait-for-postgres
+          image: registry.cn-shanghai.aliyuncs.com/clouisle/clouisle-postgres-pg-search:0.24.3-pg17-alpine1
+          imagePullPolicy: IfNotPresent
+          command:
+            - sh
+            - -ec
+            - |
+              until pg_isready -h "$POSTGRES_SERVER" -p "$POSTGRES_PORT" -U "$POSTGRES_USER" -d "$POSTGRES_DB"; do
+                echo "Waiting for PostgreSQL at ${POSTGRES_SERVER}:${POSTGRES_PORT}..."
+                sleep 2
+              done
+          env:
+            - name: POSTGRES_SERVER
+              valueFrom:
+                configMapKeyRef:
+                  name: clouisle-config
+                  key: POSTGRES_SERVER
+            - name: POSTGRES_PORT
+              valueFrom:
+                configMapKeyRef:
+                  name: clouisle-config
+                  key: POSTGRES_PORT
+            - name: POSTGRES_USER
+              valueFrom:
+                configMapKeyRef:
+                  name: clouisle-config
+                  key: POSTGRES_USER
+            - name: POSTGRES_DB
+              valueFrom:
+                configMapKeyRef:
+                  name: clouisle-config
+                  key: POSTGRES_DB
+      containers:
+        - name: bot-worker
+          image: registry.cn-shanghai.aliyuncs.com/clouisle/clouisle-backend:latest
+          imagePullPolicy: IfNotPresent
+          command: ["python", "main.py", "bot", "-c", "4"]
+          envFrom:
+            - configMapRef:
+                name: clouisle-config
+            - secretRef:
+                name: clouisle-secret
+          env:
+            - name: UPLOAD_STORAGE_MODE
+              value: "remote"
+            - name: INTERNAL_API_TOKEN_FILE
+              value: /var/run/secrets/clouisle/internal-api-token
+          volumeMounts:
+            - name: internal-api-token
+              mountPath: /var/run/secrets/clouisle
+              readOnly: true
+          resources:
+            requests:
+              cpu: 250m
+              memory: 512Mi
+            limits:
+              cpu: "2"
+              memory: 2Gi
+      volumes:
+        - name: internal-api-token
+          secret:
+            secretName: clouisle-secret
+            items:
+              - key: INTERNAL_API_TOKEN
+                path: internal-api-token
+
+# ===========================================================================
 # 11. Sandbox Worker — DaemonSet (one isolated local disk per eligible node)
 # ===========================================================================
 ---

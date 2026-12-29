@@ -1313,8 +1313,8 @@ async def test_bot_activity_service_remaining_branches():
         )
         with (
             patch(
-                "app.api.team_access.check_team_access",
-                new=AsyncMock(return_value=team),
+                "app.api.workflow_access.check_workflow_access",
+                new=AsyncMock(return_value=wf),
             ),
             patch("app.tasks.workflow.run_workflow_task.delay") as mock_wf_delay,
             patch.object(svc, "publish_bot_activity_event", new=AsyncMock()),
@@ -1346,8 +1346,8 @@ async def test_bot_activity_service_remaining_branches():
 
         with (
             patch(
-                "app.api.team_access.check_team_access",
-                new=AsyncMock(return_value=team),
+                "app.api.workflow_access.check_workflow_access",
+                new=AsyncMock(return_value=wf),
             ),
             patch(
                 "app.tasks.workflow.run_workflow_task.delay",
@@ -1415,10 +1415,15 @@ async def test_bot_activity_service_remaining_branches():
             stop_w.assert_awaited_once()
 
             # Workflow run cancel
-            res_wf = await svc.cancel_bot_activity(activity_id=wf_act.id, user=alice)
+            with patch(
+                "app.services.workflow.WorkflowOrchestrator.cancel",
+                new=AsyncMock(return_value=True),
+            ) as mock_wf_cancel:
+                res_wf = await svc.cancel_bot_activity(
+                    activity_id=wf_act.id, user=alice
+                )
             assert res_wf.status == BotActivityStatus.CANCELLED
-            wf_run = await WorkflowRun.get(id=wf_act.underlying_run_id)
-            assert wf_run.status == RunStatus.CANCELLED
+            mock_wf_cancel.assert_awaited_once_with(str(wf_act.underlying_run_id))
 
         # sync_bot_activity_progress: dedupe artifact_refs, started_at, terminal skip
         live_run = await AgentRun.create(
@@ -1864,5 +1869,313 @@ async def test_bot_activity_coordinator_synthesis_and_edge_cases():
                     title="Fail submit",
                     instruction="run",
                 )
+    finally:
+        await Tortoise.close_connections()
+
+
+@pytest.mark.anyio
+async def test_bot_activity_pr561_review_regressions():
+    from app.models.user import Team, TeamMember
+    from app.models.workflow import (
+        Workflow,
+        WorkflowRun,
+        WorkflowStatus,
+        WorkflowVisibility,
+    )
+    from app.services import bot_activity as svc
+
+    await _init_db()
+    try:
+        owner = await _create_user("wf_owner")
+        member = await _create_user("wf_member")
+        en_user = await User.create(
+            id=uuid4(),
+            username="en_user",
+            email="en_user@example.com",
+            hashed_password="x",
+            is_active=True,
+            locale="en",
+        )
+        team = await Team.create(id=uuid4(), name="SharedTeam", owner=owner)
+        await TeamMember.create(team=team, user=owner)
+        await TeamMember.create(team=team, user=member)
+
+        _bot, member_agent = await ensure_colsland_bot(member)
+        member_conv = await Conversation.create(
+            id=uuid4(),
+            agent_id=member_agent.id,
+            user_id=member.id,
+            title="MemberBot",
+            is_internal_worker=False,
+        )
+        private_wf = await Workflow.create(
+            id=uuid4(),
+            name="PrivateWF",
+            team=team,
+            created_by=owner,
+            status=WorkflowStatus.PUBLISHED,
+            visibility=WorkflowVisibility.PRIVATE,
+        )
+        draft_wf = await Workflow.create(
+            id=uuid4(),
+            name="DraftWF",
+            team=team,
+            created_by=member,
+            status=WorkflowStatus.DRAFT,
+            visibility=WorkflowVisibility.PRIVATE,
+        )
+
+        # 1. Private workflow owned by another team member is rejected (no IDOR).
+        with pytest.raises(BusinessError) as exc_info:
+            await svc.dispatch_bot_activity(
+                user=member,
+                bot_conversation_id=member_conv.id,
+                title="TryPrivate",
+                instruction="run",
+                target_type=BotActivityTargetType.WORKFLOW,
+                target_id=private_wf.id,
+            )
+        assert exc_info.value.status_code == 403
+        assert await BotActivity.filter(user_id=member.id).count() == 0
+        assert await WorkflowRun.filter(workflow_id=private_wf.id).count() == 0
+
+        # Draft workflow owned by caller still returns 404.
+        with pytest.raises(BusinessError) as draft_exc:
+            await svc.dispatch_bot_activity(
+                user=member,
+                bot_conversation_id=member_conv.id,
+                title="TryDraft",
+                instruction="run",
+                target_type=BotActivityTargetType.WORKFLOW,
+                target_id=draft_wf.id,
+            )
+        assert draft_exc.value.status_code == 404
+
+        # 2. Stale COALESCING claim is reclaimed; fresh COALESCING is skipped.
+        _en_bot, en_agent = await ensure_colsland_bot(en_user)
+        en_conv = await Conversation.create(
+            id=uuid4(),
+            agent_id=en_agent.id,
+            user_id=en_user.id,
+            title="EnBot",
+            is_internal_worker=False,
+        )
+        now = svc.now_utc()
+        stale_ts = now - timedelta(seconds=svc.CALLBACK_CLAIM_TTL_SECONDS + 30)
+        fresh_ts = now - timedelta(seconds=10)
+
+        stale_act = await BotActivity.create(
+            id=uuid4(),
+            user_id=en_user.id,
+            bot_conversation_id=en_conv.id,
+            target_type=BotActivityTargetType.DEFAULT_WORKER,
+            target_id=en_agent.id,
+            status=BotActivityStatus.COMPLETED,
+            kind=BotActivityKind.TASK,
+            title="StaleReport",
+            result_summary="ready",
+            callback_status=BotActivityCallbackStatus.COALESCING,
+            finished_at=stale_ts,
+        )
+        await BotActivity.filter(id=stale_act.id).update(updated_at=stale_ts)
+
+        fresh_act = await BotActivity.create(
+            id=uuid4(),
+            user_id=en_user.id,
+            bot_conversation_id=en_conv.id,
+            target_type=BotActivityTargetType.DEFAULT_WORKER,
+            target_id=en_agent.id,
+            status=BotActivityStatus.COMPLETED,
+            kind=BotActivityKind.TASK,
+            title="FreshReport",
+            result_summary="ready",
+            callback_status=BotActivityCallbackStatus.COALESCING,
+            finished_at=fresh_ts,
+        )
+        await BotActivity.filter(id=fresh_act.id).update(updated_at=fresh_ts)
+
+        # Sweep sees stale_act (not fresh_act) and triggers delivery.
+        with (
+            patch.object(svc, "publish_bot_activity_event", new=AsyncMock()),
+            patch.object(
+                svc, "deliver_bot_activity_callbacks", new=AsyncMock(return_value=1)
+            ) as mock_sweep_deliver,
+        ):
+            await svc.sweep_lost_bot_activities(max_age_seconds=180)
+            mock_sweep_deliver.assert_awaited_once_with(
+                bot_conversation_id=en_conv.id, batch_id=None
+            )
+
+        # deliver_bot_activity_callbacks reclaims stale_act, skips fresh_act, and
+        # localizes the notification title in English.
+        captured_titles: list[str | None] = []
+        orig_inject = svc.BotTimelineInjector.inject_message
+
+        async def _capture_inject(**kwargs):
+            captured_titles.append(kwargs.get("notify_title"))
+            return await orig_inject(**kwargs)
+
+        with (
+            patch.object(
+                svc,
+                "synthesize_coordinator_callback_reply",
+                new=AsyncMock(return_value=("Done!", "m", None, 5)),
+            ),
+            patch.object(
+                svc.BotTimelineInjector, "inject_message", side_effect=_capture_inject
+            ),
+            patch.object(svc, "publish_bot_activity_event", new=AsyncMock()),
+        ):
+            delivered = await svc.deliver_bot_activity_callbacks(
+                bot_conversation_id=en_conv.id
+            )
+        assert delivered == 1
+        await stale_act.refresh_from_db()
+        await fresh_act.refresh_from_db()
+        assert stale_act.callback_status == BotActivityCallbackStatus.DELIVERED
+        assert fresh_act.callback_status == BotActivityCallbackStatus.COALESCING
+        assert captured_titles == ["Task completed: StaleReport"]
+
+        # Failed single task (en) & multi-task batch (en) & completed single task (zh)
+        fail_act = await BotActivity.create(
+            id=uuid4(),
+            user_id=en_user.id,
+            bot_conversation_id=en_conv.id,
+            target_type=BotActivityTargetType.DEFAULT_WORKER,
+            target_id=en_agent.id,
+            status=BotActivityStatus.FAILED,
+            kind=BotActivityKind.TASK,
+            title="BrokenJob",
+            error_message="boom",
+            callback_status=BotActivityCallbackStatus.PENDING,
+            finished_at=now,
+        )
+        with (
+            patch.object(
+                svc,
+                "synthesize_coordinator_callback_reply",
+                new=AsyncMock(return_value=("Failed.", "m", None, 5)),
+            ),
+            patch.object(
+                svc.BotTimelineInjector, "inject_message", side_effect=_capture_inject
+            ),
+            patch.object(svc, "publish_bot_activity_event", new=AsyncMock()),
+        ):
+            assert (
+                await svc.deliver_bot_activity_callbacks(bot_conversation_id=en_conv.id)
+                == 1
+            )
+        assert captured_titles[-1] == "Task failed: BrokenJob"
+
+        for idx in range(2):
+            await BotActivity.create(
+                id=uuid4(),
+                user_id=en_user.id,
+                bot_conversation_id=en_conv.id,
+                target_type=BotActivityTargetType.DEFAULT_WORKER,
+                target_id=en_agent.id,
+                status=BotActivityStatus.COMPLETED,
+                kind=BotActivityKind.TASK,
+                title=f"Batch-{idx}",
+                result_summary="ok",
+                callback_status=BotActivityCallbackStatus.PENDING,
+                finished_at=now,
+            )
+        with (
+            patch.object(
+                svc,
+                "synthesize_coordinator_callback_reply",
+                new=AsyncMock(return_value=("Batch done.", "m", None, 5)),
+            ),
+            patch.object(
+                svc.BotTimelineInjector, "inject_message", side_effect=_capture_inject
+            ),
+            patch.object(svc, "publish_bot_activity_event", new=AsyncMock()),
+        ):
+            assert (
+                await svc.deliver_bot_activity_callbacks(bot_conversation_id=en_conv.id)
+                == 2
+            )
+        assert captured_titles[-1] == "2 background tasks finished"
+
+        # 3. Post-inject crash recovery reuses existing task_callback message without
+        # calling synthesize_coordinator_callback_reply or creating duplicates.
+        existing_msg = await Message.create(
+            id=uuid4(),
+            conversation_id=en_conv.id,
+            role=MessageRole.ASSISTANT,
+            content="Already injected",
+            origin="task_callback",
+            linked_activity_id=fail_act.id,
+            is_active=True,
+            is_round_canonical=True,
+        )
+        await BotActivity.filter(id=fail_act.id).update(
+            callback_status=BotActivityCallbackStatus.COALESCING,
+            card_message_id=None,
+            updated_at=stale_ts,
+        )
+        with (
+            patch.object(
+                svc,
+                "synthesize_coordinator_callback_reply",
+                new=AsyncMock(side_effect=AssertionError("should not synthesize")),
+            ),
+            patch.object(svc, "publish_bot_activity_event", new=AsyncMock()),
+        ):
+            recovered = await svc.deliver_bot_activity_callbacks(
+                bot_conversation_id=en_conv.id
+            )
+        assert recovered == 1
+        await fail_act.refresh_from_db()
+        assert fail_act.callback_status == BotActivityCallbackStatus.DELIVERED
+        assert fail_act.card_message_id == existing_msg.id
+
+        # Direct BotTimelineInjector.inject_message dedupe path returns existing message.
+        reused = await svc.BotTimelineInjector.inject_message(
+            bot_conversation_id=en_conv.id,
+            user_id=en_user.id,
+            content="Duplicate attempt",
+            origin="task_callback",
+            linked_activity_id=fail_act.id,
+            dedupe_activity_ids=[fail_act.id],
+            dedupe_since=stale_ts,
+        )
+        assert reused.id == existing_msg.id
+
+        # 4. Chinese locale notification title.
+        zh_act = await BotActivity.create(
+            id=uuid4(),
+            user_id=member.id,
+            bot_conversation_id=member_conv.id,
+            target_type=BotActivityTargetType.DEFAULT_WORKER,
+            target_id=member_agent.id,
+            status=BotActivityStatus.COMPLETED,
+            kind=BotActivityKind.TASK,
+            title="周报整理",
+            result_summary="完成",
+            callback_status=BotActivityCallbackStatus.PENDING,
+            finished_at=now,
+        )
+        with (
+            patch.object(
+                svc,
+                "synthesize_coordinator_callback_reply",
+                new=AsyncMock(return_value=("已整理好。", "m", None, 5)),
+            ),
+            patch.object(
+                svc.BotTimelineInjector, "inject_message", side_effect=_capture_inject
+            ),
+            patch.object(svc, "publish_bot_activity_event", new=AsyncMock()),
+        ):
+            assert (
+                await svc.deliver_bot_activity_callbacks(
+                    bot_conversation_id=member_conv.id
+                )
+                == 1
+            )
+        await zh_act.refresh_from_db()
+        assert zh_act.callback_status == BotActivityCallbackStatus.DELIVERED
+        assert captured_titles[-1] == "任务已完成：周报整理"
     finally:
         await Tortoise.close_connections()

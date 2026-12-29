@@ -4925,6 +4925,15 @@ msgstr "未找到对应的后台任务"
 msgid "bot_activity_limit_reached"
 msgstr "已达到最大并行后台任务数上限，请等待现有任务完成或先取消一个任务。"
 
+msgid "bot_activity_notify_completed"
+msgstr "任务已完成：{title}"
+
+msgid "bot_activity_notify_failed"
+msgstr "任务失败：{title}"
+
+msgid "bot_activity_notify_batch_completed"
+msgstr "{count} 个后台任务已结束"
+
 msgid "invalid_request"
 msgstr "无效的请求"
 

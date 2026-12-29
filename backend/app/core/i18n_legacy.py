@@ -505,6 +505,18 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "en": "Background activity not found",
         "zh": "未找到对应的后台任务",
     },
+    "bot_activity_notify_batch_completed": {
+        "en": "{count} background tasks finished",
+        "zh": "{count} 个后台任务已结束",
+    },
+    "bot_activity_notify_completed": {
+        "en": "Task completed: {title}",
+        "zh": "任务已完成：{title}",
+    },
+    "bot_activity_notify_failed": {
+        "en": "Task failed: {title}",
+        "zh": "任务失败：{title}",
+    },
     "builtin_tool_artifact": {"en": "Create Download Link", "zh": "生成下载链接"},
     "builtin_tool_artifact_description": {
         "en": "Collect final user-facing files or directories from /workspace for the interface artifact panel and return fresh download links plus preview metadata. Call this only after verifying final user-facing files. If write, edit, or bash changes a collected file, call artifact again because earlier URLs are stale snapshots. The interface displays collected artifacts automatically; do not include Markdown links, HTML links, or download URLs for collected files in the final response. Relative paths are interpreted from /workspace.",

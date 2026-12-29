@@ -54,7 +54,7 @@ from app.models.bot_activity import (
     BotActivityTargetType,
 )
 from app.models.user import User
-from app.models.workflow import RunStatus, Workflow, WorkflowRun, WorkflowStatus
+from app.models.workflow import RunStatus, WorkflowRun, WorkflowStatus
 from app.schemas.response import BusinessError, ResponseCode
 from app.services.audit_log import AuditLogService
 
@@ -65,6 +65,7 @@ MAX_LEDGER_ITEMS = 6
 MAX_SUMMARY_CHARS = 500
 MAX_RESULT_CHARS = 24000
 MAX_TITLE_CHARS = 200
+CALLBACK_CLAIM_TTL_SECONDS = 120
 BOT_ACTIVITY_EVENTS_CHANNEL = "bot_activity_events"
 
 _TERMINAL_AGENT_RUN_STATUSES: frozenset[AgentRunStatus] = frozenset(
@@ -73,14 +74,6 @@ _TERMINAL_AGENT_RUN_STATUSES: frozenset[AgentRunStatus] = frozenset(
         AgentRunStatus.FAILED,
         AgentRunStatus.STOPPED,
         AgentRunStatus.INTERRUPTED,
-    }
-)
-_TERMINAL_WORKFLOW_RUN_STATUSES: frozenset[RunStatus] = frozenset(
-    {
-        RunStatus.SUCCESS,
-        RunStatus.FAILED,
-        RunStatus.CANCELLED,
-        RunStatus.TIMEOUT,
     }
 )
 _WAITING_AGENT_STATUS_MAP: dict[AgentRunStatus, BotActivityStatus] = {
@@ -397,17 +390,15 @@ async def dispatch_bot_activity(
                 msg_key="validation_error",
                 status_code=400,
             )
-        workflow = await Workflow.get_or_none(id=target_id)
-        if workflow is None or workflow.status != WorkflowStatus.PUBLISHED:
+        from app.api.workflow_access import check_workflow_access
+
+        workflow = await check_workflow_access(target_id, user)
+        if workflow.status != WorkflowStatus.PUBLISHED:
             raise BusinessError(
                 code=ResponseCode.NOT_FOUND,
                 msg_key="workflow_not_found",
                 status_code=404,
             )
-        from app.api.team_access import check_team_access
-
-        if workflow.team_id is not None:
-            await check_team_access(workflow.team_id, user)
 
         activity = await BotActivity.create(
             id=uuid4(),
@@ -805,11 +796,9 @@ async def cancel_bot_activity(
                     content=None,
                 )
     elif activity.underlying_run_type == "workflow_run" and activity.underlying_run_id:
-        wf_run = await WorkflowRun.get_or_none(id=activity.underlying_run_id)
-        if wf_run is not None and wf_run.status not in _TERMINAL_WORKFLOW_RUN_STATUSES:
-            wf_run.status = RunStatus.CANCELLED
-            wf_run.finished_at = now_utc()
-            await wf_run.save(update_fields=["status", "finished_at"])
+        from app.services.workflow import WorkflowOrchestrator
+
+        await WorkflowOrchestrator().cancel(str(activity.underlying_run_id))
 
     activity.status = BotActivityStatus.CANCELLED
     activity.finished_at = now_utc()
@@ -1086,6 +1075,8 @@ class BotTimelineInjector:
         duration_ms: int | None = None,
         notify_title: str | None = None,
         notify_content: str | None = None,
+        dedupe_activity_ids: list[UUID] | None = None,
+        dedupe_since: Any = None,
     ) -> Message:
         async with in_transaction() as conn:
             conversation = (
@@ -1096,6 +1087,21 @@ class BotTimelineInjector:
             )
             if conversation is None:
                 raise LookupError(f"Bot conversation {bot_conversation_id} not found")
+
+            if origin == "task_callback" and (
+                dedupe_activity_ids or linked_activity_id
+            ):
+                ids = dedupe_activity_ids or [linked_activity_id]
+                existing_query = Message.filter(
+                    conversation_id=bot_conversation_id,
+                    origin="task_callback",
+                    linked_activity_id__in=ids,
+                ).using_db(conn)
+                if dedupe_since is not None:
+                    existing_query = existing_query.filter(created_at__gte=dedupe_since)
+                existing_msg = await existing_query.order_by("-created_at").first()
+                if existing_msg is not None:
+                    return existing_msg
 
             last_msg = (
                 await Message.filter(
@@ -1394,10 +1400,17 @@ async def deliver_bot_activity_callbacks(
         if still_active:
             return 0
 
+    now = now_utc()
+    stale_claim_cutoff = now - timedelta(seconds=CALLBACK_CLAIM_TTL_SECONDS)
     query = Q(
         bot_conversation_id=bot_conversation_id,
         status__in=(BotActivityStatus.COMPLETED, BotActivityStatus.FAILED),
-        callback_status=BotActivityCallbackStatus.PENDING,
+    ) & (
+        Q(callback_status=BotActivityCallbackStatus.PENDING)
+        | Q(
+            callback_status=BotActivityCallbackStatus.COALESCING,
+            updated_at__lt=stale_claim_cutoff,
+        )
     )
     if batch_id is not None:
         query &= Q(batch_id=batch_id)
@@ -1415,47 +1428,82 @@ async def deliver_bot_activity_callbacks(
         await (
             BotActivity.filter(id__in=pending_ids)
             .using_db(conn)
-            .update(callback_status=BotActivityCallbackStatus.COALESCING)
+            .update(
+                callback_status=BotActivityCallbackStatus.COALESCING,
+                updated_at=now,
+            )
         )
 
     user_id = pending[0].user_id
-    if len(pending) == 1:
-        item = pending[0]
-        notify_title = (
-            f"任务已完成：{item.title}"
-            if item.status == BotActivityStatus.COMPLETED
-            else f"任务失败：{item.title}"
-        )
-        linked_id: UUID | None = item.id
-    else:
-        notify_title = f"{len(pending)} 个后台任务已结束"
-        linked_id = pending[0].id
-
-    (
-        content,
-        model_used,
-        token_usage,
-        duration_ms,
-    ) = await synthesize_coordinator_callback_reply(
-        user_id=user_id,
-        bot_conversation_id=bot_conversation_id,
-        pending=pending,
+    linked_id: UUID | None = pending[0].id
+    dedupe_since = min(
+        (item.finished_at for item in pending if item.finished_at is not None),
+        default=None,
     )
+
     try:
-        msg = await BotTimelineInjector.inject_message(
-            bot_conversation_id=bot_conversation_id,
-            user_id=user_id,
-            content=content,
+        # If a previous worker crashed after injecting the timeline message but
+        # before marking the activities delivered, reuse that message directly.
+        existing_query = Message.filter(
+            conversation_id=bot_conversation_id,
             origin="task_callback",
-            linked_activity_id=linked_id,
-            model_used=model_used,
-            token_usage=token_usage,
-            duration_ms=duration_ms,
-            notify_title=notify_title,
+            linked_activity_id__in=pending_ids,
         )
+        if dedupe_since is not None:
+            existing_query = existing_query.filter(created_at__gte=dedupe_since)
+        existing_msg = await existing_query.order_by("-created_at").first()
+        if existing_msg is not None:
+            msg = existing_msg
+        else:
+            from app.core.i18n import resolve_language, t
+
+            owner = await User.get_or_none(id=user_id)
+            user_locale = await resolve_language(
+                getattr(owner, "locale", None) if owner is not None else None
+            )
+            if len(pending) == 1:
+                item = pending[0]
+                msg_key = (
+                    "bot_activity_notify_completed"
+                    if item.status == BotActivityStatus.COMPLETED
+                    else "bot_activity_notify_failed"
+                )
+                notify_title = t(msg_key, lang=user_locale, title=item.title)
+            else:
+                notify_title = t(
+                    "bot_activity_notify_batch_completed",
+                    lang=user_locale,
+                    count=len(pending),
+                )
+
+            (
+                content,
+                model_used,
+                token_usage,
+                duration_ms,
+            ) = await synthesize_coordinator_callback_reply(
+                user_id=user_id,
+                bot_conversation_id=bot_conversation_id,
+                pending=pending,
+            )
+            msg = await BotTimelineInjector.inject_message(
+                bot_conversation_id=bot_conversation_id,
+                user_id=user_id,
+                content=content,
+                origin="task_callback",
+                linked_activity_id=linked_id,
+                model_used=model_used,
+                token_usage=token_usage,
+                duration_ms=duration_ms,
+                notify_title=notify_title,
+                dedupe_activity_ids=pending_ids,
+                dedupe_since=dedupe_since,
+            )
+
         await BotActivity.filter(id__in=pending_ids).update(
             callback_status=BotActivityCallbackStatus.DELIVERED,
             card_message_id=msg.id,
+            updated_at=now_utc(),
         )
         for delivered_item in pending:
             delivered_item.callback_status = BotActivityCallbackStatus.DELIVERED
@@ -1469,7 +1517,8 @@ async def deliver_bot_activity_callbacks(
         return len(pending_ids)
     except Exception:
         await BotActivity.filter(id__in=pending_ids).update(
-            callback_status=BotActivityCallbackStatus.PENDING
+            callback_status=BotActivityCallbackStatus.PENDING,
+            updated_at=now_utc(),
         )
         raise
 
@@ -1586,12 +1635,21 @@ async def sweep_lost_bot_activities(max_age_seconds: int = 180) -> int:
             )
 
     # Self-heal any terminal activities whose callback task was dropped during
-    # a worker crash or restart.
-    callback_cutoff = now_utc() - timedelta(seconds=15)
+    # a worker crash or restart, including stale COALESCING claims.
+    now = now_utc()
+    callback_cutoff = now - timedelta(seconds=15)
+    stale_claim_cutoff = now - timedelta(seconds=CALLBACK_CLAIM_TTL_SECONDS)
     undelivered = await BotActivity.filter(
-        status__in=(BotActivityStatus.COMPLETED, BotActivityStatus.FAILED),
-        callback_status=BotActivityCallbackStatus.PENDING,
-        finished_at__lt=callback_cutoff,
+        Q(
+            status__in=(BotActivityStatus.COMPLETED, BotActivityStatus.FAILED),
+            callback_status=BotActivityCallbackStatus.PENDING,
+            finished_at__lt=callback_cutoff,
+        )
+        | Q(
+            status__in=(BotActivityStatus.COMPLETED, BotActivityStatus.FAILED),
+            callback_status=BotActivityCallbackStatus.COALESCING,
+            updated_at__lt=stale_claim_cutoff,
+        )
     ).limit(50)
     seen_targets: set[tuple[UUID, UUID | None]] = set()
     for item in undelivered:
