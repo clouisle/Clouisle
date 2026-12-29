@@ -517,6 +517,10 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "en": "Task failed: {title}",
         "zh": "任务失败：{title}",
     },
+    "bot_activity_workflow_steer_unsupported": {
+        "en": "Cannot steer a running workflow activity; cancel it or wait until it finishes.",
+        "zh": "运行中的工作流活动暂不支持追加指令，请先取消或等待其完成后再继续。",
+    },
     "builtin_tool_artifact": {"en": "Create Download Link", "zh": "生成下载链接"},
     "builtin_tool_artifact_description": {
         "en": "Collect final user-facing files or directories from /workspace for the interface artifact panel and return fresh download links plus preview metadata. Call this only after verifying final user-facing files. If write, edit, or bash changes a collected file, call artifact again because earlier URLs are stale snapshots. The interface displays collected artifacts automatically; do not include Markdown links, HTML links, or download URLs for collected files in the final response. Relative paths are interpreted from /workspace.",

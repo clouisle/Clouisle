@@ -4,7 +4,7 @@ import json
 from datetime import timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from tortoise import Tortoise
@@ -739,12 +739,19 @@ async def test_bot_activity_migration_sqlite_and_postgres():
         assert any("is_internal_worker" in q for q in queries)
         assert any('"origin"' in q for q in queries)
         assert any("linked_activity_id" in q for q in queries)
+        assert any("linked_activity_refs" in q for q in queries)
         assert any("idx_messages_linked_activity_id" in q for q in queries)
 
         # Already migrated SQLite skips ALTERs
         queries.clear()
         conv_cols.append({"name": "is_internal_worker"})
-        msg_cols.extend([{"name": "origin"}, {"name": "linked_activity_id"}])
+        msg_cols.extend(
+            [
+                {"name": "origin"},
+                {"name": "linked_activity_id"},
+                {"name": "linked_activity_refs"},
+            ]
+        )
         with patch(
             "app.core.bot_activity_migration.Tortoise.get_connection",
             return_value=fake_sqlite,
@@ -792,7 +799,7 @@ async def test_bot_activity_migration_sqlite_and_postgres():
             ) as mock_exec,
         ):
             await init_bot_activity_schema()
-        assert mock_exec.await_count == 5
+        assert mock_exec.await_count == 6
         fake_pg.execute_script.assert_awaited_once()
     finally:
         await Tortoise.close_connections()
@@ -1167,6 +1174,18 @@ async def test_bot_activity_service_remaining_branches():
     await _init_db()
     try:
         alice = await _create_user("alice")
+        from app.models.user import Permission, Role
+
+        wf_run_perm, _ = await Permission.get_or_create(
+            code="workflow:run",
+            defaults={"id": uuid4(), "scope": "workflow", "description": "run"},
+        )
+        alice_role = await Role.create(
+            id=uuid4(), name="alice_wf_runner", description=""
+        )
+        await alice_role.permissions.add(wf_run_perm)
+        await alice.roles.add(alice_role)
+        await alice.fetch_related("roles__permissions")
         await _create_user("bob")
         team = await Team.create(id=uuid4(), name="Alpha")
         await TeamMember.create(team=team, user=alice, role="member")
@@ -1875,7 +1894,8 @@ async def test_bot_activity_coordinator_synthesis_and_edge_cases():
 
 @pytest.mark.anyio
 async def test_bot_activity_pr561_review_regressions():
-    from app.models.user import Team, TeamMember
+    from app.models.agent import AgentVisibility
+    from app.models.user import Permission, Role, Team, TeamMember
     from app.models.workflow import (
         Workflow,
         WorkflowRun,
@@ -1888,6 +1908,7 @@ async def test_bot_activity_pr561_review_regressions():
     try:
         owner = await _create_user("wf_owner")
         member = await _create_user("wf_member")
+        no_perm_member = await _create_user("wf_no_run")
         en_user = await User.create(
             id=uuid4(),
             username="en_user",
@@ -1899,6 +1920,16 @@ async def test_bot_activity_pr561_review_regressions():
         team = await Team.create(id=uuid4(), name="SharedTeam", owner=owner)
         await TeamMember.create(team=team, user=owner)
         await TeamMember.create(team=team, user=member)
+        await TeamMember.create(team=team, user=no_perm_member)
+
+        wf_run_perm, _ = await Permission.get_or_create(
+            code="workflow:run",
+            defaults={"id": uuid4(), "scope": "workflow", "description": "run"},
+        )
+        runner_role = await Role.create(id=uuid4(), name="wf_runner", description="")
+        await runner_role.permissions.add(wf_run_perm)
+        await member.roles.add(runner_role)
+        await member.fetch_related("roles__permissions")
 
         _bot, member_agent = await ensure_colsland_bot(member)
         member_conv = await Conversation.create(
@@ -1906,6 +1937,14 @@ async def test_bot_activity_pr561_review_regressions():
             agent_id=member_agent.id,
             user_id=member.id,
             title="MemberBot",
+            is_internal_worker=False,
+        )
+        _, no_perm_bot = await ensure_colsland_bot(no_perm_member)
+        no_perm_conv = await Conversation.create(
+            id=uuid4(),
+            agent_id=no_perm_bot.id,
+            user_id=no_perm_member.id,
+            title="NoPermBot",
             is_internal_worker=False,
         )
         private_wf = await Workflow.create(
@@ -1916,6 +1955,14 @@ async def test_bot_activity_pr561_review_regressions():
             status=WorkflowStatus.PUBLISHED,
             visibility=WorkflowVisibility.PRIVATE,
         )
+        team_wf = await Workflow.create(
+            id=uuid4(),
+            name="TeamWF",
+            team=team,
+            created_by=owner,
+            status=WorkflowStatus.PUBLISHED,
+            visibility=WorkflowVisibility.TEAM,
+        )
         draft_wf = await Workflow.create(
             id=uuid4(),
             name="DraftWF",
@@ -1924,6 +1971,47 @@ async def test_bot_activity_pr561_review_regressions():
             status=WorkflowStatus.DRAFT,
             visibility=WorkflowVisibility.PRIVATE,
         )
+        private_ag = await Agent.create(
+            id=uuid4(),
+            name="OwnerPrivateAgent",
+            team=team,
+            created_by=owner,
+            status=AgentStatus.PUBLISHED,
+            visibility=AgentVisibility.PRIVATE,
+            is_colsland_bot=False,
+        )
+        team_ag = await Agent.create(
+            id=uuid4(),
+            name="SharedTeamAgent",
+            team=team,
+            created_by=owner,
+            status=AgentStatus.PUBLISHED,
+            visibility=AgentVisibility.TEAM,
+            is_colsland_bot=False,
+        )
+        member_private_ag = await Agent.create(
+            id=uuid4(),
+            name="MemberOwnPrivateAgent",
+            team=team,
+            created_by=member,
+            status=AgentStatus.PUBLISHED,
+            visibility=AgentVisibility.PRIVATE,
+            is_colsland_bot=False,
+        )
+
+        # 0. Missing workflow:run permission is rejected before creating activity/run.
+        with pytest.raises(BusinessError) as no_perm_exc:
+            await svc.dispatch_bot_activity(
+                user=no_perm_member,
+                bot_conversation_id=no_perm_conv.id,
+                title="NoPerm",
+                instruction="run",
+                target_type=BotActivityTargetType.WORKFLOW,
+                target_id=team_wf.id,
+            )
+        assert no_perm_exc.value.status_code == 403
+        assert no_perm_exc.value.msg_key == "operation_not_permitted"
+        assert await BotActivity.filter(user_id=no_perm_member.id).count() == 0
 
         # 1. Private workflow owned by another team member is rejected (no IDOR).
         with pytest.raises(BusinessError) as exc_info:
@@ -1950,6 +2038,107 @@ async def test_bot_activity_pr561_review_regressions():
                 target_id=draft_wf.id,
             )
         assert draft_exc.value.status_code == 404
+
+        # 1b. lookup_capabilities filters out other members' private published apps.
+        caps = json.loads(
+            await execute_coordinator_tool(
+                COORDINATOR_CAPABILITIES_TOOL,
+                {},
+                user=member,
+                bot_conversation_id=member_conv.id,
+            )
+        )
+        cap_agent_ids = {item["id"] for item in caps["agents"]}
+        cap_wf_ids = {item["id"] for item in caps["workflows"]}
+        assert str(private_ag.id) not in cap_agent_ids
+        assert str(team_ag.id) in cap_agent_ids
+        assert str(member_private_ag.id) in cap_agent_ids
+        assert str(private_wf.id) not in cap_wf_ids
+        assert str(team_wf.id) in cap_wf_ids
+
+        # 1c. Attachment handoff strips primary asset_ref so worker re-authorizes asset_id.
+        asset_id = uuid4()
+        src_msg = await Message.create(
+            id=uuid4(),
+            conversation_id=member_conv.id,
+            role=MessageRole.USER,
+            content="Please summarize this PDF",
+            images=[
+                {
+                    "asset_id": str(asset_id),
+                    "asset_ref": "a1b2",
+                    "url": "https://example.com/chart.png",
+                }
+            ],
+            file_urls=[
+                {
+                    "asset_id": str(asset_id),
+                    "asset_ref": "c3d4",
+                    "filename": "report.pdf",
+                    "url": "https://example.com/report.pdf",
+                    "size": 1024,
+                    "mime_type": "application/pdf",
+                }
+            ],
+            is_active=True,
+            is_round_canonical=True,
+        )
+        captured_chat_in = {}
+
+        async def _fake_submit_chat_run(**kwargs):
+            captured_chat_in["req"] = kwargs["chat_in"]
+            return SimpleNamespace(run_id=uuid4(), dispatch=AsyncMock())
+
+        with (
+            patch(
+                "app.services.agent_submission.submit_chat_run",
+                side_effect=_fake_submit_chat_run,
+            ),
+            patch.object(svc, "publish_bot_activity_event", new=AsyncMock()),
+        ):
+            await svc.dispatch_bot_activity(
+                user=member,
+                bot_conversation_id=member_conv.id,
+                title="Summarize PDF",
+                instruction="summarize it",
+                source_message_id=src_msg.id,
+            )
+        sent_req = captured_chat_in["req"]
+        assert len(sent_req.images) == 1
+        assert sent_req.images[0].asset_id == asset_id
+        assert sent_req.images[0].asset_ref is None
+        assert len(sent_req.file_urls) == 1
+        assert sent_req.file_urls[0].asset_id == asset_id
+        assert sent_req.file_urls[0].asset_ref is None
+
+        # 1d. Steering an active workflow run is rejected and keeps original linkage intact.
+        live_wf_run_id = uuid4()
+        live_wf_act = await BotActivity.create(
+            id=uuid4(),
+            user_id=member.id,
+            bot_conversation_id=member_conv.id,
+            target_type=BotActivityTargetType.WORKFLOW,
+            target_id=team_wf.id,
+            underlying_run_type="workflow_run",
+            underlying_run_id=live_wf_run_id,
+            status=BotActivityStatus.RUNNING,
+            kind=BotActivityKind.WORKFLOW,
+            title="LiveWF",
+        )
+        with pytest.raises(BusinessError) as steer_exc:
+            await svc.steer_bot_activity(
+                activity_id=live_wf_act.id,
+                user=member,
+                instruction="also do X",
+            )
+        assert steer_exc.value.status_code == 400
+        await live_wf_act.refresh_from_db()
+        assert live_wf_act.target_type == BotActivityTargetType.WORKFLOW
+        assert live_wf_act.target_id == team_wf.id
+        assert live_wf_act.underlying_run_type == "workflow_run"
+        assert live_wf_act.underlying_run_id == live_wf_run_id
+        # Clean up section 1c/1d member activities before sweep/callback checks.
+        await BotActivity.filter(bot_conversation_id=member_conv.id).delete()
 
         # 2. Stale COALESCING claim is reclaimed; fresh COALESCING is skipped.
         _en_bot, en_agent = await ensure_colsland_bot(en_user)
@@ -2002,9 +2191,16 @@ async def test_bot_activity_pr561_review_regressions():
             ) as mock_sweep_deliver,
         ):
             await svc.sweep_lost_bot_activities(max_age_seconds=180)
-            mock_sweep_deliver.assert_awaited_once_with(
-                bot_conversation_id=en_conv.id, batch_id=None
-            )
+            en_calls = [
+                call
+                for call in mock_sweep_deliver.await_args_list
+                if call.kwargs.get("bot_conversation_id") == en_conv.id
+            ]
+            assert len(en_calls) == 1
+            assert en_calls[0].kwargs == {
+                "bot_conversation_id": en_conv.id,
+                "batch_id": None,
+            }
 
         # deliver_bot_activity_callbacks reclaims stale_act, skips fresh_act, and
         # localizes the notification title in English.
@@ -2098,50 +2294,168 @@ async def test_bot_activity_pr561_review_regressions():
             )
         assert captured_titles[-1] == "2 background tasks finished"
 
-        # 3. Post-inject crash recovery reuses existing task_callback message without
-        # calling synthesize_coordinator_callback_reply or creating duplicates.
+        # 3. Post-inject crash recovery matches per (activity_id, worker_generation):
+        # if A already has a callback message and B finishes afterwards, A reuses its
+        # message while B is STILL synthesized and delivered in a new callback message.
         existing_msg = await Message.create(
             id=uuid4(),
             conversation_id=en_conv.id,
             role=MessageRole.ASSISTANT,
-            content="Already injected",
+            content="Already injected for A",
             origin="task_callback",
             linked_activity_id=fail_act.id,
+            linked_activity_refs=[
+                {
+                    "activity_id": str(fail_act.id),
+                    "worker_generation": 0,
+                }
+            ],
             is_active=True,
             is_round_canonical=True,
         )
         await BotActivity.filter(id=fail_act.id).update(
             callback_status=BotActivityCallbackStatus.COALESCING,
             card_message_id=None,
+            worker_generation=0,
             updated_at=stale_ts,
         )
+        uncovered_b = await BotActivity.create(
+            id=uuid4(),
+            user_id=en_user.id,
+            bot_conversation_id=en_conv.id,
+            target_type=BotActivityTargetType.DEFAULT_WORKER,
+            target_id=en_agent.id,
+            status=BotActivityStatus.COMPLETED,
+            kind=BotActivityKind.TASK,
+            title="NewTaskB",
+            result_summary="b-result",
+            callback_status=BotActivityCallbackStatus.PENDING,
+            worker_generation=0,
+            finished_at=now,
+        )
+        synthesized_batches: list[list[UUID]] = []
+
+        async def _fake_synth(*, pending, **kwargs):
+            synthesized_batches.append([item.id for item in pending])
+            return ("Only B reply", "m", None, 5)
+
         with (
             patch.object(
                 svc,
                 "synthesize_coordinator_callback_reply",
-                new=AsyncMock(side_effect=AssertionError("should not synthesize")),
+                side_effect=_fake_synth,
             ),
             patch.object(svc, "publish_bot_activity_event", new=AsyncMock()),
         ):
             recovered = await svc.deliver_bot_activity_callbacks(
                 bot_conversation_id=en_conv.id
             )
-        assert recovered == 1
+        assert recovered == 2
+        assert synthesized_batches == [[uncovered_b.id]]
         await fail_act.refresh_from_db()
+        await uncovered_b.refresh_from_db()
         assert fail_act.callback_status == BotActivityCallbackStatus.DELIVERED
         assert fail_act.card_message_id == existing_msg.id
+        assert uncovered_b.callback_status == BotActivityCallbackStatus.DELIVERED
+        assert uncovered_b.card_message_id is not None
+        assert uncovered_b.card_message_id != existing_msg.id
+        msg_b = await Message.get(id=uncovered_b.card_message_id)
+        assert msg_b.linked_activity_refs == [
+            {"activity_id": str(uncovered_b.id), "worker_generation": 0}
+        ]
 
-        # Direct BotTimelineInjector.inject_message dedupe path returns existing message.
+        # Bumping worker_generation to 1 ensures old gen-0 message does NOT swallow gen-1.
+        await BotActivity.filter(id=fail_act.id).update(
+            callback_status=BotActivityCallbackStatus.PENDING,
+            card_message_id=None,
+            worker_generation=1,
+            finished_at=now,
+        )
+        synthesized_batches.clear()
+        with (
+            patch.object(
+                svc,
+                "synthesize_coordinator_callback_reply",
+                side_effect=_fake_synth,
+            ),
+            patch.object(svc, "publish_bot_activity_event", new=AsyncMock()),
+        ):
+            assert (
+                await svc.deliver_bot_activity_callbacks(bot_conversation_id=en_conv.id)
+                == 1
+            )
+        assert synthesized_batches == [[fail_act.id]]
+        await fail_act.refresh_from_db()
+        assert fail_act.card_message_id != existing_msg.id
+
+        # Direct BotTimelineInjector.inject_message callback_targets dedupe path.
         reused = await svc.BotTimelineInjector.inject_message(
             bot_conversation_id=en_conv.id,
             user_id=en_user.id,
             content="Duplicate attempt",
             origin="task_callback",
             linked_activity_id=fail_act.id,
-            dedupe_activity_ids=[fail_act.id],
-            dedupe_since=stale_ts,
+            callback_targets=[
+                {"activity_id": str(fail_act.id), "worker_generation": 0}
+            ],
         )
         assert reused.id == existing_msg.id
+
+        # Helper edge cases: legacy callback messages, empty refs, missing source msg,
+        # and malformed attachment entries are handled safely without raising.
+        assert (
+            svc._extract_covered_callback_keys(
+                SimpleNamespace(linked_activity_refs=None, linked_activity_id=None)
+            )
+            == set()
+        )
+        legacy_msg = await Message.create(
+            id=uuid4(),
+            conversation_id=en_conv.id,
+            role=MessageRole.ASSISTANT,
+            content="Legacy single callback",
+            origin="task_callback",
+            linked_activity_id=fail_act.id,
+            linked_activity_refs=None,
+            is_active=True,
+            is_round_canonical=True,
+        )
+        assert svc._extract_covered_callback_keys(legacy_msg) == {(str(fail_act.id), 0)}
+        empty_cb_msg = await Message.create(
+            id=uuid4(),
+            conversation_id=en_conv.id,
+            role=MessageRole.ASSISTANT,
+            content="No linkage",
+            origin="task_callback",
+            linked_activity_id=None,
+            linked_activity_refs=None,
+            is_active=True,
+            is_round_canonical=True,
+        )
+        assert empty_cb_msg.id is not None
+        legacy_item = SimpleNamespace(
+            id=fail_act.id, worker_generation=0, finished_at=None
+        )
+        found_legacy = await svc._find_covered_callback_messages(
+            en_conv.id, [legacy_item]
+        )
+        assert found_legacy[fail_act.id].id == legacy_msg.id
+        assert await svc._load_source_message_attachments(
+            source_message_id=uuid4(), bot_conversation_id=en_conv.id
+        ) == ([], [])
+        bad_attach_msg = await Message.create(
+            id=uuid4(),
+            conversation_id=en_conv.id,
+            role=MessageRole.USER,
+            content="Bad attachments",
+            images=["not-a-dict", {"missing_url": True}],
+            file_urls=["not-a-dict", {"missing_fields": True}],
+            is_active=True,
+            is_round_canonical=True,
+        )
+        assert await svc._load_source_message_attachments(
+            source_message_id=bad_attach_msg.id, bot_conversation_id=en_conv.id
+        ) == ([], [])
 
         # 4. Chinese locale notification title.
         zh_act = await BotActivity.create(

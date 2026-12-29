@@ -4934,6 +4934,9 @@ msgstr "任务失败：{title}"
 msgid "bot_activity_notify_batch_completed"
 msgstr "{count} 个后台任务已结束"
 
+msgid "bot_activity_workflow_steer_unsupported"
+msgstr "运行中的工作流活动暂不支持追加指令，请先取消或等待其完成后再继续。"
+
 msgid "invalid_request"
 msgstr "无效的请求"
 

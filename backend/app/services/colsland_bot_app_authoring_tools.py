@@ -7,14 +7,16 @@ import json
 from typing import Any
 from uuid import UUID
 
-from app.api.team_access import check_team_access
+from app.api.team_access import check_team_access, check_team_permission
 from app.api.v1.endpoints import agents as agents_api
 from app.api.workflow_access import check_workflow_access
+from app.core.i18n import t
 from app.models.agent import Agent, AgentStatus, AgentVisibility, RAGMode
 from app.models.workflow import (
     TriggerType,
     Workflow,
     WorkflowStatus,
+    WorkflowVersion,
     WorkflowVisibility,
 )
 from app.schemas.response import BusinessError, ResponseCode
@@ -80,8 +82,12 @@ def _clean_optional_str(raw: Any) -> str | None:
 async def _load_non_bot_agent(
     agent_id: UUID,
     ctx: BotPlatformToolContext,
+    *,
+    require_write: bool = False,
 ) -> Agent:
-    agent = await agents_api.check_agent_access(agent_id, ctx.user)
+    agent = await agents_api.check_agent_access(
+        agent_id, ctx.user, require_write=require_write
+    )
     if is_colsland_bot_agent(agent):
         raise BusinessError(
             code=ResponseCode.PERMISSION_DENIED,
@@ -344,7 +350,14 @@ def _update_agent_schema(_user: Any) -> dict[str, Any]:
 
 async def _exec_update_agent(args: dict[str, Any], ctx: BotPlatformToolContext) -> str:
     agent_id = _parse_uuid(args.get("agent_id"), field_name="agent_id")
-    agent = await _load_non_bot_agent(agent_id, ctx)
+    agent = await _load_non_bot_agent(agent_id, ctx, require_write=True)
+    if agent.team_id is None:
+        raise BusinessError(
+            code=ResponseCode.AGENT_ACCESS_DENIED,
+            msg_key="agent_access_denied",
+            status_code=403,
+        )
+    await check_team_permission(agent.team_id, ctx.user, "agent:update")
     audit_before = AuditLogService.snapshot(agent, "agent")
     changed: list[str] = []
 
@@ -546,7 +559,7 @@ async def _prepare_agent_status_approval(
     args: dict[str, Any], ctx: BotPlatformToolContext
 ) -> BotPlatformApprovalPlan:
     agent_id = _parse_uuid(args.get("agent_id"), field_name="agent_id")
-    agent = await _load_non_bot_agent(agent_id, ctx)
+    agent = await _load_non_bot_agent(agent_id, ctx, require_write=True)
     return BotPlatformApprovalPlan(
         team_id=agent.team_id,
         preview={
@@ -559,7 +572,7 @@ async def _prepare_agent_status_approval(
 
 async def _exec_publish_agent(args: dict[str, Any], ctx: BotPlatformToolContext) -> str:
     agent_id = _parse_uuid(args.get("agent_id"), field_name="agent_id")
-    agent = await _load_non_bot_agent(agent_id, ctx)
+    agent = await _load_non_bot_agent(agent_id, ctx, require_write=True)
     old_status = _enum_str(agent.status)
     agent.status = AgentStatus.PUBLISHED
     await agent.save(update_fields=["status"])
@@ -592,7 +605,7 @@ async def _exec_unpublish_agent(
     args: dict[str, Any], ctx: BotPlatformToolContext
 ) -> str:
     agent_id = _parse_uuid(args.get("agent_id"), field_name="agent_id")
-    agent = await _load_non_bot_agent(agent_id, ctx)
+    agent = await _load_non_bot_agent(agent_id, ctx, require_write=True)
     old_status = _enum_str(agent.status)
     agent.status = AgentStatus.DRAFT
     await agent.save(update_fields=["status"])
@@ -639,7 +652,7 @@ def _delete_agent_schema(_user: Any) -> dict[str, Any]:
 
 async def _exec_delete_agent(args: dict[str, Any], ctx: BotPlatformToolContext) -> str:
     agent_id = _parse_uuid(args.get("agent_id"), field_name="agent_id")
-    agent = await _load_non_bot_agent(agent_id, ctx)
+    agent = await _load_non_bot_agent(agent_id, ctx, require_write=True)
     audit_before = AuditLogService.snapshot(agent, "agent")
     payload = {"success": True, "agent_id": str(agent.id), "name": agent.name}
     await AuditLogService.log(
@@ -857,7 +870,8 @@ async def _exec_update_workflow_meta(
     args: dict[str, Any], ctx: BotPlatformToolContext
 ) -> str:
     workflow_id = _parse_uuid(args.get("workflow_id"), field_name="workflow_id")
-    workflow = await check_workflow_access(workflow_id, ctx.user)
+    workflow = await check_workflow_access(workflow_id, ctx.user, require_write=True)
+    await check_team_permission(workflow.team_id, ctx.user, "workflow:update")
     audit_before = AuditLogService.snapshot(workflow, "workflow")
     changed: list[str] = []
 
@@ -962,7 +976,8 @@ async def _exec_update_workflow_node(
             msg_key="validation_error",
             data={"field": "node_id"},
         )
-    workflow = await check_workflow_access(workflow_id, ctx.user)
+    workflow = await check_workflow_access(workflow_id, ctx.user, require_write=True)
+    await check_team_permission(workflow.team_id, ctx.user, "workflow:update")
     definition = copy.deepcopy(
         workflow.definition
         if isinstance(workflow.definition, dict)
@@ -1001,7 +1016,8 @@ async def _exec_update_workflow_node(
         )
 
     workflow.definition = definition
-    await workflow.save(update_fields=["definition"])
+    workflow.version = (workflow.version or 1) + 1
+    await workflow.save(update_fields=["definition", "version"])
     await AuditLogService.log(
         user=ctx.user,
         action="update_workflow",
@@ -1047,7 +1063,7 @@ async def _prepare_publish_workflow_approval(
     args: dict[str, Any], ctx: BotPlatformToolContext
 ) -> BotPlatformApprovalPlan:
     workflow_id = _parse_uuid(args.get("workflow_id"), field_name="workflow_id")
-    workflow = await check_workflow_access(workflow_id, ctx.user)
+    workflow = await check_workflow_access(workflow_id, ctx.user, require_write=True)
     definition = workflow.definition if isinstance(workflow.definition, dict) else {}
     errors = await _validate_workflow_definition(workflow, definition)
     if errors:
@@ -1070,7 +1086,7 @@ async def _exec_publish_workflow(
     args: dict[str, Any], ctx: BotPlatformToolContext
 ) -> str:
     workflow_id = _parse_uuid(args.get("workflow_id"), field_name="workflow_id")
-    workflow = await check_workflow_access(workflow_id, ctx.user)
+    workflow = await check_workflow_access(workflow_id, ctx.user, require_write=True)
     definition = workflow.definition if isinstance(workflow.definition, dict) else {}
     errors = await _validate_workflow_definition(workflow, definition)
     if errors:
@@ -1080,9 +1096,22 @@ async def _exec_publish_workflow(
             data={"validation_errors": errors},
         )
     old_status = _enum_str(workflow.status)
+    existing_version = await WorkflowVersion.filter(
+        workflow_id=workflow.id, version=workflow.version
+    ).first()
+    if not existing_version:
+        await WorkflowVersion.create(
+            workflow_id=workflow.id,
+            version=workflow.version,
+            definition=workflow.definition,
+            variables=workflow.variables,
+            trigger_type=workflow.trigger_type,
+            trigger_config=workflow.trigger_config,
+            description=t("workflow_published_version_desc"),
+            created_by=ctx.user,
+        )
     workflow.status = WorkflowStatus.PUBLISHED
-    workflow.version = (workflow.version or 1) + 1
-    await workflow.save(update_fields=["status", "version"])
+    await workflow.save(update_fields=["status"])
     await AuditLogService.log(
         user=ctx.user,
         action="publish_workflow",
@@ -1129,7 +1158,7 @@ async def _prepare_delete_workflow_approval(
     args: dict[str, Any], ctx: BotPlatformToolContext
 ) -> BotPlatformApprovalPlan:
     workflow_id = _parse_uuid(args.get("workflow_id"), field_name="workflow_id")
-    workflow = await check_workflow_access(workflow_id, ctx.user)
+    workflow = await check_workflow_access(workflow_id, ctx.user, require_write=True)
     return BotPlatformApprovalPlan(
         team_id=workflow.team_id,
         preview={"workflow_id": str(workflow.id), "name": workflow.name},
@@ -1140,7 +1169,7 @@ async def _exec_delete_workflow(
     args: dict[str, Any], ctx: BotPlatformToolContext
 ) -> str:
     workflow_id = _parse_uuid(args.get("workflow_id"), field_name="workflow_id")
-    workflow = await check_workflow_access(workflow_id, ctx.user)
+    workflow = await check_workflow_access(workflow_id, ctx.user, require_write=True)
     audit_before = AuditLogService.snapshot(workflow, "workflow")
     payload = {"success": True, "workflow_id": str(workflow.id), "name": workflow.name}
     await AuditLogService.log(

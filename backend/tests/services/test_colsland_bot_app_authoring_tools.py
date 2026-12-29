@@ -125,6 +125,7 @@ async def test_agent_authoring_lifecycle_and_bot_protection():
             permissions=(
                 "team:read",
                 "agent:read",
+                "agent:update",
                 "agent:publish",
                 "agent:delete",
             ),
@@ -350,6 +351,7 @@ async def test_workflow_authoring_lifecycle_and_validation():
             permissions=(
                 "team:read",
                 "workflow:read",
+                "workflow:update",
                 "workflow:publish",
                 "workflow:delete",
             ),
@@ -570,6 +572,14 @@ async def test_workflow_authoring_lifecycle_and_validation():
                 call_id="pub-wf-1",
             )
             assert pub["status"] == WorkflowStatus.PUBLISHED.value
+            from app.models.workflow import WorkflowVersion
+
+            wf_after_pub = await Workflow.get(id=wf_id)
+            snap = await WorkflowVersion.filter(
+                workflow_id=wf_id, version=wf_after_pub.version
+            ).first()
+            assert snap is not None
+            assert snap.definition == wf_after_pub.definition
 
         with patch(
             "app.services.colsland_bot_app_authoring_tools._validate_workflow_definition",
@@ -595,5 +605,179 @@ async def test_workflow_authoring_lifecycle_and_validation():
         )
         assert deleted["success"] is True
         assert await Workflow.get_or_none(id=wf_id) is None
+    finally:
+        await Tortoise.close_connections()
+
+
+@pytest.mark.anyio
+async def test_authoring_write_permission_boundaries_and_version_snapshots():
+    from app.models.agent import AgentVisibility
+    from app.models.workflow import WorkflowVersion, WorkflowVisibility
+
+    await _init_db()
+    try:
+        owner = await _create_user(
+            "app_owner",
+            permissions=(
+                "team:read",
+                "agent:read",
+                "agent:update",
+                "agent:publish",
+                "agent:delete",
+                "workflow:read",
+                "workflow:update",
+                "workflow:publish",
+                "workflow:delete",
+            ),
+        )
+        member = await _create_user(
+            "team_member",
+            permissions=(
+                "team:read",
+                "agent:read",
+                "agent:update",
+                "agent:publish",
+                "agent:delete",
+                "workflow:read",
+                "workflow:update",
+                "workflow:publish",
+                "workflow:delete",
+            ),
+        )
+        _, owner_bot = await ensure_colsland_bot(owner)
+        _, member_bot = await ensure_colsland_bot(member)
+        team = await Team.create(
+            id=uuid4(), name="Boundary Team", description="", owner=owner
+        )
+        await TeamMember.create(id=uuid4(), team=team, user=owner, role="owner")
+        await TeamMember.create(id=uuid4(), team=team, user=member, role="member")
+
+        team_agent = await Agent.create(
+            id=uuid4(),
+            team=team,
+            name="Owner Team Agent",
+            created_by=owner,
+            status=AgentStatus.DRAFT,
+            visibility=AgentVisibility.TEAM,
+            is_colsland_bot=False,
+        )
+        team_wf = await Workflow.create(
+            id=uuid4(),
+            team=team,
+            name="Owner Team WF",
+            created_by=owner,
+            status=WorkflowStatus.DRAFT,
+            visibility=WorkflowVisibility.TEAM,
+            version=1,
+            definition={
+                "nodes": [
+                    {
+                        "id": "n_end",
+                        "type": "answer",
+                        "data": {"label": "V1", "config": {}},
+                    }
+                ],
+                "edges": [],
+            },
+        )
+
+        # Ordinary team member cannot update/publish/unpublish/delete owner's TEAM agent.
+        for tool_name, payload in (
+            ("platform_update_agent", {"agent_id": str(team_agent.id), "name": "X"}),
+            ("platform_publish_agent", {"agent_id": str(team_agent.id)}),
+            ("platform_unpublish_agent", {"agent_id": str(team_agent.id)}),
+            ("platform_delete_agent", {"agent_id": str(team_agent.id)}),
+        ):
+            res = json.loads(
+                await execute_colsland_bot_platform_tool(
+                    tool_name, payload, agent=member_bot, user=member
+                )
+            )
+            assert "error" in res
+
+        # Ordinary team member cannot update/node-edit/publish/delete owner's TEAM workflow.
+        for tool_name, payload in (
+            (
+                "platform_update_workflow_meta",
+                {"workflow_id": str(team_wf.id), "name": "X"},
+            ),
+            (
+                "platform_update_workflow_node",
+                {
+                    "workflow_id": str(team_wf.id),
+                    "node_id": "n_end",
+                    "label": "Tampered",
+                },
+            ),
+            ("platform_publish_workflow", {"workflow_id": str(team_wf.id)}),
+            ("platform_delete_workflow", {"workflow_id": str(team_wf.id)}),
+        ):
+            res = json.loads(
+                await execute_colsland_bot_platform_tool(
+                    tool_name, payload, agent=member_bot, user=member
+                )
+            )
+            assert "error" in res
+
+        # Owner publishes v1, edits node (bumps to v2), publishes v2 -> both snapshots saved.
+        with patch(
+            "app.services.colsland_bot_app_authoring_tools._validate_workflow_definition",
+            new=AsyncMock(return_value=[]),
+        ):
+            pub1 = await _approve_and_resume(
+                "platform_publish_workflow",
+                {"workflow_id": str(team_wf.id)},
+                agent=owner_bot,
+                user=owner,
+                call_id="pub-v1",
+            )
+            assert pub1["version"] == 1
+            snap1 = await WorkflowVersion.filter(
+                workflow_id=team_wf.id, version=1
+            ).first()
+            assert snap1 is not None
+            assert snap1.definition["nodes"][0]["data"]["label"] == "V1"
+
+            # Publishing unchanged v1 does not duplicate snapshot.
+            pub1_again = await _approve_and_resume(
+                "platform_publish_workflow",
+                {"workflow_id": str(team_wf.id)},
+                agent=owner_bot,
+                user=owner,
+                call_id="pub-v1-again",
+            )
+            assert pub1_again["version"] == 1
+            assert (
+                await WorkflowVersion.filter(workflow_id=team_wf.id, version=1).count()
+                == 1
+            )
+
+            upd = json.loads(
+                await execute_colsland_bot_platform_tool(
+                    "platform_update_workflow_node",
+                    {
+                        "workflow_id": str(team_wf.id),
+                        "node_id": "n_end",
+                        "label": "V2",
+                    },
+                    agent=owner_bot,
+                    user=owner,
+                )
+            )
+            assert upd["success"] is True
+
+            pub2 = await _approve_and_resume(
+                "platform_publish_workflow",
+                {"workflow_id": str(team_wf.id)},
+                agent=owner_bot,
+                user=owner,
+                call_id="pub-v2",
+            )
+            assert pub2["version"] == 2
+            snap2 = await WorkflowVersion.filter(
+                workflow_id=team_wf.id, version=2
+            ).first()
+            assert snap2 is not None
+            assert snap2.definition["nodes"][0]["data"]["label"] == "V2"
     finally:
         await Tortoise.close_connections()

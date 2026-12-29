@@ -5263,6 +5263,9 @@ msgstr "Task failed: {title}"
 msgid "bot_activity_notify_batch_completed"
 msgstr "{count} background tasks finished"
 
+msgid "bot_activity_workflow_steer_unsupported"
+msgstr "Cannot steer a running workflow activity; cancel it or wait until it finishes."
+
 msgid "invalid_request"
 msgstr "Invalid request"
 

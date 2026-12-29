@@ -390,7 +390,21 @@ async def dispatch_bot_activity(
                 msg_key="validation_error",
                 status_code=400,
             )
+        from app.api.deps import user_has_global_permission
         from app.api.workflow_access import check_workflow_access
+
+        if not getattr(user, "is_superuser", False):
+            if callable(getattr(user, "fetch_related", None)) and not getattr(
+                getattr(user, "roles", None), "_fetched", False
+            ):
+                await user.fetch_related("roles__permissions")
+            if not user_has_global_permission(user, "workflow:run"):
+                raise BusinessError(
+                    code=ResponseCode.PERMISSION_DENIED,
+                    msg_key="operation_not_permitted",
+                    status_code=403,
+                    permission="workflow:run",
+                )
 
         workflow = await check_workflow_access(target_id, user)
         if workflow.status != WorkflowStatus.PUBLISHED:
@@ -505,9 +519,15 @@ async def dispatch_bot_activity(
         from app.schemas.agent import ChatRequest
         from app.services.agent_submission import submit_chat_run
 
+        source_images, source_file_urls = await _load_source_message_attachments(
+            source_message_id=source_message_id,
+            bot_conversation_id=bot_conversation_id,
+        )
         chat_req = ChatRequest(
             message=instruction,
             conversation_id=worker_conv.id,
+            images=source_images,
+            file_urls=source_file_urls,
         )
         try:
             submission = await submit_chat_run(
@@ -621,7 +641,17 @@ async def steer_bot_activity(
             )
             return {"mode": "steered", "activity": serialize_bot_activity(activity)}
 
-    # Already terminal (or workflow run): reuse the SAME BotActivity record and
+    if (
+        activity.status not in TERMINAL_BOT_ACTIVITY_STATUSES
+        and activity.underlying_run_type == "workflow_run"
+    ):
+        raise BusinessError(
+            code=ResponseCode.VALIDATION_ERROR,
+            msg_key="bot_activity_workflow_steer_unsupported",
+            status_code=400,
+        )
+
+    # Already terminal (or finished workflow run): reuse the SAME BotActivity record and
     # its isolated worker conversation so full history, tool outputs, discovered
     # tools, sandbox state, and prompt cache are preserved in place.
     active_count = await BotActivity.filter(
@@ -1054,6 +1084,120 @@ async def _enqueue_callback(activity: BotActivity) -> None:
         )
 
 
+def _callback_target_key(item: BotActivity) -> tuple[str, int]:
+    return (str(item.id), int(item.worker_generation or 0))
+
+
+def _serialize_callback_targets(items: list[BotActivity]) -> list[dict[str, Any]]:
+    return [
+        {
+            "activity_id": str(item.id),
+            "worker_generation": int(item.worker_generation or 0),
+        }
+        for item in items
+    ]
+
+
+def _extract_covered_callback_keys(msg: Message) -> set[tuple[str, int]]:
+    refs = getattr(msg, "linked_activity_refs", None)
+    if isinstance(refs, list) and refs:
+        return {
+            (str(entry["activity_id"]), int(entry.get("worker_generation", 0)))
+            for entry in refs
+            if isinstance(entry, dict) and entry.get("activity_id")
+        }
+    if msg.linked_activity_id is not None:
+        return {(str(msg.linked_activity_id), 0)}
+    return set()
+
+
+async def _find_covered_callback_messages(
+    bot_conversation_id: UUID,
+    items: list[BotActivity],
+) -> dict[UUID, Message]:
+    """Return mapping of activity_id -> existing task_callback Message covering (id, generation)."""
+    query = Message.filter(
+        conversation_id=bot_conversation_id,
+        origin="task_callback",
+    )
+    finished_times = [
+        item.finished_at for item in items if item.finished_at is not None
+    ]
+    if len(finished_times) == len(items):
+        query = query.filter(created_at__gte=min(finished_times))
+    candidates = await query.order_by("-created_at").limit(50)
+
+    matched: dict[UUID, Message] = {}
+    remaining = list(items)
+    for msg in candidates:
+        covered = _extract_covered_callback_keys(msg)
+        if not covered:
+            continue
+        has_explicit_refs = isinstance(
+            getattr(msg, "linked_activity_refs", None), list
+        ) and bool(msg.linked_activity_refs)
+        next_remaining: list[BotActivity] = []
+        for item in remaining:
+            key = _callback_target_key(item)
+            if key in covered and (
+                has_explicit_refs
+                or item.finished_at is None
+                or msg.created_at is None
+                or msg.created_at >= item.finished_at
+            ):
+                matched[item.id] = msg
+            else:
+                next_remaining.append(item)
+        remaining = next_remaining
+        if not remaining:
+            break
+    return matched
+
+
+async def _load_source_message_attachments(
+    *,
+    source_message_id: UUID | None,
+    bot_conversation_id: UUID,
+) -> tuple[list[Any], list[Any]]:
+    """Load validated attachment refs from the dispatching message for worker handoff.
+
+    Drops primary-conversation ``asset_ref`` values so ``submit_chat_run`` re-authorizes
+    every durable ``asset_id`` and mints fresh scope refs bound to the worker conversation.
+    """
+    if source_message_id is None:
+        return [], []
+    source_msg = await Message.get_or_none(
+        id=source_message_id,
+        conversation_id=bot_conversation_id,
+    )
+    if source_msg is None:
+        return [], []
+
+    from app.schemas.agent import FileUrl, ImageContent
+
+    images: list[ImageContent] = []
+    for raw in source_msg.images or []:
+        if not isinstance(raw, dict):
+            continue
+        cleaned = {k: v for k, v in raw.items() if k != "asset_ref"}
+        try:
+            images.append(ImageContent.model_validate(cleaned))
+        except Exception:
+            continue
+
+    file_urls: list[FileUrl] = []
+    for raw in source_msg.file_urls or []:
+        if not isinstance(raw, dict):
+            continue
+        cleaned = {k: v for k, v in raw.items() if k != "asset_ref"}
+        try:
+            file_urls.append(FileUrl.model_validate(cleaned))
+        except Exception:
+            continue
+
+    return images, file_urls
+
+
 class BotTimelineInjector:
     """Unified idempotent injector for writing async events into Bot timeline.
 
@@ -1075,8 +1219,7 @@ class BotTimelineInjector:
         duration_ms: int | None = None,
         notify_title: str | None = None,
         notify_content: str | None = None,
-        dedupe_activity_ids: list[UUID] | None = None,
-        dedupe_since: Any = None,
+        callback_targets: list[dict[str, Any]] | None = None,
     ) -> Message:
         async with in_transaction() as conn:
             conversation = (
@@ -1088,20 +1231,27 @@ class BotTimelineInjector:
             if conversation is None:
                 raise LookupError(f"Bot conversation {bot_conversation_id} not found")
 
-            if origin == "task_callback" and (
-                dedupe_activity_ids or linked_activity_id
-            ):
-                ids = dedupe_activity_ids or [linked_activity_id]
-                existing_query = Message.filter(
-                    conversation_id=bot_conversation_id,
-                    origin="task_callback",
-                    linked_activity_id__in=ids,
-                ).using_db(conn)
-                if dedupe_since is not None:
-                    existing_query = existing_query.filter(created_at__gte=dedupe_since)
-                existing_msg = await existing_query.order_by("-created_at").first()
-                if existing_msg is not None:
-                    return existing_msg
+            if origin == "task_callback" and callback_targets:
+                target_keys = {
+                    (str(entry["activity_id"]), int(entry.get("worker_generation", 0)))
+                    for entry in callback_targets
+                    if isinstance(entry, dict) and entry.get("activity_id")
+                }
+                if target_keys:
+                    existing_candidates = (
+                        await Message.filter(
+                            conversation_id=bot_conversation_id,
+                            origin="task_callback",
+                        )
+                        .using_db(conn)
+                        .order_by("-created_at")
+                        .limit(50)
+                    )
+                    for existing_msg in existing_candidates:
+                        if target_keys.issubset(
+                            _extract_covered_callback_keys(existing_msg)
+                        ):
+                            return existing_msg
 
             last_msg = (
                 await Message.filter(
@@ -1124,6 +1274,7 @@ class BotTimelineInjector:
                 round_status=MessageRoundStatus.COMPLETED,
                 origin=origin,
                 linked_activity_id=linked_activity_id,
+                linked_activity_refs=callback_targets,
                 model_used=model_used,
                 token_usage=token_usage,
                 duration_ms=duration_ms,
@@ -1435,77 +1586,88 @@ async def deliver_bot_activity_callbacks(
         )
 
     user_id = pending[0].user_id
-    linked_id: UUID | None = pending[0].id
-    dedupe_since = min(
-        (item.finished_at for item in pending if item.finished_at is not None),
-        default=None,
-    )
+    remaining_items: list[BotActivity] = list(pending)
+    delivered_count = 0
 
     try:
-        # If a previous worker crashed after injecting the timeline message but
-        # before marking the activities delivered, reuse that message directly.
-        existing_query = Message.filter(
-            conversation_id=bot_conversation_id,
-            origin="task_callback",
-            linked_activity_id__in=pending_ids,
+        # Match existing task_callback messages by (activity_id, worker_generation).
+        # Only already-covered activities reuse their prior message; uncovered
+        # activities in the same claimed batch still get synthesized and delivered.
+        matched = await _find_covered_callback_messages(bot_conversation_id, pending)
+        if matched:
+            covered_items = [item for item in pending if item.id in matched]
+            remaining_items = [item for item in pending if item.id not in matched]
+            for covered_item in covered_items:
+                covered_msg = matched[covered_item.id]
+                await BotActivity.filter(id=covered_item.id).update(
+                    callback_status=BotActivityCallbackStatus.DELIVERED,
+                    card_message_id=covered_msg.id,
+                    updated_at=now_utc(),
+                )
+                covered_item.callback_status = BotActivityCallbackStatus.DELIVERED
+                covered_item.card_message_id = covered_msg.id
+                await publish_bot_activity_event(
+                    user_id,
+                    bot_conversation_id,
+                    "activity_patch",
+                    serialize_bot_activity(covered_item),
+                )
+                delivered_count += 1
+
+        if not remaining_items:
+            return delivered_count
+
+        from app.core.i18n import resolve_language, t
+
+        owner = await User.get_or_none(id=user_id)
+        user_locale = await resolve_language(
+            getattr(owner, "locale", None) if owner is not None else None
         )
-        if dedupe_since is not None:
-            existing_query = existing_query.filter(created_at__gte=dedupe_since)
-        existing_msg = await existing_query.order_by("-created_at").first()
-        if existing_msg is not None:
-            msg = existing_msg
+        if len(remaining_items) == 1:
+            item = remaining_items[0]
+            msg_key = (
+                "bot_activity_notify_completed"
+                if item.status == BotActivityStatus.COMPLETED
+                else "bot_activity_notify_failed"
+            )
+            notify_title = t(msg_key, lang=user_locale, title=item.title)
         else:
-            from app.core.i18n import resolve_language, t
-
-            owner = await User.get_or_none(id=user_id)
-            user_locale = await resolve_language(
-                getattr(owner, "locale", None) if owner is not None else None
-            )
-            if len(pending) == 1:
-                item = pending[0]
-                msg_key = (
-                    "bot_activity_notify_completed"
-                    if item.status == BotActivityStatus.COMPLETED
-                    else "bot_activity_notify_failed"
-                )
-                notify_title = t(msg_key, lang=user_locale, title=item.title)
-            else:
-                notify_title = t(
-                    "bot_activity_notify_batch_completed",
-                    lang=user_locale,
-                    count=len(pending),
-                )
-
-            (
-                content,
-                model_used,
-                token_usage,
-                duration_ms,
-            ) = await synthesize_coordinator_callback_reply(
-                user_id=user_id,
-                bot_conversation_id=bot_conversation_id,
-                pending=pending,
-            )
-            msg = await BotTimelineInjector.inject_message(
-                bot_conversation_id=bot_conversation_id,
-                user_id=user_id,
-                content=content,
-                origin="task_callback",
-                linked_activity_id=linked_id,
-                model_used=model_used,
-                token_usage=token_usage,
-                duration_ms=duration_ms,
-                notify_title=notify_title,
-                dedupe_activity_ids=pending_ids,
-                dedupe_since=dedupe_since,
+            notify_title = t(
+                "bot_activity_notify_batch_completed",
+                lang=user_locale,
+                count=len(remaining_items),
             )
 
-        await BotActivity.filter(id__in=pending_ids).update(
+        (
+            content,
+            model_used,
+            token_usage,
+            duration_ms,
+        ) = await synthesize_coordinator_callback_reply(
+            user_id=user_id,
+            bot_conversation_id=bot_conversation_id,
+            pending=remaining_items,
+        )
+        remaining_ids = [item.id for item in remaining_items]
+        msg = await BotTimelineInjector.inject_message(
+            bot_conversation_id=bot_conversation_id,
+            user_id=user_id,
+            content=content,
+            origin="task_callback",
+            linked_activity_id=remaining_items[0].id,
+            model_used=model_used,
+            token_usage=token_usage,
+            duration_ms=duration_ms,
+            notify_title=notify_title,
+            callback_targets=_serialize_callback_targets(remaining_items),
+        )
+
+        await BotActivity.filter(id__in=remaining_ids).update(
             callback_status=BotActivityCallbackStatus.DELIVERED,
             card_message_id=msg.id,
             updated_at=now_utc(),
         )
-        for delivered_item in pending:
+        for delivered_item in remaining_items:
             delivered_item.callback_status = BotActivityCallbackStatus.DELIVERED
             delivered_item.card_message_id = msg.id
             await publish_bot_activity_event(
@@ -1514,12 +1676,14 @@ async def deliver_bot_activity_callbacks(
                 "activity_patch",
                 serialize_bot_activity(delivered_item),
             )
-        return len(pending_ids)
+        return delivered_count + len(remaining_ids)
     except Exception:
-        await BotActivity.filter(id__in=pending_ids).update(
-            callback_status=BotActivityCallbackStatus.PENDING,
-            updated_at=now_utc(),
-        )
+        rollback_ids = [item.id for item in remaining_items]
+        if rollback_ids:
+            await BotActivity.filter(id__in=rollback_ids).update(
+                callback_status=BotActivityCallbackStatus.PENDING,
+                updated_at=now_utc(),
+            )
         raise
 
 

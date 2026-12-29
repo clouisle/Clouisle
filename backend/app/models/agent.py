@@ -509,6 +509,10 @@ class Message(models.Model):
         index=True,
         description="Optional BotActivity ID associated with this message",
     )
+    linked_activity_refs: list[dict] | None = fields.JSONField(  # type: ignore[assignment]
+        null=True,
+        description="Callback coverage list of {activity_id, worker_generation} items",
+    )
 
     # Reasoning content (for assistant messages with chain-of-thought)
     reasoning_content = fields.TextField(

@@ -45,6 +45,11 @@ async def init_bot_activity_schema() -> None:
                     'ALTER TABLE messages ADD COLUMN "linked_activity_id" CHAR(36)'
                 )
                 logger.info("Added messages.linked_activity_id")
+            if "linked_activity_refs" not in names:
+                await connection.execute_query(
+                    'ALTER TABLE messages ADD COLUMN "linked_activity_refs" TEXT'
+                )
+                logger.info("Added messages.linked_activity_refs")
 
             await connection.execute_query(
                 "CREATE INDEX IF NOT EXISTS idx_messages_linked_activity_id "
@@ -93,6 +98,13 @@ async def init_bot_activity_schema() -> None:
             """
             ALTER TABLE IF EXISTS messages
                 ADD COLUMN IF NOT EXISTS linked_activity_id UUID
+            """,
+        )
+        await execute_startup_migration_query(
+            connection,
+            """
+            ALTER TABLE IF EXISTS messages
+                ADD COLUMN IF NOT EXISTS linked_activity_refs JSONB
             """,
         )
         await execute_startup_migration_query(

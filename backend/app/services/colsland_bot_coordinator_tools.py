@@ -14,8 +14,11 @@ import logging
 from typing import Any
 from uuid import UUID
 
+from tortoise.expressions import Q
+
+from app.api.workflow_access import workflow_read_visibility_filter
 from app.core.i18n import t
-from app.models.agent import Agent, AgentStatus
+from app.models.agent import Agent, AgentStatus, AgentVisibility
 from app.models.bot_activity import BotActivityKind, BotActivityTargetType
 from app.models.user import TeamMember, User
 from app.models.workflow import Workflow, WorkflowStatus
@@ -363,11 +366,26 @@ async def execute_coordinator_tool(
             agents_list: list[dict[str, Any]] = []
             workflows_list: list[dict[str, Any]] = []
             if team_ids:
-                agents = await Agent.filter(
+                agent_query = Agent.filter(
                     team_id__in=team_ids,
                     is_colsland_bot=False,
                     status=AgentStatus.PUBLISHED,
-                ).limit(30)
+                )
+                if not getattr(user, "is_superuser", False):
+                    agent_query = agent_query.filter(
+                        Q(
+                            visibility__in=[
+                                AgentVisibility.TEAM,
+                                AgentVisibility.PUBLIC,
+                            ]
+                        )
+                        | Q(created_by_id=user.id, visibility=AgentVisibility.PRIVATE)
+                        | Q(
+                            created_by_id__isnull=True,
+                            visibility=AgentVisibility.PRIVATE,
+                        )
+                    )
+                agents = await agent_query.limit(30)
                 for ag in agents:
                     if (
                         keyword
@@ -382,10 +400,14 @@ async def execute_coordinator_tool(
                             "description": (ag.description or "")[:160],
                         }
                     )
-                workflows = await Workflow.filter(
+                wf_query = Workflow.filter(
                     team_id__in=team_ids,
                     status=WorkflowStatus.PUBLISHED,
-                ).limit(30)
+                )
+                wf_vis_filter = await workflow_read_visibility_filter(user)
+                if wf_vis_filter is not None:
+                    wf_query = wf_query.filter(wf_vis_filter)
+                workflows = await wf_query.limit(30)
                 for wf in workflows:
                     if (
                         keyword
