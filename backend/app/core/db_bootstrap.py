@@ -158,6 +158,7 @@ async def run_bootstrap_steps() -> None:
         init_colsland_todo_optional_assignee,
         init_colsland_todo_personal_scope,
         init_colsland_bot_fields,
+        enable_colsland_bot_memory_and_attachments,
         init_im_rich_media_columns,
         init_agent_run_fields,
         init_observability_run_error_index,
@@ -345,6 +346,11 @@ async def run_bootstrap_steps() -> None:
         requires=("agents",),
     )
     await required(
+        "Colsland bot memory and attachments backfill",
+        enable_colsland_bot_memory_and_attachments,
+        requires=("agents",),
+    )
+    await required(
         "Agent media generation fields migration",
         init_agent_media_generation_fields,
         requires=("agents",),
@@ -440,6 +446,12 @@ async def run_bootstrap_steps() -> None:
         requires=("project_assets", "project_documents", "project_document_media"),
     )
 
+    # Existing conversations and messages tables need the new Bot activity
+    # columns before Tortoise emits column comments/indexes in generate_schemas.
+    from app.core.bot_activity_migration import init_bot_activity_schema
+
+    await init_bot_activity_schema()
+
     # Generate schemas
     await Tortoise.generate_schemas()
 
@@ -504,6 +516,10 @@ async def run_bootstrap_steps() -> None:
     )
 
     await init_message_output_truncated()
+
+    from app.core.bot_activity_migration import init_bot_activity_schema
+
+    await init_bot_activity_schema()
 
     # Retired designated-user/team-role approval gates can never become caller
     # confirmation or an implicit allow. Preserve every policy and historical

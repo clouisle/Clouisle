@@ -128,6 +128,9 @@ python main.py worker -c 8 -Q default,agent,knowledge,workflow
 
 # Or in docker-compose.yml
 command: python main.py worker -c 8 -Q default,agent,knowledge,workflow
+
+# Bot worker consumes bot_coordinator and bot_callback in one pool
+python main.py bot -c 8
 ```
 
 ## Horizontal Scaling
@@ -652,12 +655,17 @@ celery_app.conf.task_routes = {
     'app.tasks.api_key.*': {'queue': 'default'},
     'app.tasks.password_expiration.*': {'queue': 'default'},
     'app.tasks.agent.*': {'queue': 'agent'},
+    'app.tasks.bot_activity.*': {'queue': 'bot_callback'},
     'app.tasks.memory.*': {'queue': 'default'},
+    # bot_coordinator is not statically routed: Colsland Bot L1 coordinator runs
+    # select it dynamically in agent_submission.py via payload['celery_queue'].
     # ... (see backend/app/core/celery.py for the complete route table)
 }
 
-# The supplied worker service consumes all four main queues:
+# The supplied worker service consumes the four general queues:
 #   python main.py worker -c 4 -Q default,agent,knowledge,workflow
+# The supplied bot-worker service consumes bot_coordinator and bot_callback:
+#   python main.py bot -c 4
 # The sandbox-worker service consumes sandbox plus its own affinity queue:
 #   python main.py sandbox-worker -c ${SANDBOX_WORKER_CONCURRENCY:-1}
 ```
@@ -666,15 +674,16 @@ celery_app.conf.task_routes = {
 
 **Multiple Compose workers:**
 
-The supplied Compose `sandbox-worker` uses one named local volume; do not scale it because Compose would mount the same disk into every replica. Scale the ordinary Celery workers directly:
+The supplied Compose `sandbox-worker` uses one named local volume; do not scale it because Compose would mount the same disk into every replica. Scale the ordinary Celery workers and the stateless Bot worker directly:
 
 ```bash
 docker compose up -d --scale worker=3
+docker compose up -d --scale bot-worker=2
 ```
 
 For additional sandbox workers, provision a separate local volume and identity for each worker (or run one Compose project per host with a unique `SANDBOX_NODE_ID` and project-scoped volume), and connect them to the same broker. Never share one worker disk/identity across replicas. For Docker Swarm, use a separate stack file with per-task storage and deploy it with `docker stack deploy`; ordinary `docker compose up` ignores Swarm `deploy.replicas` keys.
 
-Knowledge-base, agent, and workflow tasks use the `knowledge`, `agent`, and `workflow` queues on the worker service. Stateless sandbox jobs use the shared `sandbox` queue; session jobs use their owner's dedicated queue after the first job claims that worker. Each disk gets a persisted worker identity; `SANDBOX_NODE_ID` defaults to hostname and should be unique per host. A same-disk supervised Celery restart can restore the last committed checkpoint. If the original storage remains unavailable through bounded recovery, the runtime may bind a prepared fresh workspace on another ready worker and report `WORKSPACE_RESET`; uncheckpointed state is lost and old jobs are not automatically replayed. Adding workers increases capacity for new sessions, not ordinary migration of existing sessions.
+Knowledge-base, agent, and workflow tasks use the `knowledge`, `agent`, and `workflow` queues on the worker service. Colsland Bot coordinator runs dynamically use `bot_coordinator`, and `app.tasks.bot_activity.*` tasks use `bot_callback`; both are consumed together by the `bot-worker` service (`python main.py bot -c 4`) and share that worker's concurrency slots. Stateless sandbox jobs use the shared `sandbox` queue; session jobs use their owner's dedicated queue after the first job claims that worker. Each disk gets a persisted worker identity; `SANDBOX_NODE_ID` defaults to hostname and should be unique per host. A same-disk supervised Celery restart can restore the last committed checkpoint. If the original storage remains unavailable through bounded recovery, the runtime may bind a prepared fresh workspace on another ready worker and report `WORKSPACE_RESET`; uncheckpointed state is lost and old jobs are not automatically replayed. Adding workers increases capacity for new sessions, not ordinary migration of existing sessions.
 
 ## Vector Database Scaling
 

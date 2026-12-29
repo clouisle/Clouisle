@@ -23,6 +23,9 @@ from ..volcengine_client import VolcengineClient
 from .base import BaseImageAdapter
 
 _VOLCENGINE_IMAGE_EXTRA_KEYS = {
+    "background",
+    "layer_decomposition",
+    "layer_decomposition_options",
     "optimize_prompt_options",
     "output_format",
     "response_format",
@@ -30,6 +33,7 @@ _VOLCENGINE_IMAGE_EXTRA_KEYS = {
     "sequential_image_generation_options",
     "watermark",
 }
+_SINGLE_IMAGE_MODEL_MARKERS = ("seedream-5-5", "seedream-5-0-pro", "seedream-5-0-flash")
 
 
 class VolcengineImageAdapter(BaseImageAdapter):
@@ -40,13 +44,24 @@ class VolcengineImageAdapter(BaseImageAdapter):
         self.client = VolcengineClient(model_config)
         self.model_id = model_config.model_id
         self.provider = "volcengine"
+        self.single_image_model = any(
+            marker in self.model_id.lower() for marker in _SINGLE_IMAGE_MODEL_MARKERS
+        )
 
     async def generate(
         self, request: ImageGenerationRequest
     ) -> ImageGenerationResponse:
         payload = self._build_payload(request)
-        data = await self.client.generate_image(payload)
-        return self._parse_response(data, payload)
+        count = (
+            request.num_images
+            if self.single_image_model and not payload.get("layer_decomposition")
+            else 1
+        )
+        images: list[GeneratedImage] = []
+        for _ in range(count):
+            data = await self.client.generate_image(payload)
+            images.extend(self._parse_response(data, payload).images)
+        return ImageGenerationResponse(images=images, model=self.model_id)
 
     def _build_payload(self, request: ImageGenerationRequest) -> dict[str, Any]:
         payload: dict[str, Any] = {
@@ -75,7 +90,7 @@ class VolcengineImageAdapter(BaseImageAdapter):
             field_name="seed",
             param_key="seed",
         )
-        if seed is not None:
+        if seed is not None and not self.single_image_model:
             payload["seed"] = seed
 
         if request.images:
@@ -94,6 +109,13 @@ class VolcengineImageAdapter(BaseImageAdapter):
         if response_format not in {"url", "b64_json"}:
             self._invalid_parameter("response_format")
         payload["response_format"] = response_format
+
+        if self.single_image_model:
+            payload.pop("sequential_image_generation", None)
+            payload.pop("sequential_image_generation_options", None)
+            if payload.get("background") == "transparent":
+                payload.setdefault("output_format", "png")
+            return payload
 
         sequential_mode = payload.get(
             "sequential_image_generation",
@@ -127,7 +149,8 @@ class VolcengineImageAdapter(BaseImageAdapter):
         if not isinstance(raw_images, list):
             raw_images = []
 
-        default_format = str(payload.get("output_format") or "jpeg")
+        model_format = "png" if "seedream-5-5" in self.model_id.lower() else "jpeg"
+        default_format = str(payload.get("output_format") or model_format)
         images: list[GeneratedImage] = []
         for item in raw_images:
             if not isinstance(item, dict):
@@ -141,14 +164,15 @@ class VolcengineImageAdapter(BaseImageAdapter):
             if not url and not base64_image:
                 continue
             seed = item.get("seed")
+            output_format = item.get("output_format") or infer_format(
+                url, default_format
+            )
             images.append(
                 GeneratedImage(
                     image=ImageContent(
                         url=url,
                         base64=base64_image,
-                        format=infer_format(url, default_format)
-                        if url
-                        else default_format,
+                        format=output_format,
                     ),
                     revised_prompt=item.get("revised_prompt"),
                     seed=seed if isinstance(seed, int) else None,

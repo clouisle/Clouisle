@@ -67,8 +67,10 @@ _OCR_BLOCK_TYPES = get_args(OCRBlockType)
 
 def _as_block_type(raw: Any) -> OCRBlockType:
     """Keep known block kinds and fall back to plain text."""
-    if isinstance(raw, str) and raw in _OCR_BLOCK_TYPES:
-        return cast(OCRBlockType, raw)
+    if isinstance(raw, str):
+        kind = {"image": "figure", "equation": "formula"}.get(raw, raw)
+        if kind in _OCR_BLOCK_TYPES:
+            return cast(OCRBlockType, kind)
     return "text"
 
 
@@ -79,13 +81,17 @@ def _as_block(raw: Any) -> OCRBlock | None:
     if text is None:
         text = raw.get("content")
     block_type = raw.get("type")
+    confidence = raw.get("confidence")
+    confidence_scores = raw.get("confidence_scores")
+    if confidence is None and isinstance(confidence_scores, dict):
+        confidence = confidence_scores.get("average_content_confidence_score")
     return OCRBlock(
         type=_as_block_type(block_type),
         text=str(text) if text is not None else None,
         # Mistral reports the four corner fields directly on the block; the
         # nested forms stay supported for gateways that reshape the payload.
         bbox=_as_bbox(raw.get("bbox") or raw.get("bounding_box") or raw),
-        confidence=_as_confidence(raw.get("confidence")),
+        confidence=_as_confidence(confidence),
     )
 
 
@@ -164,11 +170,10 @@ class MistralOCRAdapter(BaseOCRAdapter):
         payload: dict[str, Any] = {
             "model": request.model or str(self.model_config.model_id),
             "document": _as_source_chunk(request.source),
+            "include_blocks": request.include_blocks,
         }
         if request.pages:
             payload["pages"] = request.pages
-        if request.include_blocks:
-            payload["include_blocks"] = True
         return payload
 
     def _parse_response(self, data: dict[str, Any], request: OCRRequest) -> OCRResponse:

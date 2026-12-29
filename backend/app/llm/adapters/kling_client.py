@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import asyncio
 from typing import Any
+from urllib.parse import urlencode
 
 import httpx2
 
@@ -18,6 +19,7 @@ from app.llm.errors import (
     RateLimitError,
     TaskNotFoundError,
 )
+from app.models.model import ModelProvider, ModelType, get_effective_model_base_url
 
 
 class KlingClient:
@@ -29,7 +31,14 @@ class KlingClient:
         self.model_id = model_config.model_id
         self.api_key = model_config.api_key
         self.config = getattr(model_config, "config", None) or {}
-        self.base_url = (model_config.base_url or "https://api.klingai.com").rstrip("/")
+        base_url = get_effective_model_base_url(
+            ModelProvider.KLING,
+            ModelType.TEXT_TO_VIDEO,
+            model_config.base_url,
+            self.model_id,
+        )
+        assert base_url is not None
+        self.base_url = base_url.rstrip("/")
         self.timeout = float(self.config.get("timeout", 180))
         self.poll_interval = max(float(self.config.get("poll_interval_seconds", 5)), 1)
         self.task_timeout = max(float(self.config.get("task_timeout_seconds", 300)), 5)
@@ -118,7 +127,14 @@ class KlingClient:
                 model=self.model_id,
             )
 
-        return response.json()
+        data = response.json()
+        if data.get("code", 0) not in {0, "0"}:
+            raise ProviderError(
+                message=data.get("message") or t("kling_api_error"),
+                provider=self.provider,
+                model=self.model_id,
+            )
+        return data
 
     async def create_task(self, path: str, payload: dict[str, Any]) -> dict[str, Any]:
         return await self._request("POST", path, json=payload)
@@ -130,6 +146,19 @@ class KlingClient:
         task_type: str = "text2video",
     ) -> dict[str, Any]:
         return await self._request("GET", f"/v1/videos/{task_type}/{task_id}")
+
+    async def get_media_task(self, task_id: str) -> dict[str, Any]:
+        result = await self._request(
+            "GET", f"/tasks?{urlencode({'task_ids': task_id})}"
+        )
+        tasks = result.get("data")
+        if isinstance(tasks, list):
+            for task in tasks:
+                if isinstance(task, dict) and str(task.get("id")) == task_id:
+                    return task
+        raise TaskNotFoundError(
+            message=t("kling_task_not_found"), task_id=task_id, provider=self.provider
+        )
 
     async def wait_for_task(self, task_id: str) -> dict[str, Any]:
         elapsed = 0.0

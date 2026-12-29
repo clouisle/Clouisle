@@ -8,6 +8,7 @@ Usage:
     uv run main.py server    - Same; re-execs into backend/.venv when needed
     python main.py server --no-reload        - Start production (gunicorn)
     python main.py worker    - Start the Celery worker
+    python main.py bot       - Start the Colsland Bot Celery worker (coordinator & callback)
     python main.py sandbox-worker            - Start the sandbox worker
     python main.py beat      - Start the Celery beat scheduler
     python main.py flower    - Start the Flower monitoring (if installed)
@@ -138,7 +139,8 @@ def start_server(
             host=host,
             port=port,
             reload=True,
-            reload_dirs=[BACKEND_DIR],
+            reload_dirs=[os.path.join(BACKEND_DIR, "app")],
+            timeout_graceful_shutdown=3,
         )
     else:
         if workers <= 0:
@@ -201,6 +203,36 @@ def start_worker(
     if pool:
         cmd.append(f"--pool={pool}")
     subprocess.run(cmd)
+
+
+def start_bot_worker(
+    concurrency: int = 4,
+    queues: str = "bot_coordinator,bot_callback",
+    *,
+    pool: str | None = None,
+):
+    """Start the dedicated Colsland Bot Celery worker pool."""
+    os.chdir(BACKEND_DIR)
+
+    print(
+        f"🤖 Starting Colsland Bot Celery worker "
+        f"(concurrency={concurrency}, queues={queues}, pool={pool or 'prefork'})"
+    )
+    cmd = [
+        sys.executable,
+        "-m",
+        "celery",
+        "-A",
+        "app.core.celery:celery_app",
+        "worker",
+        "--loglevel=info",
+        f"--concurrency={concurrency}",
+        f"--queues={queues}",
+        f"--hostname=bot-{os.getpid()}@%h",
+    ]
+    if pool:
+        cmd.append(f"--pool={pool}")
+    raise SystemExit(subprocess.run(cmd).returncode)
 
 
 def start_sandbox_worker(concurrency: int = 1):
@@ -437,6 +469,8 @@ Examples:
   python main.py server -p 8080            Start API server on port 8080
   python main.py worker                    Start Celery worker
   python main.py worker -c 8               Start worker with 8 processes
+  python main.py bot                       Start Colsland Bot worker (bot_coordinator,bot_callback)
+  python main.py bot -c 4                  Start Colsland Bot worker with 4 processes
   python main.py sandbox-worker            Start sandbox worker (solo pool by default)
   python main.py sandbox-worker -c 2       Start sandbox worker with 2 prefork processes
   python main.py sandbox-worker --local-dev -c 1
@@ -483,6 +517,24 @@ Examples:
         "--queues",
         default="default,agent,knowledge,workflow",
         help="Queues to consume (default: default,agent,knowledge,workflow)",
+    )
+
+    # Colsland Bot worker command
+    bot_parser = subparsers.add_parser(
+        "bot", help="Start the dedicated Colsland Bot Celery worker"
+    )
+    bot_parser.add_argument(
+        "-c",
+        "--concurrency",
+        type=int,
+        default=4,
+        help="Number of bot worker processes (default: 4)",
+    )
+    bot_parser.add_argument(
+        "-Q",
+        "--queues",
+        default="bot_coordinator,bot_callback",
+        help="Queues to consume (default: bot_coordinator,bot_callback)",
     )
 
     # Sandbox worker command
@@ -538,6 +590,8 @@ Examples:
         )
     elif args.command == "worker":
         start_worker(concurrency=args.concurrency, queues=args.queues)
+    elif args.command == "bot":
+        start_bot_worker(concurrency=args.concurrency, queues=args.queues)
     elif args.command == "sandbox-worker":
         if args.local_dev:
             start_sandbox_worker_container(

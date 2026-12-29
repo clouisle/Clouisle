@@ -14,7 +14,8 @@ from app.llm.errors import (
     ProviderError,
     RateLimitError,
 )
-from app.llm.types import ImageGenerationRequest
+from app.llm.adapters.image.openai_responses import OpenAIResponsesImageAdapter
+from app.llm.types import ImageContent, ImageGenerationRequest
 
 
 class Provider(Enum):
@@ -117,7 +118,7 @@ def test_gpt_image_payload_precedence_and_passthrough():
         )
     )
     assert explicit["quality"] == "low"
-    assert explicit["seed"] == 0
+    assert "seed" not in explicit
 
 
 def test_dalle_payload_variants_and_size_defaults():
@@ -251,3 +252,163 @@ def test_generate_translates_network_errors(network_error, message):
     with patch("app.llm.adapters.image.openai.t", side_effect=lambda key: key):
         with pytest.raises(ProviderError, match=message):
             run_generate(adapter(), network_error)
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("provider", ["openai", "azure_openai"])
+async def test_new_gpt_image_requests_use_custom_dimensions_and_native_edits(provider):
+    model_config = SimpleNamespace(
+        provider=provider,
+        model_id="gpt-image-2.6-sunburst",
+        api_key="test-key",
+        base_url=None if provider == "openai" else "https://example.openai.azure.com",
+        config={"deployment_name": "image-production"},
+        default_params={"complexity": "medium", "output_format": "webp"},
+    )
+    instance = OpenAIImageAdapter(model_config)
+    client = AsyncMock()
+    client.__aenter__.return_value = client
+    client.post.return_value = httpx2.Response(
+        200, json={"data": [{"b64_json": "aW1hZ2U="}]}
+    )
+    with patch("app.llm.adapters.image.openai.httpx2.AsyncClient", return_value=client):
+        result = await instance.generate(
+            ImageGenerationRequest(
+                prompt="Change the flowers",
+                width=1536,
+                height=864,
+                quality="xhigh",
+                images=[ImageContent(base64="aQ==")],
+                extra_params={"input_fidelity": "high"},
+            )
+        )
+    call = client.post.await_args
+    assert "json" not in call.kwargs
+    assert "Content-Type" not in call.kwargs["headers"]
+    assert call.kwargs["data"]["size"] == "1536x864"
+    assert call.kwargs["data"]["quality"] == "xhigh"
+    assert call.kwargs["data"]["complexity"] == "medium"
+    assert "input_fidelity" not in call.kwargs["data"]
+    assert call.kwargs["files"] == [("image", ("image-0.png", b"i", "image/png"))]
+    if provider == "azure_openai":
+        assert call.args == ("https://example.openai.azure.com/openai/v1/images/edits",)
+        assert call.kwargs["headers"]["api-key"] == "test-key"
+        assert call.kwargs["data"]["model"] == "image-production"
+    else:
+        assert call.args == ("https://api.openai.com/v1/images/edits",)
+        assert call.kwargs["headers"]["Authorization"] == "Bearer test-key"
+        assert call.kwargs["data"]["model"] == model_config.model_id
+    assert result.images[0].image.format == "webp"
+
+
+@pytest.mark.anyio
+async def test_gpt_image_edits_reject_remote_mixed_and_nested_multipart_fields():
+    instance = adapter("gpt-image-2.6-sunburst")
+    client = AsyncMock()
+    client.__aenter__.return_value = client
+    client.post.return_value = httpx2.Response(
+        200, json={"data": [{"b64_json": "aW1hZ2U="}]}
+    )
+    with patch("app.llm.adapters.image.openai.httpx2.AsyncClient", return_value=client):
+        await instance.generate(
+            ImageGenerationRequest(
+                prompt="Blend both",
+                images=[
+                    ImageContent(base64="aQ==", format="png"),
+                    ImageContent(base64="ag==", format="jpeg"),
+                ],
+            )
+        )
+    multi_call = client.post.await_args
+    assert "Content-Type" not in multi_call.kwargs["headers"]
+    assert multi_call.kwargs["files"] == [
+        ("image[]", ("image-0.png", b"i", "image/png")),
+        ("image[]", ("image-1.jpeg", b"j", "image/jpeg")),
+    ]
+
+    client.post.reset_mock()
+    with (
+        patch("app.llm.adapters.image.openai.httpx2.AsyncClient", return_value=client),
+        pytest.raises(InvalidRequestError, match="uploaded or inline image"),
+    ):
+        await instance.generate(
+            ImageGenerationRequest(
+                prompt="Edit remote",
+                images=[ImageContent(url="https://example.com/source.png")],
+            )
+        )
+    client.post.assert_not_awaited()
+
+    with (
+        patch("app.llm.adapters.image.openai.httpx2.AsyncClient", return_value=client),
+        pytest.raises(InvalidRequestError, match="uploaded or inline image"),
+    ):
+        await instance.generate(
+            ImageGenerationRequest(
+                prompt="Mixed refs",
+                images=[
+                    ImageContent(base64="aQ==", format="png"),
+                    ImageContent(url="https://example.com/source.png"),
+                ],
+            )
+        )
+    client.post.assert_not_awaited()
+
+    with (
+        patch("app.llm.adapters.image.openai.httpx2.AsyncClient", return_value=client),
+        pytest.raises(
+            InvalidRequestError, match="unsupported nested field: input_image_mask"
+        ),
+    ):
+        await instance.generate(
+            ImageGenerationRequest(
+                prompt="Masked edit",
+                images=[ImageContent(base64="aQ==", format="png")],
+                extra_params={
+                    "input_image_mask": {"image": "data:image/png;base64,aQ=="}
+                },
+            )
+        )
+    client.post.assert_not_awaited()
+
+
+def test_responses_image_model_uses_new_quality_and_respects_actual_output_format():
+    instance = OpenAIResponsesImageAdapter(
+        SimpleNamespace(
+            provider="openai_responses",
+            model_id="gpt-6.3-astra",
+            api_key="key",
+            base_url=None,
+            default_params={
+                "image_model": "gpt-image-2.6-flare",
+                "input_fidelity": "high",
+            },
+        )
+    )
+    payload, output_format = instance._build_payload(
+        ImageGenerationRequest(prompt="Render", width=2048, height=1152, quality="max")
+    )
+    assert payload["model"] == "gpt-6.3-astra"
+    assert payload["tools"] == [
+        {
+            "type": "image_generation",
+            "model": "gpt-image-2.6-flare",
+            "size": "2048x1152",
+            "quality": "max",
+        }
+    ]
+    result = instance._parse_images(
+        SimpleNamespace(
+            output=[
+                {
+                    "type": "image_generation_call",
+                    "result": "aW1hZ2U=",
+                    "output_format": "webp",
+                    "revised_prompt": "Reframed",
+                }
+            ]
+        ),
+        output_format,
+    )
+    assert result[0].image.format == "webp"
+    assert result[0].revised_prompt == "Reframed"

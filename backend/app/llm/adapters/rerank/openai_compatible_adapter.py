@@ -10,6 +10,7 @@ import httpx2
 
 from app.llm.client_headers import build_llm_client_headers, get_llm_client_headers
 from app.llm.types import RerankResponse, RerankResult, Usage
+from app.models.model import ModelProvider, ModelType, get_effective_model_base_url
 
 from .base import BaseRerankAdapter
 
@@ -17,10 +18,28 @@ from .base import BaseRerankAdapter
 class OpenAICompatibleRerankAdapter(BaseRerankAdapter):
     """Call native rerank endpoints on OpenAI-compatible providers."""
 
-    def _get_endpoint(self) -> str:
-        if not getattr(self.model_config, "base_url", None):
+    def _base_url(self) -> str:
+        provider = getattr(self.model_config, "provider", None)
+        base_url = getattr(self.model_config, "base_url", None)
+        if provider in {
+            ModelProvider.SILICONFLOW,
+            ModelProvider.ZHIPU,
+            ModelProvider.QWEN,
+        }:
+            base_url = get_effective_model_base_url(
+                provider, ModelType.RERANK, base_url
+            )
+        if not base_url:
             raise ValueError("Native rerank requires base_url to be configured")
-        return str(self.model_config.base_url).rstrip("/") + "/rerank"
+        return str(base_url).rstrip("/")
+
+    def _get_endpoint(self) -> str:
+        base_url = self._base_url()
+        return (
+            base_url
+            if base_url.endswith(("/rerank", "/reranks"))
+            else base_url + "/rerank"
+        )
 
     def _build_headers(self) -> dict[str, str]:
         headers = {"Content-Type": "application/json"}
@@ -60,10 +79,17 @@ class OpenAICompatibleRerankAdapter(BaseRerankAdapter):
         return payload
 
     def _parse_usage(self, data: dict[str, Any]) -> Usage:
+        usage = data.get("usage")
+        if isinstance(usage, dict):
+            total = int(usage.get("total_tokens") or 0)
+            prompt = int(usage.get("prompt_tokens") or total)
+            return Usage(prompt_tokens=prompt, total_tokens=total or prompt)
         tokens = data.get("tokens")
         if not tokens:
             meta = data.get("meta")
-            if isinstance(meta, list) and meta:
+            if isinstance(meta, dict):
+                tokens = meta.get("tokens")
+            elif isinstance(meta, list) and meta:
                 first_meta = meta[0]
                 if isinstance(first_meta, dict):
                     tokens = first_meta.get("tokens")

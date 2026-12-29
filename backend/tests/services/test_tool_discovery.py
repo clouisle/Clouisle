@@ -1056,3 +1056,63 @@ async def test_search_bounds_primary_terms_and_matches_full_description():
     result = json.loads(await state.execute(DISCOVER_TOOLS_TOOL, {"query": keyword}))
     assert result["tools"][0]["name"] == "mcp_long_description_tool_0"
     assert len(result["tools"][0]["description"]) <= 180
+
+
+@pytest.mark.asyncio
+async def test_bilingual_platform_search_and_param_metadata():
+    tools = [
+        _schema("ask_user", "Ask the user"),
+        {
+            "type": "function",
+            "function": {
+                "name": "admin_query_audit_logs",
+                "description": "Query platform audit logs with optional filters.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "action": {"type": ["string", "null"]},
+                        "limit": {"type": "integer"},
+                    },
+                },
+            },
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "platform_create_custom_tool",
+                "description": "Create a custom HTTP or Code tool.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "team_id": {"type": "string"},
+                        "http_config": {"type": "object"},
+                        "misc": {},
+                    },
+                    "required": ["team_id"],
+                },
+            },
+        },
+        *[_schema(f"mcp_misc_server_item_{index}", "Unrelated") for index in range(25)],
+    ]
+    state = await build_tool_discovery(tools, min_discoverable=5)
+    assert state is not None
+
+    # Chinese query matches English-described platform tool via bilingual label.
+    zh_res = json.loads(await state.execute(DISCOVER_TOOLS_TOOL, {"query": "审计日志"}))
+    assert zh_res["tools"][0]["name"] == "admin_query_audit_logs"
+    assert zh_res["tools"][0]["param_types"] == {
+        "action": "string|null",
+        "limit": "integer",
+    }
+    assert "required" not in zh_res["tools"][0]
+
+    # Required & param_types exposed concisely on compact discovery entries.
+    create_res = json.loads(
+        await state.execute(
+            DISCOVER_TOOLS_TOOL, {"query": "platform_create_custom_tool"}
+        )
+    )
+    entry = create_res["tools"][0]
+    assert entry["required"] == ["team_id"]
+    assert entry["param_types"] == {"team_id": "string", "http_config": "object"}
+    assert "misc" in entry["parameters"]

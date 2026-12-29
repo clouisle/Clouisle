@@ -40,14 +40,18 @@ from .adapters import (
     create_video_adapter,
 )
 from .adapters.chat import (
+    AzureOpenAIAdapter,
+    BaichuanAdapter,
     BaseChatAdapter,
     OpenAIAdapter,
+    OpenAIResponsesAdapter,
     DeepSeekAdapter,
     MoonshotAdapter,
     OllamaAdapter,
     AnthropicAdapter,
     GeminiAdapter,
-    XAIAdapter,
+    create_xai_chat_adapter,
+    ZhipuAdapter,
     OpenAICompatibleAdapter,
 )
 from .errors import (
@@ -187,6 +191,8 @@ class ModelManager:
         # 原生适配器
         if provider_value == ModelProvider.OPENAI.value:
             return OpenAIAdapter(model_config)
+        elif provider_value == ModelProvider.OPENAI_RESPONSES.value:
+            return OpenAIResponsesAdapter(model_config)
         elif provider_value == ModelProvider.ANTHROPIC.value:
             return AnthropicAdapter(model_config)
         elif provider_value == ModelProvider.GOOGLE.value:
@@ -198,18 +204,17 @@ class ModelManager:
         elif provider_value == ModelProvider.OLLAMA.value:
             return OllamaAdapter(model_config)
         elif provider_value == ModelProvider.XAI.value:
-            return XAIAdapter(model_config)
+            return create_xai_chat_adapter(model_config)
 
         # OpenAI 兼容服务商
         elif provider_value == ModelProvider.AZURE_OPENAI.value:
-            # Azure OpenAI 使用 OpenAI 适配器，但需要特殊处理
-            return OpenAICompatibleAdapter(model_config, provider_hint="azure")
+            return AzureOpenAIAdapter(model_config)
         elif provider_value == ModelProvider.ZHIPU.value:
-            return OpenAICompatibleAdapter(model_config, provider_hint="zhipu")
+            return ZhipuAdapter(model_config)
         elif provider_value == ModelProvider.QWEN.value:
             return OpenAICompatibleAdapter(model_config, provider_hint="qwen")
         elif provider_value == ModelProvider.BAICHUAN.value:
-            return OpenAICompatibleAdapter(model_config, provider_hint="baichuan")
+            return BaichuanAdapter(model_config)
         elif provider_value == ModelProvider.MINIMAX.value:
             return OpenAICompatibleAdapter(model_config, provider_hint="minimax")
         elif provider_value == ModelProvider.VOLCENGINE.value:

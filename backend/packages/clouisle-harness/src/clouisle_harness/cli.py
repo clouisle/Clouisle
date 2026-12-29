@@ -232,12 +232,15 @@ def _build_components(
         model_name = config.model.config.get("model")
         if not isinstance(model_name, str) or not model_name.strip():
             raise _fail("[model.config] model is required for the openai adapter")
-        unknown = set(config.model.config) - {"model"}
+        unknown = set(config.model.config) - {"model", "reasoning_effort"}
         if unknown:
             raise _fail(
                 "[model.config] has unknown keys: " + ", ".join(sorted(unknown))
             )
-        model = OpenAIModelAdapter(model=model_name)
+        effort = config.model.config.get("reasoning_effort")
+        if effort is not None and not isinstance(effort, str):
+            raise _fail("[model.config] reasoning_effort must be a string")
+        model = OpenAIModelAdapter(model=model_name, reasoning_effort=effort)
         identities.append(
             _builtin_identity(GROUP_MODELS, "openai", config.model.config)
         )

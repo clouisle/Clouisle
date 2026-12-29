@@ -1,4 +1,5 @@
 import { api, ApiError } from './client'
+import { API_BASE_URL } from '@/lib/constants'
 
 export interface PageData<T> {
   items: T[]
@@ -35,9 +36,7 @@ export interface ColslandBot {
   agent_id: string
   conversation_id?: string | null
   name: string
-  description?: string | null
   system_prompt?: string | null
-  opening_message?: string | null
   icon?: string | null
   avatar_url?: string | null
   created_at: string
@@ -46,9 +45,84 @@ export interface ColslandBot {
 
 export interface ColslandBotUpdateInput {
   name?: string
-  description?: string | null
   system_prompt?: string | null
-  opening_message?: string | null
+  avatar_asset_id?: string | null
+}
+
+export type BotActivityStatus =
+  | 'queued'
+  | 'running'
+  | 'waiting_approval'
+  | 'waiting_input'
+  | 'completed'
+  | 'failed'
+  | 'cancelled'
+
+export type BotActivityKind = 'task' | 'file' | 'audio' | 'workflow' | 'agent'
+
+export interface BotActivityArtifactRef {
+  filename: string
+  url?: string
+  path?: string
+  mime_type?: string
+  size?: number
+}
+
+export interface BotActivityPendingInteraction {
+  kind: 'approval' | 'ask_user' | 'workflow_pause'
+  run_id: string
+  workflow_id?: string | null
+  worker_conversation_id?: string | null
+  tool_call_id?: string | null
+  tool_name?: string | null
+  tool_input?: Record<string, unknown> | null
+  approval_id?: string | null
+  execution_id?: string | null
+}
+
+export interface BotActivity {
+  id: string
+  user_id: string
+  bot_conversation_id: string
+  source_message_id?: string | null
+  card_message_id?: string | null
+  target_type: 'default_worker' | 'agent' | 'workflow'
+  target_id?: string | null
+  worker_conversation_id?: string | null
+  underlying_run_type?: string | null
+  underlying_run_id?: string | null
+  status: BotActivityStatus
+  kind: BotActivityKind
+  title: string
+  instruction_summary?: string | null
+  progress_summary?: string | null
+  result_summary?: string | null
+  error_message?: string | null
+  artifact_refs: BotActivityArtifactRef[]
+  batch_id?: string | null
+  callback_status: 'pending' | 'coalescing' | 'delivered' | 'suppressed'
+  pending_interaction?: BotActivityPendingInteraction | null
+  created_at?: string | null
+  started_at?: string | null
+  finished_at?: string | null
+  updated_at?: string | null
+}
+
+export interface BotActivityListResponse {
+  items: BotActivity[]
+  active_count: number
+}
+
+export interface BotActivityWorkerMessage {
+  id: string
+  role: string
+  content: string
+  tool_name?: string | null
+  created_at?: string | null
+}
+
+export interface BotActivityDetail extends BotActivity {
+  worker_messages: BotActivityWorkerMessage[]
 }
 
 export interface Project {
@@ -1002,5 +1076,40 @@ export const colslandApi = {
 
   updateBot(input: ColslandBotUpdateInput) {
     return api.patch<ColslandBot>('/colsland/bot', input)
+  },
+
+  listActivities(conversationId?: string, limit = 50) {
+    const params: Record<string, string | number> = { limit }
+    if (conversationId) params.conversation_id = conversationId
+    return api.get<BotActivityListResponse>('/colsland/bot/activities', { params })
+  },
+
+  getActivity(activityId: string) {
+    return api.get<BotActivityDetail>(`/colsland/bot/activities/${activityId}`)
+  },
+
+  cancelActivity(activityId: string) {
+    return api.post<BotActivity>(`/colsland/bot/activities/${activityId}/cancel`)
+  },
+
+  steerActivity(activityId: string, instruction: string) {
+    return api.post<{ mode: 'steered' | 'continued'; activity: BotActivity }>(
+      `/colsland/bot/activities/${activityId}/steer`,
+      { instruction },
+    )
+  },
+
+  streamActivities(conversationId?: string): { stream: Promise<Response>; abort: () => void } {
+    const controller = new AbortController()
+    const token = typeof window !== 'undefined' ? localStorage.getItem('access_token') : null
+    const qs = conversationId ? `?conversation_id=${encodeURIComponent(conversationId)}` : ''
+    const stream = fetch(`${API_BASE_URL}/colsland/bot/activities/stream${qs}`, {
+      headers: {
+        Accept: 'text/event-stream',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      signal: controller.signal,
+    })
+    return { stream, abort: () => controller.abort() }
   },
 }

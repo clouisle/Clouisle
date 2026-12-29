@@ -68,6 +68,8 @@ def run_workflow_task(
             # Get final run status
             run = await WorkflowRun.filter(id=run_uuid).first()
             if run:
+                if run.status == RunStatus.CANCELLED:
+                    return {"status": "cancelled", "run_id": result_run_id}
                 return {
                     "status": "waiting"
                     if run.status == RunStatus.WAITING
@@ -90,17 +92,37 @@ def run_workflow_task(
 
             # Update run status to failed
             run = await WorkflowRun.filter(id=run_uuid).first()
-            if run:
+            if run and await WorkflowRun.filter(
+                id=run_uuid, status__in=(RunStatus.PENDING, RunStatus.RUNNING)
+            ).update(
+                status=RunStatus.FAILED,
+                error_message=public_error,
+                finished_at=run.finished_at or datetime.now(timezone.utc),
+            ):
                 run.status = RunStatus.FAILED
                 run.error_message = public_error
                 run.finished_at = run.finished_at or datetime.now(timezone.utc)
-                await run.save()
                 workflow = (
                     await Workflow.filter(id=run.workflow_id).first()
                     if run.workflow_id
                     else None
                 )
                 await _persist_observability_summary(run, workflow, "failed")
+                try:
+                    from app.models.bot_activity import BotActivityStatus
+                    from app.services.bot_activity import sync_bot_activity_terminal
+
+                    await sync_bot_activity_terminal(
+                        run.id,
+                        status=BotActivityStatus.FAILED,
+                        error_message=public_error,
+                    )
+                except Exception:
+                    logger.warning(
+                        "Failed to sync BotActivity failure for workflow run %s",
+                        run.id,
+                        exc_info=True,
+                    )
             return {"status": "error", "message": public_error}
 
     # Run the async function
@@ -180,6 +202,8 @@ def resume_workflow_task(self, run_id: str) -> dict:
 
             run = await WorkflowRun.filter(id=run_uuid).first()
             if run:
+                if run.status == RunStatus.CANCELLED:
+                    return {"status": "cancelled", "run_id": result_run_id}
                 # A multi-pause workflow parks again after this resume pass.
                 if run.status == RunStatus.WAITING:
                     return {"status": "waiting", "run_id": result_run_id}
@@ -221,6 +245,23 @@ def resume_workflow_task(self, run_id: str) -> dict:
                         await _persist_observability_summary(
                             failed_run, workflow, "failed"
                         )
+                        try:
+                            from app.models.bot_activity import BotActivityStatus
+                            from app.services.bot_activity import (
+                                sync_bot_activity_terminal,
+                            )
+
+                            await sync_bot_activity_terminal(
+                                failed_run.id,
+                                status=BotActivityStatus.FAILED,
+                                error_message=public_error,
+                            )
+                        except Exception:
+                            logger.warning(
+                                "Failed to sync BotActivity failure for resumed workflow run %s",
+                                failed_run.id,
+                                exc_info=True,
+                            )
             return {"status": "error", "message": public_error}
 
     # Run the async function

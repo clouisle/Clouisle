@@ -20,6 +20,15 @@ from ..media_utils import append_prompt_directives, image_content_to_data_uri
 from ..volcengine_client import VolcengineClient
 from .base import BaseVideoAdapter
 
+_VOLCENGINE_VIDEO_EXTRA_KEYS = {
+    "camera_fixed",
+    "generate_audio",
+    "output_format",
+    "resolution",
+    "return_last_frame",
+    "watermark",
+}
+
 
 class VolcengineVideoAdapter(BaseVideoAdapter):
     """Volcengine (Seedance) video-generation adapter."""
@@ -72,16 +81,16 @@ class VolcengineVideoAdapter(BaseVideoAdapter):
         default_params = getattr(self.model_config, "default_params", None) or {}
         extra_params = request.extra_params or {}
         payload: dict[str, Any] = {
-            key: value
-            for key, value in {**default_params, **extra_params}.items()
-            if key in {"resolution", "watermark", "generate_audio"}
+            "model": self.model_id,
+            "content": [{"type": "text", "text": prompt}],
+            "duration": int(round(request.duration)),
+            "ratio": request.aspect_ratio,
         }
         payload.update(
             {
-                "model": self.model_id,
-                "content": [{"type": "text", "text": prompt}],
-                "duration": request.duration,
-                "ratio": request.aspect_ratio,
+                key: value
+                for key, value in {**default_params, **extra_params}.items()
+                if key in _VOLCENGINE_VIDEO_EXTRA_KEYS and value is not None
             }
         )
 
@@ -97,8 +106,14 @@ class VolcengineVideoAdapter(BaseVideoAdapter):
                             field_name="start_image",
                         )
                     },
+                    "role": "first_frame",
                 }
             )
+            if any(
+                marker in self.model_id.lower()
+                for marker in ("seedance-2-5", "seedance-2-6")
+            ):
+                payload["ratio"] = "adaptive"
 
         if request.seed is not None:
             payload["seed"] = request.seed

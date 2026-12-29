@@ -216,7 +216,7 @@ async def test_azure_openai_embedding_adapter_covers_usage_empty_and_mismatch():
         ],
         usage=SimpleNamespace(prompt_tokens=6, total_tokens=6),
     )
-    fake_client = SimpleNamespace(
+    fake_client = AsyncMock(
         embeddings=SimpleNamespace(create=AsyncMock(return_value=fake_response))
     )
     with patch("openai.AsyncAzureOpenAI", return_value=fake_client) as factory:
@@ -274,7 +274,7 @@ async def test_google_embedding_adapter_covers_validation_empty_and_mismatch():
     assert empty.usage.total_tokens == 0
 
     fake_client = SimpleNamespace(
-        aio=SimpleNamespace(
+        aio=AsyncMock(
             models=SimpleNamespace(
                 embed_content=AsyncMock(
                     return_value=SimpleNamespace(
@@ -287,6 +287,7 @@ async def test_google_embedding_adapter_covers_validation_empty_and_mismatch():
             )
         )
     )
+    fake_client.aio.__aenter__.return_value = fake_client.aio
     with patch("google.genai.Client", return_value=fake_client) as factory:
         result = await adapter.embed(["a", "b"])
 
@@ -315,3 +316,164 @@ def test_create_embedding_adapter_rejects_unsupported_provider():
     )
     with pytest.raises(ValueError, match="Unsupported provider"):
         create_embedding_adapter(config)
+
+
+@pytest.mark.asyncio
+async def test_google_embedding_2_sends_one_content_per_vector():
+    config = SimpleNamespace(
+        provider=ModelProvider.GOOGLE,
+        model_id="models/gemini-embedding-2",
+        api_key="google-key",
+        base_url=None,
+        config={"dimensions": 768},
+    )
+    aio = AsyncMock()
+    aio.__aenter__.return_value = aio
+    aio.models.embed_content.return_value = SimpleNamespace(
+        embeddings=[SimpleNamespace(values=[0.1]), SimpleNamespace(values=[0.2])]
+    )
+    with patch("google.genai.Client", return_value=SimpleNamespace(aio=aio)):
+        result = await create_embedding_adapter(config).embed(["first", "second"])
+
+    request = aio.models.embed_content.call_args.kwargs
+    assert [item.parts[0].text for item in request["contents"]] == ["first", "second"]
+    assert request["config"].output_dimensionality == 768
+    assert result.embeddings == [[0.1], [0.2]]
+    aio.__aexit__.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_azure_v1_uses_deployment_name_without_a_dated_api_version():
+    config = SimpleNamespace(
+        provider=ModelProvider.AZURE_OPENAI,
+        model_id="my-embedding-deployment",
+        api_key="azure-key",
+        base_url="https://example.openai.azure.com/openai/v1/",
+        config={"dimensions": 768},
+    )
+    client = AsyncMock()
+    client.embeddings.create.return_value = SimpleNamespace(
+        data=[SimpleNamespace(index=0, embedding=[0.1])], usage=None
+    )
+    with patch("openai.AsyncOpenAI", return_value=client) as factory:
+        result = await create_embedding_adapter(config).embed(["first"])
+
+    assert factory.call_args.kwargs["base_url"].endswith("/openai/v1")
+    assert "api_version" not in factory.call_args.kwargs
+    client.embeddings.create.assert_awaited_once_with(
+        model="my-embedding-deployment", input=["first"], dimensions=768
+    )
+    assert result.embeddings == [[0.1]]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("provider", "base_url", "endpoint", "dimension_key"),
+    [
+        (
+            ModelProvider.MISTRAL,
+            None,
+            "https://api.mistral.ai/v1/embeddings",
+            "output_dimension",
+        ),
+        (
+            ModelProvider.OLLAMA,
+            "http://ollama:11434/",
+            "http://ollama:11434/v1/embeddings",
+            "dimensions",
+        ),
+        (
+            ModelProvider.CUSTOM,
+            "https://proxy.example/embeddings",
+            "https://proxy.example/embeddings",
+            "dimensions",
+        ),
+    ],
+)
+async def test_compatible_embedding_normalizes_provider_url_and_dimensions(
+    provider, base_url, endpoint, dimension_key
+):
+    config = SimpleNamespace(
+        provider=provider,
+        model_id="embedding-model",
+        api_key="key",
+        base_url=base_url,
+        config={"dimensions": 768},
+        default_params={"dimensions": 512},
+    )
+    response = httpx2.Response(
+        200,
+        json={"data": [{"index": 0, "embedding": [0.5]}]},
+        request=httpx2.Request("POST", endpoint),
+    )
+    client = AsyncMock()
+    client.__aenter__.return_value = client
+    client.post.return_value = response
+    with patch(
+        "app.llm.adapters.embedding.adapter.httpx2.AsyncClient", return_value=client
+    ):
+        result = await create_embedding_adapter(config).embed(["first"])
+
+    assert client.post.call_args.args == (endpoint,)
+    assert client.post.call_args.kwargs["json"] == {
+        "model": "embedding-model",
+        "input": ["first"],
+        dimension_key: 512,
+    }
+    assert result.embeddings == [[0.5]]
+
+
+def test_custom_embedding_never_falls_back_to_openai_without_an_endpoint():
+    config = SimpleNamespace(
+        provider=ModelProvider.CUSTOM,
+        model_id="private",
+        api_key="secret",
+        base_url=None,
+        config={},
+    )
+    with pytest.raises(ValueError, match="requires base_url"):
+        create_embedding_adapter(config)._get_base_url()
+
+
+@pytest.mark.asyncio
+async def test_ark_vision_embedding_keeps_vectors_separate_and_totals_usage():
+    config = SimpleNamespace(
+        provider=ModelProvider.VOLCENGINE,
+        model_id="doubao-embedding-vision-251215",
+        api_key="key",
+        base_url=None,
+        config={"dimensions": 1024},
+    )
+    client = AsyncMock()
+    client.__aenter__.return_value = client
+
+    async def post(endpoint, *, json, headers):
+        assert (
+            endpoint == "https://ark.cn-beijing.volces.com/api/v3/embeddings/multimodal"
+        )
+        assert headers["Authorization"] == "Bearer key"
+        assert json["dimensions"] == 1024
+        [item] = json["input"]
+        assert item["type"] == "text"
+        index = int(item["text"])
+        return httpx2.Response(
+            200,
+            request=httpx2.Request("POST", endpoint),
+            json={
+                "data": {"embedding": [index]},
+                "usage": {"total_tokens": index},
+            },
+        )
+
+    client.post.side_effect = post
+    with patch(
+        "app.llm.adapters.embedding.adapter.httpx2.AsyncClient", return_value=client
+    ):
+        adapter = create_embedding_adapter(config)
+        assert (await adapter.embed([])).embeddings == []
+        result = await adapter.embed(["1", "2", "3", "4", "5", "6"])
+
+    assert result.embeddings == [[1], [2], [3], [4], [5], [6]]
+    assert result.usage.total_tokens == 21
+    config.base_url = "https://ark.cn-beijing.volces.com/api/coding/v3"
+    assert type(create_embedding_adapter(config)) is OpenAICompatibleEmbeddingAdapter

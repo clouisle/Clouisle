@@ -464,14 +464,22 @@ def _skill_definition_version(skill: Any, config: dict[str, Any]) -> int:
 
 def _is_policy_managed_tool(tool_name: str) -> bool:
     from app.api.v1.endpoints.chat_helpers.asset_tools import ASSET_TOOL_NAMES
+    from app.services.colsland_bot_coordinator_tools import (
+        is_colsland_bot_coordinator_tool,
+    )
+    from app.services.colsland_bot_kb import LIST_KNOWLEDGE_BASES_TOOL
+    from app.services.colsland_bot_platform_tools import is_colsland_bot_platform_tool
     from app.services.tool_result_readback import READ_TOOL_RESULT_TOOL
 
     return (
         tool_name.startswith("skill_")
         or tool_name == "knowledge_search"
+        or tool_name == LIST_KNOWLEDGE_BASES_TOOL
         or tool_name in _CHAT_MEMORY_TOOL_NAMES
         or tool_name in ASSET_TOOL_NAMES
         or tool_name == READ_TOOL_RESULT_TOOL
+        or is_colsland_bot_platform_tool(tool_name)
+        or is_colsland_bot_coordinator_tool(tool_name)
     )
 
 
@@ -656,6 +664,7 @@ async def _execute_policy_managed_tool(
     conversation_id: Any,
     workflow_run_id: Any,
     session_id: str | None,
+    source_message_id: Any = None,
 ) -> Any:
     """One authorization/approval boundary for early chat tool operations.
 
@@ -679,6 +688,145 @@ async def _execute_policy_managed_tool(
     if tool_name.startswith("skill_") and agent is None:
         return json.dumps(
             {"error": t("agent_context_required_for_skill")}, ensure_ascii=False
+        )
+
+    from app.api.v1.endpoints.chat_helpers.asset_tools import ASSET_TOOL_NAMES
+    from app.services.colsland_bot import is_colsland_bot_agent
+    from app.services.colsland_bot_kb import (
+        KNOWLEDGE_SEARCH_TOOL,
+        LIST_KNOWLEDGE_BASES_TOOL,
+        execute_colsland_bot_knowledge_search,
+        execute_colsland_bot_list_kbs,
+    )
+    from app.services.colsland_bot_coordinator_tools import (
+        execute_coordinator_tool,
+        is_colsland_bot_coordinator_tool,
+    )
+    from app.services.colsland_bot_platform_tools import (
+        execute_colsland_bot_platform_tool,
+        is_colsland_bot_platform_tool,
+    )
+    from app.services.tool_result_readback import (
+        READ_TOOL_RESULT_TOOL,
+        execute_read_tool_result,
+    )
+
+    # Personal Colsland Bot agents have team_id=None and cannot materialize
+    # per-team Tool/ToolExecution rows. Allow only the owner's user-scoped
+    # memory tools, runtime-authorized KB tools, conversation-scoped asset
+    # tools, persisted-result readback, skills, coordinator tools, and
+    # registered platform tools; every other tool continues to fail closed in
+    # _policy_tool_context.
+    is_platform_tool = is_colsland_bot_platform_tool(tool_name)
+    is_coordinator_tool = is_colsland_bot_coordinator_tool(tool_name)
+    if (
+        is_colsland_bot_agent(agent)
+        and getattr(agent, "team_id", None) is None
+        and (
+            tool_name in _CHAT_MEMORY_TOOL_NAMES
+            or tool_name in ASSET_TOOL_NAMES
+            or tool_name in {LIST_KNOWLEDGE_BASES_TOOL, KNOWLEDGE_SEARCH_TOOL}
+            or tool_name == READ_TOOL_RESULT_TOOL
+            or tool_name.startswith("skill_")
+            or is_platform_tool
+            or is_coordinator_tool
+        )
+    ):
+        user_id = getattr(user, "id", None)
+        owner_id = getattr(agent, "created_by_id", None)
+        if user_id is None or owner_id != user_id:
+            return json.dumps(
+                {"error": t("agent_access_denied")},
+                ensure_ascii=False,
+            )
+        from app.models.user import User
+
+        actor = user if isinstance(user, User) else await User.get_or_none(id=user_id)
+        if actor is None:
+            return json.dumps(
+                {"error": t("user_context_required")},
+                ensure_ascii=False,
+            )
+        if is_coordinator_tool:
+            from uuid import UUID
+
+            source_uuid = source_message_id
+            if source_uuid is not None and not isinstance(source_uuid, UUID):
+                try:
+                    source_uuid = UUID(str(source_uuid))
+                except (TypeError, ValueError):
+                    source_uuid = None
+            return await execute_coordinator_tool(
+                tool_name,
+                arguments,
+                user=actor,
+                bot_conversation_id=conversation_id,
+                source_message_id=source_uuid,
+            )
+        if is_platform_tool:
+            return await execute_colsland_bot_platform_tool(
+                tool_name,
+                arguments,
+                agent=agent,
+                user=actor,
+                conversation_id=conversation_id,
+                workflow_run_id=workflow_run_id,
+                session_id=session_id,
+            )
+        if tool_name.startswith("skill_"):
+            from app.llm.tools.interaction import ToolInteractionRequest
+            from app.services.colsland_bot_tools import execute_colsland_bot_skill_tool
+
+            try:
+                result = await execute_colsland_bot_skill_tool(
+                    agent,
+                    tool_name,
+                    arguments,
+                    user=actor,
+                    conversation_id=conversation_id,
+                    workflow_run_id=workflow_run_id,
+                    session_id=session_id,
+                )
+            except BusinessError as exc:
+                return json.dumps(
+                    {"error": t(exc.msg_key or "skill_execution_failed", **exc.kwargs)},
+                    ensure_ascii=False,
+                )
+            except Exception as exc:
+                logger.exception("Colsland Bot skill tool failed: %s", exc)
+                return json.dumps(
+                    {
+                        "error": exception_to_user_message(
+                            exc, fallback_key="skill_execution_failed"
+                        )
+                    },
+                    ensure_ascii=False,
+                )
+            if isinstance(result, ToolInteractionRequest):
+                return result
+            return result
+        if tool_name == LIST_KNOWLEDGE_BASES_TOOL:
+            return await execute_colsland_bot_list_kbs(arguments, user=actor)
+        if tool_name == KNOWLEDGE_SEARCH_TOOL:
+            return await execute_colsland_bot_knowledge_search(arguments, user=actor)
+        if tool_name == READ_TOOL_RESULT_TOOL:
+            return await execute_read_tool_result(
+                arguments,
+                agent=agent,
+                user=actor,
+                conversation_id=conversation_id,
+                workflow_run_id=workflow_run_id,
+            )
+        if tool_name in _CHAT_MEMORY_TOOL_NAMES:
+            return await _execute_memory_tool(tool_name, arguments, actor)
+        return await _execute_asset_tool(
+            tool_name,
+            arguments,
+            agent=agent,
+            user=actor,
+            conversation_id=conversation_id,
+            workflow_run_id=workflow_run_id,
+            session_id=session_id,
         )
 
     fallback_key = (
@@ -892,6 +1040,50 @@ async def _execute_memory_tool(tool_name: str, arguments: dict, user: Any) -> st
         )
 
 
+def _plane_tool_rejection(tool_name: str) -> str:
+    from app.core.i18n import t
+
+    return json.dumps(
+        {"error": t("tool_not_found", tool_name=tool_name)},
+        ensure_ascii=False,
+    )
+
+
+def _plane_tool_error(
+    tool_name: str,
+    agent: Any,
+    is_internal_worker: bool | None,
+) -> str | None:
+    """Keep L1 coordinator and L2 worker tool execution planes disjoint.
+
+    The declared-tool boundary already filters model-emitted names; this guard
+    is a second line for direct or stale callers that pass the plane flag.
+    """
+    if is_internal_worker is None:
+        return None
+    from app.services.colsland_bot import is_colsland_bot_agent
+
+    if not is_colsland_bot_agent(agent):
+        return None
+    from app.services.colsland_bot_coordinator_tools import (
+        is_colsland_bot_coordinator_tool,
+    )
+    from app.services.tool_result_readback import READ_TOOL_RESULT_TOOL
+
+    is_coordinator_tool = is_colsland_bot_coordinator_tool(tool_name)
+    if is_internal_worker:
+        if is_coordinator_tool:
+            return _plane_tool_rejection(tool_name)
+        return None
+    if (
+        is_coordinator_tool
+        or tool_name in _CHAT_MEMORY_TOOL_NAMES
+        or tool_name == READ_TOOL_RESULT_TOOL
+    ):
+        return None
+    return _plane_tool_rejection(tool_name)
+
+
 async def execute_tool_call(
     tool_name: str,
     arguments: dict,
@@ -902,6 +1094,8 @@ async def execute_tool_call(
     current_images: list[Any] | None = None,
     conversation_id: Any = None,
     workflow_run_id: Any = None,
+    source_message_id: Any = None,
+    is_internal_worker: bool | None = None,
 ) -> Any:
     """Execute a tool and return the result payload."""
     from app.core.i18n import t
@@ -921,6 +1115,10 @@ async def execute_tool_call(
         # context and re-authorize on every call; no stored-tool approval path.
         return await execute_document_tool(tool_name, arguments)
 
+    plane_error = _plane_tool_error(tool_name, agent, is_internal_worker)
+    if plane_error is not None:
+        return plane_error
+
     from app.services.error_messages import exception_to_user_message
 
     if _is_policy_managed_tool(tool_name):
@@ -932,6 +1130,7 @@ async def execute_tool_call(
             conversation_id=conversation_id,
             workflow_run_id=workflow_run_id,
             session_id=session_id,
+            source_message_id=source_message_id,
         )
 
     if tool_timeouts is None:
@@ -944,11 +1143,23 @@ async def execute_tool_call(
 
     if tool_name.startswith(("mcp_", "custom_")):
         from app.services.agent_tool_execution import execute_agent_stored_tool
+        from app.services.colsland_bot import is_colsland_bot_agent
         from app.llm.tools.interaction import ToolInteractionRequest
         from app.schemas.response import BusinessError
 
         try:
-            result = await execute_agent_stored_tool(agent, tool_name, arguments, user)
+            if is_colsland_bot_agent(agent) and getattr(agent, "team_id", None) is None:
+                from app.services.colsland_bot_tools import (
+                    execute_colsland_bot_stored_tool,
+                )
+
+                result = await execute_colsland_bot_stored_tool(
+                    agent, tool_name, arguments, user
+                )
+            else:
+                result = await execute_agent_stored_tool(
+                    agent, tool_name, arguments, user
+                )
         except BusinessError as exc:
             return json.dumps(
                 {"error": t(exc.msg_key or "tool_execution_failed", **exc.kwargs)},
@@ -1000,6 +1211,54 @@ async def execute_tool_call(
             if getattr(user, "id", None)
             else None
         )
+        from app.services.colsland_bot import is_colsland_bot_agent
+        from app.services.colsland_bot_tools import COLSLAND_BOT_EXECUTABLE_BUILTINS
+
+        if (
+            agent is not None
+            and team_id is None
+            and is_colsland_bot_agent(agent)
+            and tool_name in COLSLAND_BOT_EXECUTABLE_BUILTINS
+        ):
+            if actor is None or getattr(agent, "created_by_id", None) != actor.id:
+                return json.dumps(
+                    {"error": t("agent_access_denied")}, ensure_ascii=False
+                )
+            exec_args = dict(arguments)
+            if tool_name == "web_search":
+                exec_args["search_engine"] = "auto"
+            scope: dict[str, Any] = {"agent": agent, "user": actor}
+            if conversation_id is not None:
+                scope["conversation_id"] = conversation_id
+            if workflow_run_id is not None:
+                scope["workflow_run_id"] = workflow_run_id
+            if session_id is not None:
+                scope["session_id"] = session_id
+            if current_images is not None:
+                scope["current_images"] = current_images
+            try:
+                return await tool_registry.execute(
+                    name=tool_name,
+                    arguments=exec_args,
+                    credentials={},
+                    **scope,
+                )
+            except BusinessError as e:
+                return json.dumps(
+                    {"error": t(e.msg_key or "tool_execution_failed", **e.kwargs)},
+                    ensure_ascii=False,
+                )
+            except Exception as e:
+                logger.exception("Colsland Bot builtin tool failed: %s", e)
+                return json.dumps(
+                    {
+                        "error": exception_to_user_message(
+                            e, fallback_key="tool_execution_failed"
+                        )
+                    },
+                    ensure_ascii=False,
+                )
+
         if agent is None or team_id is None or actor is None:
             return json.dumps({"error": t("user_context_required")}, ensure_ascii=False)
 

@@ -414,6 +414,7 @@ async def test_get_or_create_conversation_serializes_colsland_bot(monkeypatch):
         user=current_user,
         variables={"k": "v"},
         api_key_id=None,
+        is_internal_worker=False,
         using_db="tx-conn",
     )
     assert "exit_tx" in lock_events

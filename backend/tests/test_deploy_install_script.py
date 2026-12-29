@@ -18,7 +18,7 @@ REQUIRED_SECRET_KEYS = (
     "SANDBOX_ARTIFACT_UPLOAD_API_KEY",
     "INTERNAL_API_TOKEN",
 )
-BACKEND_WORKLOADS = ("api", "worker", "sandbox-worker", "beat")
+BACKEND_WORKLOADS = ("api", "worker", "bot-worker", "sandbox-worker", "beat")
 
 
 def _run_manifest_generator(output_path: Path) -> subprocess.CompletedProcess[str]:
@@ -128,4 +128,13 @@ def test_raw_kubernetes_workers_have_isolated_queue_consumers():
         "4",
         "-Q",
         "default,agent,knowledge,workflow",
+    ]
+    assert workloads["bot-worker"]["spec"]["template"]["spec"]["containers"][0][
+        "command"
+    ] == [
+        "python",
+        "main.py",
+        "bot",
+        "-c",
+        "4",
     ]

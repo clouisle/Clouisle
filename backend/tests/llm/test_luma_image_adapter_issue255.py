@@ -5,7 +5,7 @@ import pytest
 
 from app.llm.adapters.image.luma import LumaImageAdapter
 from app.llm.errors import InvalidRequestError, ProviderError
-from app.llm.types import ImageGenerationRequest
+from app.llm.types import ImageContent, ImageGenerationRequest
 
 
 def adapter() -> LumaImageAdapter:
@@ -91,6 +91,22 @@ async def test_create_generation_requires_task_id_with_minimal_payload() -> None
     }
     assert exc_info.value.provider == "luma"
     assert exc_info.value.model == "photon-1"
+
+
+@pytest.mark.asyncio
+async def test_non_agents_reference_image_error_is_image_specific() -> None:
+    instance = adapter()
+    with pytest.raises(
+        InvalidRequestError, match="Luma image references require a remote image URL"
+    ) as exc_info:
+        await instance._create_generation(
+            ImageGenerationRequest(
+                prompt="Reference",
+                images=[ImageContent(base64="aW1n", format="png")],
+            )
+        )
+    assert "video" not in str(exc_info.value)
+    instance.client.create_generation.assert_not_awaited()
 
 
 @pytest.mark.parametrize(

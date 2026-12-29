@@ -142,7 +142,7 @@ def test_converts_multimodal_assistant_and_tool_history():
         {
             "role": "assistant",
             "content": "",
-            "thinking": "thought",
+            "reasoning": "thought",
             "tool_calls": [
                 {
                     "id": "call-1",
@@ -219,7 +219,7 @@ async def test_chat_builds_request_and_maps_response(
     assert request["max_tokens"] == 100
     assert request["tools"][0]["function"]["name"] == "lookup"
     assert "think" not in request
-    assert request["extra_body"] == {"keep_alive": "5m", "think": True}
+    assert request["extra_body"] == {"keep_alive": "5m", "reasoning_effort": "medium"}
     assert result.finish_reason == expected
     assert result.reasoning_content == "thought"
     if provider_reason == "tool_calls":
@@ -324,7 +324,7 @@ async def test_stream_emits_activity_content_reasoning_tools_and_finish_reasons(
     assert request["max_tokens"] == 50
     assert request["tools"][0]["function"]["name"] == "lookup"
     assert "think" not in request
-    assert request["extra_body"] == {"think": True}
+    assert request["extra_body"] == {"reasoning_effort": "medium"}
     assert result[0].delta.stream_activity is True
     assert result[1].delta.content == "answer"
     assert result[2].delta.reasoning_content == "thought"

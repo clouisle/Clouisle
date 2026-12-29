@@ -53,6 +53,15 @@ msgstr "Configured agent model is unavailable"
 msgid "agent_not_found"
 msgstr "Agent not found"
 
+msgid "agent_run_not_found"
+msgstr "Agent run not found"
+
+msgid "orchestration_waiting_workflow_hint"
+msgstr "This workflow run is waiting for human approval or input. Open run_url to approve, reject, or submit inputs."
+
+msgid "orchestration_waiting_agent_hint"
+msgstr "This agent run is waiting for user answer or tool approval. Open run_url in the conversation UI to respond."
+
 msgid "agent_not_published"
 msgstr "Agent is not published"
 
@@ -3147,6 +3156,393 @@ msgstr "Tool executed successfully"
 msgid "tool_knowledge_search"
 msgstr "Knowledge Search"
 
+msgid "tool_list_knowledge_bases"
+msgstr "List Knowledge Bases"
+
+msgid "tool_colsland_list_todos"
+msgstr "List Colsland Todos"
+
+msgid "tool_colsland_create_todo"
+msgstr "Create Colsland Todo"
+
+msgid "tool_colsland_update_todo"
+msgstr "Update Colsland Todo"
+
+msgid "tool_colsland_batch_update_todos"
+msgstr "Batch Update Todos"
+
+msgid "tool_colsland_list_projects"
+msgstr "List Colsland Projects"
+
+msgid "tool_colsland_list_project_tree"
+msgstr "Browse Project Files"
+
+msgid "tool_colsland_read_document"
+msgstr "Read Colsland Document"
+
+msgid "tool_colsland_search_documents"
+msgstr "Search Colsland Documents"
+
+msgid "tool_colsland_create_document"
+msgstr "Create Colsland Document"
+
+msgid "tool_colsland_delete_todo"
+msgstr "Delete Colsland Todo"
+
+msgid "tool_colsland_edit_document"
+msgstr "Edit Colsland Document"
+
+msgid "tool_colsland_move_document"
+msgstr "Move Colsland Document"
+
+msgid "tool_colsland_delete_document"
+msgstr "Delete Colsland Document"
+
+msgid "tool_colsland_list_document_history"
+msgstr "View Document History"
+
+msgid "tool_colsland_create_document_version"
+msgstr "Create Document Version"
+
+msgid "tool_colsland_create_folder"
+msgstr "Create Project Folder"
+
+msgid "tool_colsland_update_folder"
+msgstr "Update Project Folder"
+
+msgid "tool_colsland_delete_folder"
+msgstr "Delete Project Folder"
+
+msgid "tool_colsland_list_trash"
+msgstr "View Project Trash"
+
+msgid "tool_colsland_restore_from_trash"
+msgstr "Restore From Trash"
+
+msgid "tool_colsland_add_project_asset"
+msgstr "Upload Project Asset"
+
+msgid "tool_platform_list_workflows"
+msgstr "List Workflows"
+
+msgid "tool_platform_get_workflow"
+msgstr "Get Workflow Details"
+
+msgid "tool_platform_run_workflow"
+msgstr "Run Workflow"
+
+msgid "tool_platform_get_workflow_run"
+msgstr "Get Workflow Run"
+
+msgid "tool_platform_cancel_workflow_run"
+msgstr "Cancel Workflow Run"
+
+msgid "tool_platform_list_agents"
+msgstr "List Agents"
+
+msgid "tool_platform_call_agent"
+msgstr "Call Agent"
+
+msgid "tool_platform_get_agent_run"
+msgstr "Get Agent Run"
+
+msgid "tool_platform_cancel_agent_run"
+msgstr "Cancel Agent Run"
+
+msgid "tool_platform_list_teams"
+msgstr "List Teams"
+
+msgid "tool_platform_get_team"
+msgstr "Get Team"
+
+msgid "tool_platform_list_team_models"
+msgstr "List Team Models"
+
+msgid "tool_platform_list_api_keys"
+msgstr "List API Keys"
+
+msgid "tool_platform_revoke_api_key"
+msgstr "Revoke API Key"
+
+msgid "tool_platform_list_pending_approvals"
+msgstr "List Pending Approvals"
+
+msgid "tool_colsland_create_project"
+msgstr "Create Project"
+
+msgid "tool_colsland_update_project"
+msgstr "Update Project"
+
+msgid "tool_colsland_delete_project"
+msgstr "Delete Project"
+
+msgid "tool_platform_update_team"
+msgstr "Update Team"
+
+msgid "tool_platform_add_team_member"
+msgstr "Add Team Member"
+
+msgid "tool_platform_update_team_member_role"
+msgstr "Update Team Member Role"
+
+msgid "tool_platform_remove_team_member"
+msgstr "Remove Team Member"
+
+msgid "tool_admin_get_dashboard_summary"
+msgstr "Admin Dashboard Summary"
+
+msgid "tool_admin_query_audit_logs"
+msgstr "Query Audit Logs"
+
+msgid "tool_admin_list_users"
+msgstr "List Users"
+
+msgid "tool_admin_list_roles"
+msgstr "List Roles"
+
+msgid "tool_admin_list_models"
+msgstr "List Global Models"
+
+msgid "tool_admin_get_site_settings"
+msgstr "Get Site Settings"
+
+msgid "tool_admin_update_user_status"
+msgstr "Update User Status"
+
+msgid "tool_admin_create_team"
+msgstr "Admin Create Team"
+
+msgid "tool_admin_delete_team"
+msgstr "Admin Delete Team"
+
+msgid "tool_admin_toggle_model"
+msgstr "Toggle Global Model"
+
+msgid "tool_admin_update_site_settings"
+msgstr "Update Site Settings"
+
+msgid "tool_platform_get_kb"
+msgstr "Get Knowledge Base"
+
+msgid "tool_platform_create_kb"
+msgstr "Create Knowledge Base"
+
+msgid "tool_platform_update_kb"
+msgstr "Update Knowledge Base"
+
+msgid "tool_platform_delete_kb"
+msgstr "Delete Knowledge Base"
+
+msgid "tool_platform_share_kb"
+msgstr "Share Knowledge Base"
+
+msgid "tool_platform_list_kb_documents"
+msgstr "List KB Documents"
+
+msgid "tool_platform_add_kb_document"
+msgstr "Add KB Document"
+
+msgid "tool_platform_reindex_kb_document"
+msgstr "Reindex KB Document"
+
+msgid "tool_platform_delete_kb_document"
+msgstr "Delete KB Document"
+
+msgid "tool_platform_list_tools_and_skills"
+msgstr "List Tools & Skills"
+
+msgid "tool_platform_get_tool"
+msgstr "Get Tool Details"
+
+msgid "tool_platform_create_custom_tool"
+msgstr "Create Custom Tool"
+
+msgid "tool_platform_update_custom_tool"
+msgstr "Update Custom Tool"
+
+msgid "tool_platform_toggle_tool"
+msgstr "Toggle Tool"
+
+msgid "tool_platform_delete_tool"
+msgstr "Delete Custom Tool"
+
+msgid "tool_platform_get_skill"
+msgstr "Get Skill Details"
+
+msgid "tool_platform_create_skill"
+msgstr "Create Skill"
+
+msgid "tool_platform_update_skill"
+msgstr "Update Skill"
+
+msgid "tool_platform_toggle_skill"
+msgstr "Toggle Skill"
+
+msgid "tool_platform_delete_skill"
+msgstr "Delete Skill"
+
+msgid "tool_platform_get_agent"
+msgstr "Get Agent Details"
+
+msgid "tool_platform_create_agent"
+msgstr "Create Agent"
+
+msgid "tool_platform_update_agent"
+msgstr "Update Agent"
+
+msgid "tool_platform_duplicate_agent"
+msgstr "Duplicate Agent"
+
+msgid "tool_platform_publish_agent"
+msgstr "Publish Agent"
+
+msgid "tool_platform_unpublish_agent"
+msgstr "Unpublish Agent"
+
+msgid "tool_platform_delete_agent"
+msgstr "Delete Agent"
+
+msgid "tool_platform_inspect_workflow_nodes"
+msgstr "Inspect Workflow Nodes"
+
+msgid "tool_platform_create_workflow"
+msgstr "Create Workflow"
+
+msgid "tool_platform_update_workflow_meta"
+msgstr "Update Workflow Meta"
+
+msgid "tool_platform_update_workflow_node"
+msgstr "Update Workflow Node"
+
+msgid "tool_platform_publish_workflow"
+msgstr "Publish Workflow"
+
+msgid "tool_platform_delete_workflow"
+msgstr "Delete Workflow"
+
+msgid "tool_approval_revoked"
+msgstr "Tool execution was revoked before it could run."
+
+msgid "tool_approval_policy_denied"
+msgstr "Tool execution was denied by policy."
+
+msgid "tool_admin_create_model"
+msgstr "Create Global Model"
+
+msgid "tool_admin_update_model"
+msgstr "Update Global Model"
+
+msgid "tool_admin_delete_model"
+msgstr "Delete Global Model"
+
+msgid "tool_admin_set_default_model"
+msgstr "Set Default Model"
+
+msgid "tool_admin_test_model"
+msgstr "Test Model Connection"
+
+msgid "tool_admin_add_team_model"
+msgstr "Authorize Team Model"
+
+msgid "tool_admin_update_team_model"
+msgstr "Update Team Model Quota"
+
+msgid "tool_admin_remove_team_model"
+msgstr "Revoke Team Model"
+
+msgid "tool_admin_create_user"
+msgstr "Create User"
+
+msgid "tool_admin_update_user"
+msgstr "Update User"
+
+msgid "tool_admin_delete_user"
+msgstr "Delete User"
+
+msgid "tool_admin_create_role"
+msgstr "Create Role"
+
+msgid "tool_admin_update_role"
+msgstr "Update Role"
+
+msgid "tool_admin_delete_role"
+msgstr "Delete Role"
+
+msgid "tool_colsland_add_project_members"
+msgstr "Add Project Members"
+
+msgid "tool_colsland_update_project_member_role"
+msgstr "Update Project Member Role"
+
+msgid "tool_colsland_remove_project_member"
+msgstr "Remove Project Member"
+
+msgid "tool_colsland_add_project_agents"
+msgstr "Add Project Agents"
+
+msgid "tool_colsland_remove_project_agent"
+msgstr "Remove Project Agent"
+
+msgid "tool_platform_update_api_key"
+msgstr "Update API Key"
+
+msgid "tool_platform_toggle_api_key"
+msgstr "Toggle API Key"
+
+msgid "tool_platform_list_conversations"
+msgstr "List Conversations"
+
+msgid "tool_platform_delete_conversation"
+msgstr "Delete Conversation"
+
+msgid "tool_platform_list_memories"
+msgstr "List Memories"
+
+msgid "tool_platform_delete_memory"
+msgstr "Delete Memory"
+
+msgid "tool_platform_transfer_team_ownership"
+msgstr "Transfer Team Ownership"
+
+msgid "tool_platform_leave_team"
+msgstr "Leave Team"
+
+msgid "tool_platform_share_tool"
+msgstr "Share Tool"
+
+msgid "tool_platform_create_mcp_server"
+msgstr "Create MCP Server"
+
+msgid "tool_platform_update_mcp_server"
+msgstr "Update MCP Server"
+
+msgid "tool_platform_delete_mcp_server"
+msgstr "Delete MCP Server"
+
+msgid "tool_platform_update_kb_document"
+msgstr "Update KB Document"
+
+msgid "tool_platform_list_kb_chunks"
+msgstr "List KB Chunks"
+
+msgid "tool_platform_create_kb_chunk"
+msgstr "Create KB Chunk"
+
+msgid "tool_platform_update_kb_chunk"
+msgstr "Update KB Chunk"
+
+msgid "tool_platform_delete_kb_chunk"
+msgstr "Delete KB Chunk"
+
+msgid "tool_platform_add_workflow_node"
+msgstr "Add Workflow Node"
+
+msgid "tool_platform_delete_workflow_node"
+msgstr "Delete Workflow Node"
+
+msgid "tool_platform_update_workflow_edges"
+msgstr "Update Workflow Edges"
+
 msgid "tool_name_exists"
 msgstr "Tool with this name already exists"
 
@@ -4738,6 +5134,9 @@ msgstr "Mention notification is not durable yet"
 msgid "project_document_conflict"
 msgstr "The document snapshot contains agent task blocks that cannot be verified"
 
+msgid "project_document_version_conflict"
+msgstr "Document was modified concurrently; re-read before editing"
+
 msgid "todo_not_found"
 msgstr "Todo not found"
 
@@ -4765,12 +5164,120 @@ msgstr "Video generation timed out before it finished."
 msgid "colsland_bot_default_name"
 msgstr "Colsland Bot"
 
-msgid "colsland_bot_default_description"
-msgstr "Personal assistant for your Colsland workspace"
-
 msgid "cannot_delete_colsland_bot"
 msgstr "Colsland Bot cannot be deleted"
 
 msgid "cannot_modify_colsland_bot"
 msgstr "Colsland Bot cannot be modified or duplicated here"
+
+msgid "tool_admin_list_permissions"
+msgstr "List Permissions"
+
+msgid "tool_platform_unpublish_workflow"
+msgstr "Unpublish Workflow"
+
+msgid "tool_platform_duplicate_workflow"
+msgstr "Duplicate Workflow"
+
+msgid "tool_platform_list_tool_shares"
+msgstr "List Tool Shares"
+
+msgid "tool_platform_unshare_tool"
+msgstr "Unshare Tool"
+
+msgid "tool_platform_duplicate_tool"
+msgstr "Duplicate Tool"
+
+msgid "tool_platform_list_kb_shares"
+msgstr "List KB Shares"
+
+msgid "tool_platform_unshare_kb"
+msgstr "Unshare Knowledge Base"
+
+msgid "tool_platform_get_kb_document"
+msgstr "Get KB Document"
+
+msgid "tool_platform_get_kb_stats"
+msgstr "Get KB Stats"
+
+msgid "tool_platform_get_conversation"
+msgstr "Get Conversation"
+
+msgid "tool_platform_get_me"
+msgstr "Get My Profile"
+
+msgid "tool_platform_update_me"
+msgstr "Update My Profile"
+
+msgid "tool_platform_list_memory_relations"
+msgstr "List Memory Relations"
+
+msgid "tool_platform_delete_memory_relation"
+msgstr "Delete Memory Relation"
+
+msgid "tool_platform_get_agent_stats"
+msgstr "Get Agent Stats"
+
+msgid "tool_admin_get_observability_summary"
+msgstr "Observability Summary"
+
+msgid "tool_admin_list_observability_runs"
+msgstr "List Observability Runs"
+
+msgid "tool_admin_list_alerts"
+msgstr "List Alerts"
+
+msgid "tool_admin_acknowledge_alert"
+msgstr "Acknowledge Alert"
+
+msgid "tool_colsland_move_project_asset"
+msgstr "Move Project Asset"
+
+msgid "tool_colsland_delete_project_asset"
+msgstr "Delete Project Asset"
+
+msgid "tool_colsland_list_todo_assignees"
+msgstr "List Todo Assignees"
+
+msgid "tool_colsland_get_todo"
+msgstr "Get Todo"
+
+msgid "tool_platform_add_kb_url_document"
+msgstr "Add KB URL Document"
+
+msgid "tool_platform_get_guide"
+msgstr "Get Platform Guide"
+
+msgid "bot_activity_not_found"
+msgstr "Background activity not found"
+
+msgid "bot_activity_limit_reached"
+msgstr "Maximum concurrent background tasks reached. Please wait for an existing task to finish or cancel one."
+
+msgid "bot_activity_notify_completed"
+msgstr "Task completed: {title}"
+
+msgid "bot_activity_notify_failed"
+msgstr "Task failed: {title}"
+
+msgid "bot_activity_notify_batch_completed"
+msgstr "{count} background tasks finished"
+
+msgid "bot_activity_workflow_steer_unsupported"
+msgstr "Cannot steer a running workflow activity; cancel it or wait until it finishes."
+
+msgid "bot_activity_progress_running"
+msgstr "Working on it…"
+
+msgid "bot_activity_waiting_detail"
+msgstr "Waiting for: {tool_name}"
+
+msgid "bot_activity_waiting_user_input"
+msgstr "User input"
+
+msgid "bot_activity_timeout"
+msgstr "Task execution timed out."
+
+msgid "invalid_request"
+msgstr "Invalid request"
 

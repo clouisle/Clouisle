@@ -119,6 +119,17 @@ def format_continuation(payload: dict[str, Any]) -> str:
     return "More results available." if payload.get("has_more") else ""
 
 
+def is_known_output_tool(tool_name: str | None) -> bool:
+    """Whether ``tool_name`` has a deterministic compact model renderer."""
+    if not tool_name:
+        return False
+    if tool_name in KNOWN_OUTPUT_TOOLS:
+        return True
+    from app.services.colsland_bot_platform_tools import is_colsland_bot_platform_tool
+
+    return is_colsland_bot_platform_tool(tool_name)
+
+
 def render_tool_output(tool_name: str | None, payload: Any) -> str:
     """Render one known payload for the model.
 
@@ -223,12 +234,12 @@ def get_tool_execution_payloads(
         return json.dumps(display_result, ensure_ascii=False), llm_result
     if isinstance(result, dict):
         display = json.dumps(result, ensure_ascii=False)
-        if tool_name not in KNOWN_OUTPUT_TOOLS:
+        if not is_known_output_tool(tool_name):
             # Unknown tools keep their original JSON contract and formatting.
             return display, display
         return display, render_tool_output(tool_name, result)
     text = str(result) if result is not None else ""
-    if tool_name not in KNOWN_OUTPUT_TOOLS:
+    if not is_known_output_tool(tool_name):
         return text, text
     try:
         payload = json.loads(text)

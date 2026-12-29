@@ -21,7 +21,7 @@ def model(model_id="gemini-3-pro-image-preview", **kwargs):
         provider=kwargs.pop("provider", Provider.GOOGLE),
         model_id=model_id,
         api_key="fake-key",
-        base_url="https://google.invalid",
+        base_url=kwargs.pop("base_url", "https://google.invalid"),
         config=kwargs.pop("config", {}),
         default_params=kwargs.pop("default_params", {}),
         **kwargs,
@@ -159,6 +159,51 @@ def test_image_size_boundaries_and_aspect_ratio(dimensions, expected):
     assert google._closest_aspect_ratio(1600, 900) == "16:9"
     assert google._supports_image_size()
     assert not adapter("gemini-2.5-flash-image")._supports_image_size()
+
+
+def test_latest_nano_banana_image_config_and_thought_parts():
+    google = adapter("gemini-nano-banana-3")
+    config = google._build_generation_config(
+        ImageGenerationRequest(prompt="draw", width=4096, height=512),
+        overrides={
+            "background": "TRANSPARENT",
+            "image_size": "8K",
+            "thinking_level": "medium",
+            "max_output_tokens": 3000,
+        },
+        seed_offset=0,
+    )
+    assert config["image_config"] == {
+        "aspect_ratio": "8:1",
+        "image_size": "8K",
+        "background": "TRANSPARENT",
+    }
+    assert config["thinking_config"] == {"thinking_level": "MEDIUM"}
+    assert "max_output_tokens" not in config
+
+    response = response_with_image()
+    response.candidates[0].content.parts.insert(
+        0,
+        SimpleNamespace(
+            thought=True,
+            text="private",
+            inline_data=SimpleNamespace(data=b"thought image", mime_type="image/png"),
+        ),
+    )
+    result = google._parse_generated_images(response, fallback_seed=None)
+    assert len(result) == 1
+    assert result[0].revised_prompt == "revised"
+
+    lite = adapter("gemini-3.1-flash-lite-image")
+    assert lite._infer_image_size(4096, 4096) == "1K"
+    with pytest.raises(InvalidRequestError, match="only 1K"):
+        lite._build_generation_config(
+            ImageGenerationRequest(prompt="draw"),
+            overrides={"image_size": "4K"},
+            seed_offset=0,
+        )
+    flash = adapter("gemini-3.1-flash-image")
+    assert flash._infer_image_size(512, 512) == "512"
 
 
 def test_response_modalities_defaults_and_missing_image():
@@ -352,6 +397,43 @@ def test_parse_generated_images_reports_feedback_and_empty_output():
             ),
             fallback_seed=None,
         )
+
+
+def test_generate_prefers_explicit_api_version_over_base_url_suffix(
+    monkeypatch, fake_google_sdk
+):
+    genai = fake_google_sdk
+    captured: list[dict] = []
+    genai.types.HttpOptions = lambda **kwargs: kwargs
+    fake_client = SimpleNamespace(
+        aio=SimpleNamespace(
+            models=SimpleNamespace(
+                generate_content=AsyncMock(return_value=response_with_image())
+            )
+        )
+    )
+
+    def client_factory(**kwargs):
+        captured.append(kwargs["http_options"])
+        return fake_client
+
+    genai.Client = client_factory
+
+    asyncio.run(
+        adapter(
+            base_url="https://google.invalid/v1beta",
+            config={"api_version": "v1alpha"},
+        ).generate(ImageGenerationRequest(prompt="draw"))
+    )
+    asyncio.run(
+        adapter(base_url="https://google.invalid/v1beta").generate(
+            ImageGenerationRequest(prompt="draw")
+        )
+    )
+    assert captured[0]["base_url"] == "https://google.invalid"
+    assert captured[0]["api_version"] == "v1alpha"
+    assert captured[1]["base_url"] == "https://google.invalid"
+    assert captured[1]["api_version"] == "v1beta"
 
 
 def test_generate_uses_mock_client_and_stops_when_enough_images(

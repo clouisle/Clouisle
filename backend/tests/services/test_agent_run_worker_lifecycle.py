@@ -332,12 +332,18 @@ def test_sweep_lost_agent_runs_task_reports_marked_count(monkeypatch):
     monkeypatch.setattr(agent_run_store, "mark_expired_runs_interrupted", sweep)
     expire = AsyncMock(return_value=1)
     monkeypatch.setattr(tool_interactions, "expire_stale_interactions", expire)
+    from app.services import bot_activity
+
+    monkeypatch.setattr(
+        bot_activity, "sweep_lost_bot_activities", AsyncMock(return_value=0)
+    )
 
     result = agent_task.sweep_lost_agent_runs_task.run(max_age_seconds=90)
 
     assert result == {
         "marked": 3,
         "expired_interactions": 1,
+        "reconciled_activities": 0,
     }
     sweep.assert_awaited_once_with(max_age_seconds=90)
     expire.assert_awaited_once_with()
@@ -358,12 +364,18 @@ def test_sweep_lost_agent_runs_task_survives_interaction_expiry_failure(monkeypa
         "expire_stale_interactions",
         AsyncMock(side_effect=RuntimeError("database unavailable")),
     )
+    from app.services import bot_activity
+
+    monkeypatch.setattr(
+        bot_activity, "sweep_lost_bot_activities", AsyncMock(return_value=0)
+    )
 
     result = agent_task.sweep_lost_agent_runs_task.run()
 
     assert result == {
         "marked": 2,
         "expired_interactions": 0,
+        "reconciled_activities": 0,
     }
 
 

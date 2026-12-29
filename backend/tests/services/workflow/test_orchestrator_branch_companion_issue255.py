@@ -152,6 +152,7 @@ async def test_issue255_orchestrator_cancel_missing_context_and_nullable_status_
         save=AsyncMock(),
     )
     query = MagicMock()
+    query.update = AsyncMock(return_value=1)
     query.first = AsyncMock(return_value=run)
     stream = MagicMock()
     stream.publish_workflow_error = AsyncMock()

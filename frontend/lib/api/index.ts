@@ -381,6 +381,14 @@ export {
   type TeamBrief,
   type ColslandBot,
   type ColslandBotUpdateInput,
+  type BotActivityStatus,
+  type BotActivityKind,
+  type BotActivityArtifactRef,
+  type BotActivityPendingInteraction,
+  type BotActivity,
+  type BotActivityListResponse,
+  type BotActivityWorkerMessage,
+  type BotActivityDetail,
 } from './colsland'
 export {
   colslandTodoApi,

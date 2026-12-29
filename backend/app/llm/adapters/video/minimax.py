@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from typing import Any
+from urllib.parse import quote
 
 from app.core.i18n import t
 from app.llm.errors import ProviderError
@@ -12,7 +13,7 @@ from app.llm.types import (
     VideoGenerationRequest,
     VideoGenerationResponse,
 )
-from app.models.model import Model
+from app.models.model import Model, ModelType, is_minimax_h3_model_id
 
 from ..media_utils import append_prompt_directives, image_content_to_data_uri
 from ..minimax_client import MiniMaxClient
@@ -24,6 +25,16 @@ _MINIMAX_VIDEO_EXTRA_KEYS = {
     "prompt_optimizer",
     "resolution",
 }
+_MINIMAX_H3_EXTRA_KEYS = {
+    "aigc_watermark",
+    "callback_url",
+    "duration",
+    "generate_audio",
+    "prompt_optimizer",
+    "ratio",
+    "resolution",
+    "response_format",
+}
 
 
 class MiniMaxVideoAdapter(BaseVideoAdapter):
@@ -31,15 +42,17 @@ class MiniMaxVideoAdapter(BaseVideoAdapter):
 
     def __init__(self, model_config: Model):
         self.model_config = model_config
-        self.client = MiniMaxClient(model_config)
+        self.client = MiniMaxClient(model_config, model_type=ModelType.TEXT_TO_VIDEO)
         self.model_id = model_config.model_id
+        self.h3_api = is_minimax_h3_model_id(self.model_id)
         self.provider = "minimax"
 
     async def generate(
         self, request: VideoGenerationRequest
     ) -> VideoGenerationResponse:
+        path = "/v2/video_generation" if self.h3_api else "/video_generation"
         data = await self.client.request(
-            "POST", "/video_generation", json=self._build_payload(request)
+            "POST", path, json=self._build_payload(request)
         )
         task_id = data.get("task_id")
         if not task_id:
@@ -51,6 +64,8 @@ class MiniMaxVideoAdapter(BaseVideoAdapter):
         return await self.get_status(str(task_id))
 
     async def get_status(self, task_id: str) -> VideoGenerationResponse:
+        if self.h3_api:
+            return await self._get_h3_status(task_id)
         task = await self.client.request(
             "GET",
             "/query/video_generation",
@@ -87,24 +102,59 @@ class MiniMaxVideoAdapter(BaseVideoAdapter):
             model=self.model_id,
         )
 
+    async def _get_h3_status(self, task_id: str) -> VideoGenerationResponse:
+        response = await self.client.request(
+            "GET",
+            f"/v2/query/video_generation/{quote(task_id, safe='')}",
+            task_id=task_id,
+        )
+        wrapped = response.get("task")
+        task = wrapped if isinstance(wrapped, dict) else response
+        status = self._map_status(task.get("status"))
+        video = None
+        error = None
+        if status == TaskStatus.COMPLETED:
+            content = task.get("content")
+            url = content.get("url") if isinstance(content, dict) else None
+            if isinstance(url, str) and url:
+                video = VideoContent(url=url, format="mp4")
+            else:
+                status = TaskStatus.FAILED
+                error = t("minimax_video_response_missing_output")
+        elif status == TaskStatus.FAILED:
+            failure = task.get("error")
+            message = failure.get("message") if isinstance(failure, dict) else None
+            error = str(message) if message else t("minimax_video_generation_failed")
+        return VideoGenerationResponse(
+            task_id=task_id,
+            status=status,
+            video=video,
+            error=error,
+            model=self.model_id,
+        )
+
     def _build_payload(self, request: VideoGenerationRequest) -> dict[str, Any]:
         default_params = getattr(self.model_config, "default_params", None) or {}
         extra_params = request.extra_params or {}
+        params = {**default_params, **extra_params}
+        prompt = append_prompt_directives(
+            request.prompt,
+            f"Style: {request.style}" if request.style else None,
+            f"Camera movement: {request.camera_motion}"
+            if request.camera_motion
+            else None,
+        )
+        if self.h3_api:
+            return self._build_h3_payload(request, params, prompt)
         payload = {
             key: value
-            for key, value in {**default_params, **extra_params}.items()
+            for key, value in params.items()
             if key in _MINIMAX_VIDEO_EXTRA_KEYS and value is not None
         }
         payload.update(
             {
                 "model": self.model_id,
-                "prompt": append_prompt_directives(
-                    request.prompt,
-                    f"Style: {request.style}" if request.style else None,
-                    f"Camera movement: {request.camera_motion}"
-                    if request.camera_motion
-                    else None,
-                ),
+                "prompt": prompt,
                 "duration": request.duration,
             }
         )
@@ -117,14 +167,45 @@ class MiniMaxVideoAdapter(BaseVideoAdapter):
             )
         return payload
 
+    def _build_h3_payload(
+        self, request: VideoGenerationRequest, params: dict[str, Any], prompt: str
+    ) -> dict[str, Any]:
+        content: list[dict[str, Any]] = [{"type": "text", "text": prompt}]
+        payload = {
+            "model": self.model_id,
+            "content": content,
+            "duration": int(round(request.duration)),
+            "ratio": request.aspect_ratio,
+            "resolution": "768P",
+            **{
+                key: value
+                for key, value in params.items()
+                if key in _MINIMAX_H3_EXTRA_KEYS and value is not None
+            },
+        }
+        if request.start_image is not None:
+            url = image_content_to_data_uri(
+                request.start_image,
+                provider=self.provider,
+                model=self.model_id,
+                field_name="start_image",
+            )
+            content.append(
+                {"type": "image_url", "image_url": {"url": url}, "role": "first_frame"}
+            )
+            payload["ratio"] = "adaptive"
+        return payload
+
     @staticmethod
     def _map_status(raw_status: Any) -> TaskStatus:
         status = str(raw_status or "").lower()
-        if status == "success":
+        if status in {"success", "succeeded"}:
             return TaskStatus.COMPLETED
         if status in {"fail", "failed"}:
             return TaskStatus.FAILED
-        if status == "processing":
+        if status in {"cancelled", "canceled"}:
+            return TaskStatus.CANCELLED
+        if status in {"processing", "running"}:
             return TaskStatus.PROCESSING
         return TaskStatus.PENDING
 

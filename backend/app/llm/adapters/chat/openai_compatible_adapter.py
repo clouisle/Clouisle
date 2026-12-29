@@ -26,7 +26,8 @@ from app.llm.types import (
     VideoContent,
 )
 
-from .base import BaseChatAdapter, extract_cached_tokens, usage_from_openai_usage
+from .base import BaseChatAdapter, usage_from_openai_usage
+from .mistral_content import append_mistral_chunks, split_mistral_content
 from .thinking import ThinkingExtractor
 from .tool_call_accumulator import ToolCallAccumulator
 
@@ -47,7 +48,7 @@ class OpenAICompatibleAdapter(BaseChatAdapter):
         "zhipu": "https://open.bigmodel.cn/api/paas/v4",
         "qwen": "https://dashscope.aliyuncs.com/compatible-mode/v1",
         "baichuan": "https://api.baichuan-ai.com/v1",
-        "minimax": "https://api.minimax.chat/v1",
+        "minimax": "https://api.minimax.cn/v1",
         "volcengine": "https://ark.cn-beijing.volces.com/api/v3",
         "mistral": "https://api.mistral.ai/v1",
         "ollama": "http://localhost:11434/v1",
@@ -173,6 +174,20 @@ class OpenAICompatibleAdapter(BaseChatAdapter):
             },
         }
 
+    def _format_video_part(self, video: VideoContent | None) -> dict[str, Any]:
+        if self._is_openrouter():
+            return self._openrouter_video_part(video)
+        raise InvalidRequestError(
+            message="Video input is unsupported by this OpenAI-compatible adapter"
+        )
+
+    def _format_file_part(self, file: FileContent | None) -> dict[str, Any]:
+        if self._is_openrouter():
+            return self._openrouter_file_part(file)
+        raise InvalidRequestError(
+            message="File input is unsupported by this OpenAI-compatible adapter"
+        )
+
     def _convert_messages(self, messages: list[Message]) -> list[dict[str, Any]]:
         """转换消息格式为 OpenAI 格式"""
         openai_messages: list[dict[str, Any]] = []
@@ -230,21 +245,11 @@ class OpenAICompatibleAdapter(BaseChatAdapter):
                                 self._openrouter_audio_part(part.audio)
                             )
                         elif part_type == "video" and hasattr(part, "video"):
-                            if not self._is_openrouter():
-                                raise InvalidRequestError(
-                                    message="Video input is unsupported by this OpenAI-compatible adapter"
-                                )
                             processed_content.append(
-                                self._openrouter_video_part(part.video)
+                                self._format_video_part(part.video)
                             )
                         elif part_type == "file" and hasattr(part, "file"):
-                            if not self._is_openrouter():
-                                raise InvalidRequestError(
-                                    message="File input is unsupported by this OpenAI-compatible adapter"
-                                )
-                            processed_content.append(
-                                self._openrouter_file_part(part.file)
-                            )
+                            processed_content.append(self._format_file_part(part.file))
                     elif isinstance(part, dict):
                         processed_content.append(part)
                     else:
@@ -272,11 +277,19 @@ class OpenAICompatibleAdapter(BaseChatAdapter):
                 "content": content if content else "",
             }
 
-            # DeepSeek 特殊处理：assistant 消息需要 reasoning_content
-            if (
-                role_value == MessageRole.ASSISTANT.value
-                and self._actual_provider == "deepseek"
-            ):
+            if role_value == MessageRole.ASSISTANT.value:
+                if self._provider_hint == "mistral":
+                    parts = self._read_native_history(msg, "mistral_chat_content")
+                    if parts:
+                        msg_dict["content"] = parts
+                elif self._is_openrouter():
+                    parts = self._read_native_history(
+                        msg, "openrouter_reasoning_details"
+                    )
+                    if parts:
+                        msg_dict["reasoning_details"] = parts
+
+            if role_value == MessageRole.ASSISTANT.value and self._replays_reasoning():
                 if msg.tool_calls or msg.reasoning_content is not None:
                     msg_dict["reasoning_content"] = msg.reasoning_content or ""
 
@@ -302,6 +315,170 @@ class OpenAICompatibleAdapter(BaseChatAdapter):
 
         return openai_messages
 
+    def _replays_reasoning(self) -> bool:
+        return (
+            self._actual_provider == "deepseek"
+            or self._provider_hint == "minimax"
+            or (self._provider_hint == "qwen" and self._preserves_qwen_thinking())
+        )
+
+    def _preserves_qwen_thinking(self) -> bool:
+        configured = self.get_effective_param("preserve_thinking")
+        if configured is None:
+            configured = self.extra_body.get("preserve_thinking")
+        return configured is True or (
+            configured is None
+            and self.model_id.lower().startswith(("qwen3.8-max", "qwen3.7", "qwen3.6"))
+        )
+
+    def _provider_request_options(
+        self, *, stream: bool, tools: list[dict] | None, **kwargs: Any
+    ) -> dict[str, Any]:
+        provider = self._provider_hint
+        thinking = self.get_effective_thinking(**kwargs)
+        effort = kwargs.get("reasoning_effort") or self.reasoning_effort
+        enabled = (
+            thinking.get("type") != "disabled" and thinking.get("enabled", True)
+            if isinstance(thinking, dict)
+            else thinking
+        )
+        options: dict[str, Any] = {}
+
+        if self._is_openrouter():
+            if enabled is not None or effort:
+                reasoning = self.extra_body.get("reasoning")
+                reasoning = dict(reasoning) if isinstance(reasoning, dict) else {}
+                if enabled is not None:
+                    reasoning["enabled"] = bool(enabled)
+                if effort and enabled is not False:
+                    reasoning["effort"] = effort
+                options["reasoning"] = reasoning
+        elif provider in {"qwen", "siliconflow"}:
+            if enabled is not None:
+                options["enable_thinking"] = bool(enabled)
+            qwen_omni_effort = provider == "qwen" and self.model_id.lower().startswith(
+                "qwen3.8-omni-flash"
+            )
+            if qwen_omni_effort and effort and enabled is not False:
+                options["reasoning_effort"] = effort
+            elif enabled and self.thinking_budget is not None:
+                options["thinking_budget"] = self.thinking_budget
+            if provider == "qwen":
+                if self._preserves_qwen_thinking():
+                    options["preserve_thinking"] = True
+                enable_search = self.get_effective_param("enable_search", **kwargs)
+                if isinstance(enable_search, bool):
+                    options["enable_search"] = enable_search
+            elif (
+                effort
+                and enabled is not False
+                and (
+                    "deepseek-v4" in self.model_id.lower()
+                    or "glm-5.2" in self.model_id.lower()
+                )
+            ):
+                options["reasoning_effort"] = effort
+        elif provider == "volcengine":
+            if enabled is not None:
+                options["thinking"] = {"type": "enabled" if enabled else "disabled"}
+            if effort and enabled is not False:
+                options["reasoning_effort"] = effort
+        elif provider == "minimax":
+            model = self.model_id.lower()
+            if (
+                effort
+                and enabled is not False
+                and model.startswith(("minimax-m4", "minimax-m3.1", "deepseek-flash"))
+            ):
+                if effort != "none" or model.startswith("deepseek-flash"):
+                    options["reasoning_effort"] = effort
+        elif provider == "mistral":
+            if effort and enabled is not False:
+                if effort == "none" and self.model_id.lower().startswith(
+                    "mistral-large-4"
+                ):
+                    effort = "low"
+                options["reasoning_effort"] = effort
+        elif enabled and effort:
+            options["reasoning_effort"] = effort
+        return options
+
+    def _build_request(
+        self,
+        messages: list[Message],
+        tools: list[ToolDefinition] | None,
+        *,
+        stream: bool,
+        **kwargs: Any,
+    ) -> dict[str, Any]:
+        openai_tools = self.convert_tools(tools)
+        params: dict[str, Any] = {
+            "model": self.model_id,
+            "messages": self._convert_messages(messages),
+        }
+        if stream:
+            params["stream"] = True
+        for key, value in (
+            ("temperature", self.temperature),
+            ("top_p", self.top_p),
+            ("max_tokens", self.max_tokens),
+            ("tools", openai_tools),
+            ("response_format", kwargs.get("response_format")),
+        ):
+            if value is not None:
+                params[key] = value
+        provider_options = self._provider_request_options(
+            stream=stream, tools=openai_tools, **kwargs
+        )
+        extra_body = self.get_passthrough_body()
+        if "reasoning_effort" in provider_options:
+            extra_body.pop("reasoning_effort", None)
+            params["reasoning_effort"] = provider_options.pop("reasoning_effort")
+        params["extra_body"] = (extra_body | provider_options) or None
+        return params
+
+    def _native_history_scope(self) -> list[str | None]:
+        config_id = getattr(self.model_config, "id", None)
+        return [
+            str(config_id) if config_id else None,
+            self.model_id,
+            self._get_base_url(),
+        ]
+
+    def _read_native_history(
+        self, message: Message, kind: str
+    ) -> list[dict[str, Any]] | None:
+        for part in message.provider_parts or []:
+            if (
+                part.get("type") == kind
+                and part.get("scope") == self._native_history_scope()
+                and isinstance(part.get("content"), list)
+            ):
+                return part["content"]
+        return None
+
+    def _native_history(
+        self, kind: str, content: list[dict[str, Any]]
+    ) -> list[dict[str, Any]] | None:
+        if not content:
+            return None
+        return [
+            {"type": kind, "scope": self._native_history_scope(), "content": content}
+        ]
+
+    @staticmethod
+    def _openrouter_details(message: Any) -> list[dict[str, Any]]:
+        details = getattr(message, "reasoning_details", None)
+        if details is None:
+            details = (getattr(message, "model_extra", None) or {}).get(
+                "reasoning_details"
+            )
+        return (
+            [part for part in details if isinstance(part, dict)]
+            if isinstance(details, list)
+            else []
+        )
+
     async def chat(
         self,
         messages: list[Message],
@@ -326,43 +503,8 @@ class OpenAICompatibleAdapter(BaseChatAdapter):
         )
 
         try:
-            openai_messages = self._convert_messages(messages)
-            openai_tools = self.convert_tools(tools)
-
-            request_params: dict[str, Any] = {
-                "model": self.model_id,
-                "messages": openai_messages,
-            }
-
-            if self.temperature is not None:
-                request_params["temperature"] = self.temperature
-            if self.top_p is not None:
-                request_params["top_p"] = self.top_p
-            if self.max_tokens is not None:
-                request_params["max_tokens"] = self.max_tokens
-            if openai_tools:
-                request_params["tools"] = openai_tools
-            if self._provider_hint == "zhipu":
-                thinking = self.get_effective_thinking()
-                if self.thinking_enabled:
-                    request_params["thinking"] = (
-                        thinking
-                        if isinstance(thinking, dict) and "type" in thinking
-                        else {"type": "enabled"}
-                    )
-                else:
-                    request_params["thinking"] = {"type": "disabled"}
-            # Reasoning effort (only when thinking is enabled)
-            if self.thinking_enabled and self.reasoning_effort:
-                request_params["reasoning_effort"] = self.reasoning_effort
-
-            # Add response_format if provided in kwargs
-            if "response_format" in kwargs and kwargs["response_format"] is not None:
-                request_params["response_format"] = kwargs["response_format"]
-
             response = await client.chat.completions.create(
-                **request_params,
-                extra_body=self.get_passthrough_body() or None,
+                **self._build_request(messages, tools, stream=False, **kwargs)
             )
 
             choice = response.choices[0]
@@ -376,6 +518,21 @@ class OpenAICompatibleAdapter(BaseChatAdapter):
                 message,
                 getattr(message, "model_extra", None),
             )
+            provider_parts = None
+            if self._provider_hint == "mistral" and isinstance(content, list):
+                content, reasoning_content = split_mistral_content(message.content)
+                if any(
+                    part.get("type") == "thinking"
+                    for part in message.content
+                    if isinstance(part, dict)
+                ):
+                    provider_parts = self._native_history(
+                        "mistral_chat_content", message.content
+                    )
+            elif self._is_openrouter():
+                provider_parts = self._native_history(
+                    "openrouter_reasoning_details", self._openrouter_details(message)
+                )
 
             # 提取工具调用
             tool_calls = None
@@ -401,18 +558,13 @@ class OpenAICompatibleAdapter(BaseChatAdapter):
             # 解析 usage
             usage = Usage()
             if response.usage:
-                usage = Usage(
-                    prompt_tokens=response.usage.prompt_tokens,
-                    completion_tokens=response.usage.completion_tokens,
-                    total_tokens=response.usage.total_tokens,
-                    cache_read_tokens=extract_cached_tokens(response.usage),
-                    total_input_tokens=response.usage.prompt_tokens,
-                )
+                usage = usage_from_openai_usage(response.usage)
 
             return self.create_response(
                 content=content,
                 reasoning_content=reasoning_content,
                 tool_calls=tool_calls,
+                provider_parts=provider_parts,
                 finish_reason=finish_reason,
                 usage=usage,
                 response_id=response.id,
@@ -444,50 +596,14 @@ class OpenAICompatibleAdapter(BaseChatAdapter):
         )
 
         try:
-            openai_messages = self._convert_messages(messages)
-            openai_tools = self.convert_tools(tools)
-
-            request_params: dict[str, Any] = {
-                "model": self.model_id,
-                "messages": openai_messages,
-                "stream": True,
-            }
-
-            if self.temperature is not None:
-                request_params["temperature"] = self.temperature
-            if self.top_p is not None:
-                request_params["top_p"] = self.top_p
-            if self.max_tokens is not None:
-                request_params["max_tokens"] = self.max_tokens
-            if openai_tools:
-                request_params["tools"] = openai_tools
-                if self._provider_hint == "zhipu":
-                    request_params["tool_stream"] = True
-            if self._provider_hint == "zhipu":
-                thinking = self.get_effective_thinking()
-                if self.thinking_enabled:
-                    request_params["thinking"] = (
-                        thinking
-                        if isinstance(thinking, dict) and "type" in thinking
-                        else {"type": "enabled"}
-                    )
-                else:
-                    request_params["thinking"] = {"type": "disabled"}
-            # Reasoning effort (only when thinking is enabled)
-            if self.thinking_enabled and self.reasoning_effort:
-                request_params["reasoning_effort"] = self.reasoning_effort
-
-            # Add response_format if provided in kwargs
-            if "response_format" in kwargs and kwargs["response_format"] is not None:
-                request_params["response_format"] = kwargs["response_format"]
-
             stream = await client.chat.completions.create(
-                **request_params,
-                extra_body=self.get_passthrough_body() or None,
+                **self._build_request(messages, tools, stream=True, **kwargs)
             )
 
             response_id = str(uuid.uuid4())
             tool_accumulator = ToolCallAccumulator()
+            mistral_content: list[dict[str, Any]] = []
+            openrouter_details: list[dict[str, Any]] = []
 
             async for chunk in stream:
                 if not chunk.choices:
@@ -516,6 +632,12 @@ class OpenAICompatibleAdapter(BaseChatAdapter):
                     delta,
                     getattr(delta, "model_extra", None),
                 )
+                if self._provider_hint == "mistral":
+                    content, mistral_reasoning = split_mistral_content(delta.content)
+                    reasoning_content = mistral_reasoning or reasoning_content
+                    append_mistral_chunks(mistral_content, delta.content)
+                elif self._is_openrouter():
+                    openrouter_details.extend(self._openrouter_details(delta))
 
                 raw_tool_calls = getattr(delta, "tool_calls", None)
 
@@ -542,6 +664,17 @@ class OpenAICompatibleAdapter(BaseChatAdapter):
 
                 raw_usage = getattr(chunk, "usage", None)
                 chunk_usage = usage_from_openai_usage(raw_usage) if raw_usage else None
+                provider_parts = None
+                if finish_reason and openrouter_details:
+                    provider_parts = self._native_history(
+                        "openrouter_reasoning_details", openrouter_details
+                    )
+                elif finish_reason and any(
+                    part.get("type") == "thinking" for part in mistral_content
+                ):
+                    provider_parts = self._native_history(
+                        "mistral_chat_content", mistral_content
+                    )
 
                 # 只有有内容时才 yield
                 if (
@@ -557,6 +690,7 @@ class OpenAICompatibleAdapter(BaseChatAdapter):
                         reasoning_content=reasoning_content,
                         tool_calls=tool_calls_delta,
                         tool_call_starts=tool_call_starts,
+                        provider_parts=provider_parts,
                         finish_reason=finish_reason,
                         usage=chunk_usage,
                         response_id=response_id,

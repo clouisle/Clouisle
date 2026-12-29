@@ -402,7 +402,7 @@ async def test_workers_and_health_dependencies_cover_happy_and_failure_states():
         "connected_clients": 2,
         "instantaneous_ops_per_sec": 7,
     }
-    redis.llen.side_effect = [1, 4, None, 0, 3]
+    redis.llen.side_effect = [1, 4, None, 0, 3, 2, 1]
 
     pending_tasks = [
         {"task": "send_notification_email", "queue": "default", "pending": 1}
@@ -434,6 +434,8 @@ async def test_workers_and_health_dependencies_cover_happy_and_failure_states():
             {"queue": "workflow", "pending": 0},
             {"queue": "agent", "pending": 0},
             {"queue": "sandbox", "pending": 3},
+            {"queue": "bot_coordinator", "pending": 2},
+            {"queue": "bot_callback", "pending": 1},
         ]
 
     with patch(
@@ -486,6 +488,31 @@ async def test_pending_task_rows_lists_each_registered_task(monkeypatch):
         {"task": vector_task, "queue": "knowledge", "pending": 2},
         {"task": email_task, "queue": "default", "pending": 1},
         {"task": workflow_task, "queue": "workflow", "pending": 0},
+    ]
+
+
+@pytest.mark.asyncio
+async def test_pending_task_rows_keep_same_task_on_another_queue(monkeypatch):
+    task = "app.tasks.agent.run_agent_task"
+    redis = SimpleNamespace(
+        lrange=AsyncMock(
+            return_value=[json.dumps({"headers": {"task": task}}).encode()]
+        )
+    )
+    monkeypatch.setattr(admin_observability, "get_redis", AsyncMock(return_value=redis))
+    monkeypatch.setattr(
+        admin_observability,
+        "_worker_task_catalog",
+        lambda: ((task, "agent"), (task, "bot_coordinator")),
+    )
+
+    rows = await admin_observability._pending_task_rows(
+        [{"queue": "bot_coordinator", "pending": 1}]
+    )
+
+    assert rows == [
+        {"task": task, "queue": "bot_coordinator", "pending": 1},
+        {"task": task, "queue": "agent", "pending": 0},
     ]
 
 

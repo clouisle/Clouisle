@@ -662,15 +662,13 @@ async def submit_user_answers(
     return run
 
 
-_APPROVAL_TOOL_ERRORS: dict[str, str] = {
-    "rejected": "Tool execution was rejected by an approver.",
-    "expired": "Tool execution approval expired before it could run.",
-    "binding_changed": (
-        "Tool execution approval is no longer valid because its binding changed."
-    ),
-    "revoked": "Tool execution was revoked before it could run.",
-    "cancelled": "Tool execution was cancelled before it could run.",
-    "policy_denied": "Tool execution was denied by policy.",
+_APPROVAL_TOOL_ERROR_KEYS: dict[str, str] = {
+    "rejected": "tool_approval_rejected",
+    "expired": "tool_approval_expired",
+    "binding_changed": "tool_approval_binding_changed",
+    "revoked": "tool_approval_revoked",
+    "cancelled": "tool_approval_cancelled",
+    "policy_denied": "tool_approval_policy_denied",
 }
 
 
@@ -679,13 +677,11 @@ def _enum_text(value: Any) -> str | None:
     return str(raw) if raw is not None else None
 
 
-def _approval_resume_error(execution: "ToolExecution") -> str | None:
+def _approval_resume_error_key(execution: "ToolExecution") -> str | None:
     status = _enum_text(execution.status)
-    if status == "ready":
-        return None
     if status != "cancelled":
         return None
-    return _APPROVAL_TOOL_ERRORS.get(_enum_text(execution.cancel_reason) or "")
+    return _APPROVAL_TOOL_ERROR_KEYS.get(_enum_text(execution.cancel_reason) or "")
 
 
 def persisted_tool_result_content(
@@ -808,11 +804,11 @@ async def queue_agent_run_approval_resume(
         return None
     if execution.tool_call_id is None:
         return None
-    error_message = _approval_resume_error(execution)
+    error_key = _approval_resume_error_key(execution)
     status = _enum_text(execution.status)
     if status not in {"ready", "cancelled"}:
         return None
-    if status == "cancelled" and error_message is None:
+    if status == "cancelled" and error_key is None:
         return None
 
     async with in_transaction() as conn:
@@ -849,7 +845,20 @@ async def queue_agent_run_approval_resume(
                 "iteration_index": iteration_index,
             }
         else:
-            assert error_message is not None
+            from app.core.i18n import t
+            from app.models.user import User
+
+            assert error_key is not None
+            user_locale = payload.get("locale")
+            if not user_locale and run.user_id is not None:
+                user_row = (
+                    await User.filter(id=run.user_id)
+                    .using_db(conn)
+                    .only("locale")
+                    .first()
+                )
+                user_locale = user_row.locale if user_row is not None else None
+            error_message = t(error_key, lang=user_locale)
             payload = await _append_approval_tool_result_locked(
                 run,
                 conn,

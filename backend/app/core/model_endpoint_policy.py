@@ -8,6 +8,16 @@ MODEL_ENDPOINT_ALLOWLIST_SETTING = "model_endpoint_allowlist"
 MODEL_ENDPOINT_ALLOWLIST_ENABLED_SETTING = "model_endpoint_allowlist_enabled"
 MODEL_ENDPOINT_ALLOWLIST_MAX_ENTRIES = 200
 
+CURRENT_PROVIDER_ORIGINS = [
+    "https://api.minimax.cn",
+    "https://api.minimax.io",
+    "https://api.dev.pika.art",
+    "https://api-singapore.klingai.com",
+    "https://agents.lumalabs.ai",
+    "https://voice.cn-beijing.volces.com",
+    "https://api.grok.com",
+]
+
 DEFAULT_MODEL_ENDPOINT_ALLOWLIST = [
     "https://api.openai.com",
     "https://api.anthropic.com",
@@ -30,6 +40,7 @@ DEFAULT_MODEL_ENDPOINT_ALLOWLIST = [
     "https://api.klingai.com",
     "https://api.stability.ai",
     "https://api.typesafe.ai",
+    *CURRENT_PROVIDER_ORIGINS,
 ]
 
 

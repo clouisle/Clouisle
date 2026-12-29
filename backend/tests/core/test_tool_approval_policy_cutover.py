@@ -427,8 +427,10 @@ def test_cutover_wakes_a_waiting_agent_run_with_the_terminal_error(run_orm):
         message = await Message.filter(
             conversation_id=conversation.id, role=MessageRole.TOOL
         ).first()
+        from app.core.i18n import t
+
         assert message is not None
-        assert "binding changed" in message.content
+        assert t("tool_approval_binding_changed", lang="en") in message.content
         dispatch.assert_awaited_once()
 
     run_orm(scenario)

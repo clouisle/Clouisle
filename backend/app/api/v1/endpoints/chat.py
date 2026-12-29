@@ -649,6 +649,7 @@ async def get_or_create_conversation(
                     agent_id=agent.id,
                     user=user,
                     api_key_id__isnull=True,
+                    is_internal_worker=False,
                 )
                 .using_db(conn)
                 .order_by("-updated_at")
@@ -661,6 +662,7 @@ async def get_or_create_conversation(
                 user=user,
                 variables=variables,
                 api_key_id=None,
+                is_internal_worker=False,
                 using_db=conn,
             )
     else:
@@ -1137,7 +1139,10 @@ async def persist_partial_round_error(
 
 
 async def get_agent_tools(
-    agent: Agent, user_id: UUID | str | None = None
+    agent: Agent,
+    user_id: UUID | str | None = None,
+    *,
+    is_internal_worker: bool = False,
 ) -> list[dict]:
     """
     Get tools configured for the agent.
@@ -1203,8 +1208,45 @@ async def get_agent_tools(
             f"Memory tools enabled: auto_extract={auto_extract}, tools_count={len([t for t in openai_tools if 'memory' in t['function']['name']])}"
         )
 
-    # Add knowledge_search tool only for agentic RAG mode
-    if agent.rag_mode == RAGMode.AGENTIC:
+    # Add knowledge_search tool only for agentic RAG mode (or personal Colsland Bots)
+    from app.services.colsland_bot import is_colsland_bot_agent
+
+    if is_colsland_bot_agent(agent):
+        if not is_internal_worker:
+            from app.services.colsland_bot_coordinator_tools import (
+                get_coordinator_tools_openai,
+            )
+
+            for coord_tool in get_coordinator_tools_openai():
+                append_openai_tool(coord_tool)
+            # L1 Coordinator stays strictly ultra-slim: return immediately so
+            # asset, media, sandbox, or readback tools never leak into L1.
+            return openai_tools
+        else:
+            from app.services.colsland_bot_kb import build_colsland_bot_kb_tools
+            from app.services.colsland_bot_platform_tools import (
+                build_colsland_bot_platform_tools,
+            )
+            from app.services.colsland_bot_tools import (
+                build_colsland_bot_builtin_tools,
+                build_colsland_bot_discoverable_tools,
+            )
+
+            for bot_kb_tool in await build_colsland_bot_kb_tools(
+                agent, user_id=user_id
+            ):
+                append_openai_tool(bot_kb_tool)
+            for bot_builtin in await build_colsland_bot_builtin_tools():
+                append_openai_tool(bot_builtin)
+            for bot_discoverable in await build_colsland_bot_discoverable_tools(
+                agent, user_id=user_id
+            ):
+                append_openai_tool(bot_discoverable)
+            for bot_platform_tool in await build_colsland_bot_platform_tools(
+                agent, user_id=user_id
+            ):
+                append_openai_tool(bot_platform_tool)
+    elif agent.rag_mode == RAGMode.AGENTIC:
         kb_associations = await AgentKnowledgeBase.filter(
             agent_id=agent.id
         ).prefetch_related("knowledge_base")
@@ -1468,8 +1510,28 @@ async def get_tool_display_names(
         }
     )
 
-    # Add knowledge_search display name for agentic RAG mode
-    if agent.rag_mode == RAGMode.AGENTIC:
+    # Add knowledge_search display name for agentic RAG mode (or personal Colsland Bots)
+    from app.services.colsland_bot import is_colsland_bot_agent
+
+    if is_colsland_bot_agent(agent):
+        from app.services.colsland_bot_coordinator_tools import (
+            get_coordinator_tool_display_names,
+        )
+        from app.services.colsland_bot_platform_tools import (
+            get_colsland_bot_platform_display_names,
+        )
+        from app.services.colsland_bot_tools import (
+            get_colsland_bot_builtin_display_names,
+        )
+
+        display_names["list_knowledge_bases"] = t(
+            "tool_list_knowledge_bases", lang=user_locale
+        )
+        display_names["knowledge_search"] = t("tool_knowledge_search", lang=user_locale)
+        display_names.update(get_coordinator_tool_display_names(user_locale))
+        display_names.update(get_colsland_bot_builtin_display_names(user_locale))
+        display_names.update(get_colsland_bot_platform_display_names(user_locale))
+    elif agent.rag_mode == RAGMode.AGENTIC:
         kb_associations = await AgentKnowledgeBase.filter(agent_id=agent.id).count()
         if kb_associations > 0:
             display_names["knowledge_search"] = t(
@@ -1607,7 +1669,8 @@ async def get_public_agent_info(
     from app.llm.errors import ModelDisabledError, ModelNotFoundError
     from app.services.colsland_bot import is_colsland_bot_agent
 
-    if is_colsland_bot_agent(agent):
+    is_bot = is_colsland_bot_agent(agent)
+    if is_bot:
         try:
             capabilities = await get_model_capabilities(agent)
         except (BusinessError, ModelNotFoundError, ModelDisabledError):
@@ -1619,10 +1682,10 @@ async def get_public_agent_info(
         data=AgentPublicOut(
             id=agent.id,
             name=agent.name,
-            description=agent.description,
+            description=None if is_bot else agent.description,
             icon=agent.icon,
             avatar_url=agent.avatar_url,
-            opening_message=agent.opening_message,
+            opening_message=None if is_bot else agent.opening_message,
             suggested_questions=agent.suggested_questions or [],
             powered_by_text=agent.powered_by_text,
             input_modalities=sorted(capabilities.get("input_modalities", ["text"])),
@@ -2341,16 +2404,19 @@ async def _enqueue_existing_message_run(
         rag_contexts=rag_contexts,
         tool_entrypoint="chat",
     )
+    from app.services.colsland_bot import is_colsland_bot_agent
+
+    payload["is_internal_worker"] = bool(
+        getattr(conversation, "is_internal_worker", False)
+    )
+    if is_colsland_bot_agent(agent) and not payload["is_internal_worker"]:
+        payload["celery_queue"] = "bot_coordinator"
     run.worker_payload = payload
     await run.save(update_fields=["worker_payload"])
     try:
-        from app.tasks.agent import run_agent_task
+        from app.services.agent_submission import dispatch_run
 
-        task_result = run_agent_task.apply_async(args=(payload,))
-        task_id = getattr(task_result, "id", None)
-        if task_id:
-            run.celery_task_id = task_id
-            await run.save(update_fields=["celery_task_id"])
+        await dispatch_run(payload, run)
     except Exception as exc:
         from app.models.agent_run import AgentRunStatus
         from app.services.agent_run_errors import (
@@ -2646,16 +2712,12 @@ async def post_run_answer(
         )
 
     try:
-        from app.tasks.agent import run_agent_task
+        from app.services.agent_submission import dispatch_run
 
         payload = resumed.worker_payload
         if not isinstance(payload, dict):
             raise RuntimeError("run resume payload is missing")
-        task_result = run_agent_task.apply_async(args=(payload,))
-        task_id = getattr(task_result, "id", None)
-        if task_id:
-            resumed.celery_task_id = task_id
-            await resumed.save(update_fields=["celery_task_id"])
+        await dispatch_run(payload, resumed)
     except Exception as exc:
         from app.services.agent_run_errors import (
             build_error_detail,

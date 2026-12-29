@@ -116,6 +116,29 @@ services:
         condition: service_healthy
       api:
         condition: service_healthy
+  bot-worker:
+    image: registry.cn-shanghai.aliyuncs.com/clouisle/clouisle-backend:latest
+    restart: unless-stopped
+    command: ["python", "main.py", "bot", "-c", "4"]
+    env_file: .env
+    environment:
+      API_BASE_URL: http://api:8000
+      POSTGRES_SERVER: db
+      REDIS_HOST: redis
+      QDRANT_URL: http://qdrant:6333
+      UPLOAD_STORAGE_MODE: remote
+      INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN:?INTERNAL_API_TOKEN is required}
+      SANDBOX_WORKSPACE_ROOT: /var/lib/clouisle/sandbox/jobs
+      SANDBOX_CHECKPOINT_ROOT: /var/lib/clouisle/sandbox/checkpoints
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      qdrant:
+        condition: service_healthy
+      api:
+        condition: service_healthy
   sandbox-worker:
     image: registry.cn-shanghai.aliyuncs.com/clouisle/clouisle-sandbox-worker:latest
     restart: unless-stopped

@@ -140,7 +140,10 @@ def test_anthropic_client_uses_default_headers():
     )
     with patch("anthropic.AsyncAnthropic") as factory:
         AnthropicAdapter(config)._client(headers)
-    assert factory.call_args.kwargs["default_headers"] == headers
+    assert factory.call_args.kwargs["default_headers"] == {
+        **headers,
+        "anthropic-version": "2026-10-21",
+    }
 
 
 @pytest.mark.asyncio
@@ -162,7 +165,7 @@ async def test_embedding_adapters_attach_headers():
             )
         )
         fake_google_client = SimpleNamespace(
-            aio=SimpleNamespace(
+            aio=AsyncMock(
                 models=SimpleNamespace(
                     embed_content=AsyncMock(
                         return_value=SimpleNamespace(
@@ -172,6 +175,7 @@ async def test_embedding_adapters_attach_headers():
                 )
             )
         )
+        fake_google_client.aio.__aenter__.return_value = fake_google_client.aio
         with patch("google.genai.Client", return_value=fake_google_client) as g_factory:
             await google_emb.embed(["hi"])
         assert g_factory.call_args.kwargs["http_options"].headers == headers
@@ -185,7 +189,7 @@ async def test_embedding_adapters_attach_headers():
                 config={},
             )
         )
-        fake_azure_client = SimpleNamespace(
+        fake_azure_client = AsyncMock(
             embeddings=SimpleNamespace(
                 create=AsyncMock(
                     return_value=SimpleNamespace(

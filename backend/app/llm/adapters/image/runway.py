@@ -16,7 +16,12 @@ from app.llm.types import (
 )
 from app.models.model import Model
 
-from ..media_utils import append_prompt_directives, closest_aspect_ratio
+from ..media_utils import (
+    append_prompt_directives,
+    closest_aspect_ratio,
+    image_content_to_data_uri,
+    infer_format,
+)
 from ..runway_client import RunwayClient
 from .base import BaseImageAdapter
 
@@ -67,8 +72,19 @@ class RunwayImageAdapter(BaseImageAdapter):
         if request.seed is not None:
             payload["seed"] = request.seed + index
 
-        extra_params = getattr(request, "extra_params", None) or {}
-        payload.update(extra_params)
+        payload.update(self._get_effective_extra_params(request))
+        if request.images:
+            payload["referenceImages"] = [
+                {
+                    "uri": image_content_to_data_uri(
+                        image,
+                        provider="runway",
+                        model=self.model_id,
+                        field_name="images",
+                    )
+                }
+                for image in request.images
+            ]
 
         task = await self.client.create_task("/v1/text_to_image", payload)
         task_id = task.get("id")
@@ -123,7 +139,7 @@ class RunwayImageAdapter(BaseImageAdapter):
 
         return [
             GeneratedImage(
-                image=ImageContent(url=url, format="png"),
+                image=ImageContent(url=url, format=infer_format(url, "png")),
             )
             for url in urls
         ]

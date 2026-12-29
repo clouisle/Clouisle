@@ -124,6 +124,20 @@ worker:
       cpu: "2"
       memory: 2Gi
 
+botWorker:
+  enabled: true
+  replicas: 1
+  # Consumes bot_coordinator (dynamically selected for Colsland Bot coordinator
+  # runs) and bot_callback (app.tasks.bot_activity.*) in one 4-process worker.
+  command: ["python", "main.py", "bot", "-c", "4"]
+  resources:
+    requests:
+      cpu: 250m
+      memory: 512Mi
+    limits:
+      cpu: "2"
+      memory: 2Gi
+
 
 sandboxWorker:
   enabled: true

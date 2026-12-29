@@ -740,3 +740,15 @@
   - [x] Settings defaults vs `DEFAULT_SETTINGS`; agent/model/workflow defaults spot-checked
   - [x] Stale-feature sweep (keyless search, legacy delivery tables, removed channels)
   - [x] Fixed sorting guide, notification analysis payload, and one broken design-doc link
+
+- **colsland-bot-platform-tools-hardening** — Completed. Fix remaining and newly discovered call-chain issues from the PR #561 re-review (BotActivity CAS, L1/L2 tool plane, attachments handoff, workspace/Yjs, admin/KB/extended tools, LLM adapters, model dialog, deploy docs). See `docs/plan/colsland-bot-platform-tools-hardening.md`
+  - [x] 1. BotActivity persistence and callback chain
+  - [x] 2. Tool execution plane, coordinator handoff, and internal conversation filtering
+  - [x] 3. Workspace/document tools and Yjs/doc-edit chain
+  - [x] 4. App/asset authoring and orchestration chain
+  - [x] 5. KB, extended, completion, ops, account tools chain
+  - [x] 6. Admin/team/platform registry chain
+  - [x] 7. LLM chat and media adapters chain
+  - [x] 8. Model config backend/frontend chain
+  - [x] 9. Frontend Bot activity UI chain
+  - [x] 10. Infrastructure/observability/deploy docs chain

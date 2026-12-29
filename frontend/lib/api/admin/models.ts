@@ -14,7 +14,7 @@ export type ModelDiscoveryItem = {
   name: string
   context_length?: number | null
   max_output_tokens?: number | null
-  capabilities?: Record<string, boolean> | null
+  capabilities?: Record<string, unknown> | null
 }
 
 export const modelsApi = {

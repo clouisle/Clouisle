@@ -50,27 +50,40 @@ describe('colslandApi requests', () => {
       id: 'bot-1',
       agent_id: 'agent-1',
       name: 'Shiying',
-      description: 'Personal helper',
       system_prompt: 'Be concise',
-      opening_message: 'Hello!',
       created_at: '2026-01-01T00:00:00Z',
       updated_at: '2026-01-02T00:00:00Z',
     })
 
     const result = await colslandApi.updateBot({
       name: 'Shiying',
-      description: 'Personal helper',
       system_prompt: 'Be concise',
-      opening_message: 'Hello!',
     })
 
     expect(patch).toHaveBeenCalledWith('/colsland/bot', {
       name: 'Shiying',
-      description: 'Personal helper',
       system_prompt: 'Be concise',
-      opening_message: 'Hello!',
     })
     expect(result.name).toBe('Shiying')
+  })
+
+  it('manages colsland bot background activities', async () => {
+    const get = spyOn(api, 'get').mockResolvedValue({ items: [], active_count: 0 })
+    const post = spyOn(api, 'post').mockResolvedValue({ id: 'act-1', status: 'cancelled' })
+
+    await colslandApi.listActivities('conv-1', 20)
+    await colslandApi.getActivity('act-1')
+    await colslandApi.cancelActivity('act-1')
+    await colslandApi.steerActivity('act-1', 'Focus on Q3')
+
+    expect(get).toHaveBeenCalledWith('/colsland/bot/activities', {
+      params: { conversation_id: 'conv-1', limit: 20 },
+    })
+    expect(get).toHaveBeenCalledWith('/colsland/bot/activities/act-1')
+    expect(post).toHaveBeenCalledWith('/colsland/bot/activities/act-1/cancel')
+    expect(post).toHaveBeenCalledWith('/colsland/bot/activities/act-1/steer', {
+      instruction: 'Focus on Q3',
+    })
   })
 
   it('uploads assets as multipart form data into the selected folder', async () => {

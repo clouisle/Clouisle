@@ -144,7 +144,7 @@ docker compose up -d
 docker compose ps
 ```
 
-**Expected services** (8 total — 5 application + 3 infrastructure):
+**Expected services** (9 total — 6 application + 3 infrastructure):
 
 ```
 NAME                     COMMAND                             SERVICE          STATUS
@@ -153,6 +153,7 @@ clouisle-redis-1         "docker-entrypoint.s…"              redis            
 clouisle-qdrant-1        "/qdrant/qdrant"                    qdrant           Up (healthy)
 clouisle-api-1           "python main.py server…"            api              Up (healthy)
 clouisle-worker-1        "python main.py worker…"            worker           Up
+clouisle-bot-worker-1    "python main.py bot…"               bot-worker       Up
 clouisle-sandbox-worker-1 "python main.py sandbox…"          sandbox-worker   Up
 clouisle-beat-1          "python main.py beat"               beat             Up
 clouisle-frontend-1      "/docker-entrypoint.…"              frontend         Up
@@ -187,6 +188,7 @@ The production Compose file (`deploy/docker-compose.yml`) defines these services
 | `qdrant` | `qdrant/qdrant:v1.18.3` | default | 6333 |
 | `api` | `registry.cn-shanghai.aliyuncs.com/clouisle/clouisle-backend:latest` | `python main.py server -H 0.0.0.0 -w 4 --no-reload` | 8000 |
 | `worker` | `registry.cn-shanghai.aliyuncs.com/clouisle/clouisle-backend:latest` | `python main.py worker -c 4 -Q default,agent,knowledge,workflow` | — |
+| `bot-worker` | `registry.cn-shanghai.aliyuncs.com/clouisle/clouisle-backend:latest` | `python main.py bot -c 4` (consumes `bot_coordinator,bot_callback`) | — |
 | `sandbox-worker` | `registry.cn-shanghai.aliyuncs.com/clouisle/clouisle-sandbox-worker:latest` | `python main.py sandbox-worker -c ${SANDBOX_WORKER_CONCURRENCY:-1}` | — |
 | `beat` | `registry.cn-shanghai.aliyuncs.com/clouisle/clouisle-backend:latest` | `python main.py beat` | — |
 | `frontend` | `registry.cn-shanghai.aliyuncs.com/clouisle/clouisle-frontend:latest` | Nginx (image default) | 3000 |
@@ -272,6 +274,18 @@ services:
       UPLOAD_STORAGE_MODE: remote
       INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN:?INTERNAL_API_TOKEN is required}
     # no uploads volume — files are fetched through the API gateway
+    depends_on:
+      db: { condition: service_healthy }
+      api: { condition: service_healthy }
+
+  bot-worker:
+    image: registry.cn-shanghai.aliyuncs.com/clouisle/clouisle-backend:latest
+    command: ["python", "main.py", "bot", "-c", "4"]
+    env_file: .env
+    environment:
+      UPLOAD_STORAGE_MODE: remote
+      INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN:?INTERNAL_API_TOKEN is required}
+    # consumes bot_coordinator and bot_callback; no uploads volume
     depends_on:
       db: { condition: service_healthy }
       api: { condition: service_healthy }
@@ -445,6 +459,7 @@ docker compose logs -f
 ```bash
 docker compose logs -f api
 docker compose logs -f worker
+docker compose logs -f bot-worker
 docker compose logs -f sandbox-worker
 docker compose logs -f beat
 docker compose logs -f frontend
@@ -473,6 +488,8 @@ No manual migration step is needed — schema updates run automatically at backe
 ```bash
 # Scale Celery workers (safe to run multiple)
 docker compose up -d --scale worker=4
+# Scale Bot queue capacity independently (each replica runs 4 processes)
+docker compose up -d --scale bot-worker=2
 
 # Before scaling the API, remove the api service's host port mapping
 # ("8000:8000") from the Compose file; one host port cannot be shared by

@@ -52,7 +52,7 @@ async def test_create_task_sends_async_request(monkeypatch: pytest.MonkeyPatch) 
     assert result == {"output": {"task_id": "task-1"}}
     transport.request.assert_awaited_once_with(
         "POST",
-        "https://dashscope.example/api/services/aigc/video-generation/generation",
+        "https://dashscope.example/api/services/aigc/video-generation/video-synthesis",
         json={"model": "wan-video"},
         headers=build_llm_client_headers(
             {

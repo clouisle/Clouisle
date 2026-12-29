@@ -20,6 +20,14 @@ from ..kling_client import KlingClient
 from ..media_utils import append_prompt_directives, image_content_to_raw_base64
 from .base import BaseVideoAdapter
 
+_KLING_MEDIA_MODELS = {
+    "kling-3.0",
+    "kling-3.0-turbo",
+    "kling-4.0",
+    "kling-4.0-flash",
+    "kling-4.5-preview",
+}
+
 
 class KlingVideoAdapter(BaseVideoAdapter):
     """Kling AI video-generation adapter."""
@@ -28,26 +36,41 @@ class KlingVideoAdapter(BaseVideoAdapter):
         self.model_config = model_config
         self.client = KlingClient(model_config)
         self.model_id = model_config.model_id
+        self.media_api = self.model_id.lower() in _KLING_MEDIA_MODELS
 
     async def generate(
         self, request: VideoGenerationRequest
     ) -> VideoGenerationResponse:
-        payload = self._build_payload(request)
         task_type = "image2video" if request.start_image is not None else "text2video"
-        task = await self.client.create_task(f"/v1/videos/{task_type}", payload)
-        task_id = task.get("task_id")
+        if self.media_api:
+            operation = (
+                "image-to-video" if request.start_image is not None else "text-to-video"
+            )
+            path = f"/{operation}/{self.model_id.lower()}"
+        else:
+            path = f"/v1/videos/{task_type}"
+        response = await self.client.create_task(path, self._build_payload(request))
+        task = self._unwrap_task(response)
+        task_id = task.get("id") if self.media_api else task.get("task_id")
         if not task_id:
             raise ProviderError(
                 message=t("kling_task_missing_id"),
                 provider="kling",
                 model=self.model_id,
             )
-        return await self.get_status(self._encode_task_id(str(task_id), task_type))
+        return await self.get_status(
+            self._encode_task_id(str(task_id), "media" if self.media_api else task_type)
+        )
 
     async def get_status(self, task_id: str) -> VideoGenerationResponse:
         task_type, raw_task_id = self._decode_task_id(task_id)
-        task = await self.client.get_task(raw_task_id, task_type=task_type)
-        status = self._map_status(task.get("task_status"))
+        if task_type == "media" or self.media_api:
+            task = await self.client.get_media_task(raw_task_id)
+        else:
+            task = self._unwrap_task(
+                await self.client.get_task(raw_task_id, task_type=task_type)
+            )
+        status = self._map_status(task.get("status") or task.get("task_status"))
         video_url = self._extract_video_url(task)
         return VideoGenerationResponse(
             task_id=task_id,
@@ -58,16 +81,19 @@ class KlingVideoAdapter(BaseVideoAdapter):
         )
 
     def _build_payload(self, request: VideoGenerationRequest) -> dict[str, Any]:
+        prompt = append_prompt_directives(
+            request.prompt,
+            f"Style: {request.style}" if request.style else None,
+            f"Camera movement: {request.camera_motion}"
+            if request.camera_motion
+            else None,
+        )
+        if self.media_api:
+            return self._build_media_payload(request, prompt)
         payload: dict[str, Any] = {
-            "model": self.model_id,
-            "prompt": append_prompt_directives(
-                request.prompt,
-                f"Style: {request.style}" if request.style else None,
-                f"Camera movement: {request.camera_motion}"
-                if request.camera_motion
-                else None,
-            ),
-            "duration": int(round(request.duration)),
+            "model_name": self.model_id,
+            "prompt": prompt,
+            "duration": str(int(round(request.duration))),
             "aspect_ratio": request.aspect_ratio,
         }
 
@@ -87,6 +113,43 @@ class KlingVideoAdapter(BaseVideoAdapter):
 
         return payload
 
+    def _build_media_payload(
+        self, request: VideoGenerationRequest, prompt: str
+    ) -> dict[str, Any]:
+        params = {
+            **(getattr(self.model_config, "default_params", None) or {}),
+            **(request.extra_params or {}),
+        }
+        settings: dict[str, Any] = {"duration": int(round(request.duration))}
+        if request.start_image is None:
+            settings["aspect_ratio"] = request.aspect_ratio
+        for key in ("duration", "aspect_ratio", "resolution", "audio", "mode"):
+            if key in params:
+                settings[key] = params[key]
+        settings.update(params.get("settings") or {})
+        payload: dict[str, Any] = {"settings": settings}
+        if request.start_image is not None:
+            url = image_content_to_raw_base64(
+                request.start_image,
+                provider="kling",
+                model=self.model_id,
+                field_name="image",
+            )
+            payload["contents"] = [
+                {"type": "prompt", "text": prompt},
+                {"type": "first_frame", "url": url},
+            ]
+        else:
+            payload["prompt"] = prompt
+        if "options" in params:
+            payload["options"] = params["options"]
+        return payload
+
+    @staticmethod
+    def _unwrap_task(response: dict[str, Any]) -> dict[str, Any]:
+        data = response.get("data")
+        return data if isinstance(data, dict) else response
+
     def _encode_task_id(self, task_id: str, task_type: str) -> str:
         if task_type == "text2video":
             return task_id
@@ -96,21 +159,32 @@ class KlingVideoAdapter(BaseVideoAdapter):
         if ":" not in task_id:
             return "text2video", task_id
         task_type, raw_task_id = task_id.split(":", 1)
-        if task_type in {"text2video", "image2video"} and raw_task_id:
+        if task_type in {"text2video", "image2video", "media"} and raw_task_id:
             return task_type, raw_task_id
         return "text2video", task_id
 
     def _map_status(self, raw_status: Any) -> TaskStatus:
         status = str(raw_status or "").lower()
-        if status == "succeed":
+        if status in {"succeed", "succeeded"}:
             return TaskStatus.COMPLETED
         if status == "failed":
             return TaskStatus.FAILED
+        if status in {"cancelled", "canceled"}:
+            return TaskStatus.CANCELLED
         if status == "submitted":
             return TaskStatus.PENDING
         return TaskStatus.PROCESSING
 
     def _extract_video_url(self, task: dict[str, Any]) -> str | None:
+        outputs = task.get("outputs")
+        if isinstance(outputs, list):
+            for output in outputs:
+                if (
+                    isinstance(output, dict)
+                    and output.get("type") == "video"
+                    and isinstance(output.get("url"), str)
+                ):
+                    return output["url"]
         task_result = task.get("task_result")
         if not isinstance(task_result, dict):
             return None
@@ -124,7 +198,7 @@ class KlingVideoAdapter(BaseVideoAdapter):
         return None
 
     def _extract_error(self, task: dict[str, Any]) -> str | None:
-        error = task.get("task_status_msg")
+        error = task.get("message") or task.get("task_status_msg")
         if error is not None:
             return str(error)
         return None

@@ -359,6 +359,14 @@ class Conversation(models.Model):
         description="True when the history origin could not be determined",
     )
 
+    # Marks hidden L2 background worker conversations for Colsland Bot tasks.
+    # Always excluded from user-facing conversation lists so worker runs never
+    # pollute primary threads or contend on the primary conversation lock.
+    is_internal_worker = fields.BooleanField(
+        default=False,
+        description="True when this conversation backs an internal Bot background activity",
+    )
+
     # Variables (filled at conversation start)
     variables: dict = fields.JSONField(default=dict, description="Variable values")  # type: ignore[assignment]
 
@@ -490,6 +498,20 @@ class Message(models.Model):
         null=True,
         index=True,
         description="AgentRun ID that produced or accepted this message",
+    )
+    origin = fields.CharField(
+        max_length=32,
+        null=True,
+        description="Message origin: user, coordinator, task_callback, or proactive",
+    )
+    linked_activity_id = fields.UUIDField(
+        null=True,
+        index=True,
+        description="Optional BotActivity ID associated with this message",
+    )
+    linked_activity_refs: list[dict] | None = fields.JSONField(  # type: ignore[assignment]
+        null=True,
+        description="Callback coverage list of {activity_id, worker_generation} items",
     )
 
     # Reasoning content (for assistant messages with chain-of-thought)

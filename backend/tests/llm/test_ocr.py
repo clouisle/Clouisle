@@ -166,7 +166,7 @@ def test_mistral_payload_omits_optional_fields() -> None:
     payload = adapter._build_payload(build_request())
 
     assert "pages" not in payload
-    assert "include_blocks" not in payload
+    assert payload["include_blocks"] is False
 
 
 def test_mistral_payload_sends_pdf_as_document_url() -> None:
@@ -309,12 +309,15 @@ def test_mistral_reads_block_coordinates_from_the_block_itself() -> None:
                     "markdown": "Body",
                     "blocks": [
                         {
-                            "type": "text",
+                            "type": "equation",
                             "content": "Body",
                             "top_left_x": 0,
                             "top_left_y": 30,
                             "bottom_right_x": 100,
                             "bottom_right_y": 50,
+                            "confidence_scores": {
+                                "average_content_confidence_score": 0.97
+                            },
                         }
                     ],
                 }
@@ -324,7 +327,10 @@ def test_mistral_reads_block_coordinates_from_the_block_itself() -> None:
     )
 
     # Mistral reports the four corner fields on the block, not under bbox.
-    assert response.pages[0].blocks[0].bbox == (0.0, 30.0, 100.0, 50.0)
+    block = response.pages[0].blocks[0]
+    assert block.type == "formula"
+    assert block.confidence == 0.97
+    assert block.bbox == (0.0, 30.0, 100.0, 50.0)
 
 
 def test_mistral_normalizes_out_of_range_confidence() -> None:

@@ -130,8 +130,11 @@ async def list_all_conversations(
             }
         )
 
-    # Start with accessible agents filter
-    query = Conversation.filter(agent_id__in=accessible_agent_ids)
+    # Start with accessible agents filter (exclude hidden L2 Bot worker sessions)
+    query = Conversation.filter(
+        agent_id__in=accessible_agent_ids,
+        is_internal_worker=False,
+    )
 
     # Member/Viewer can only see their own conversations
     if not has_dashboard_access:
@@ -243,8 +246,8 @@ async def get_conversation_stats(
             }
         )
 
-    # Get conversations for accessible agents
-    query = Conversation.filter(agent_id__in=agent_ids)
+    # Get conversations for accessible agents (exclude hidden L2 Bot workers)
+    query = Conversation.filter(agent_id__in=agent_ids, is_internal_worker=False)
 
     # Member/Viewer can only see their own conversations
     if not has_dashboard_access:
@@ -259,10 +262,15 @@ async def get_conversation_stats(
 
     # Get conversations by agent (top 10) - also apply user filter for non-admins
     if has_dashboard_access:
-        agent_stats_query = Conversation.filter(agent_id__in=agent_ids)
+        agent_stats_query = Conversation.filter(
+            agent_id__in=agent_ids,
+            is_internal_worker=False,
+        )
     else:
         agent_stats_query = Conversation.filter(
-            agent_id__in=agent_ids, user_id=current_user.id
+            agent_id__in=agent_ids,
+            user_id=current_user.id,
+            is_internal_worker=False,
         )
 
     agent_stats = (
@@ -359,9 +367,11 @@ async def get_conversation_trends(
             }
         )
 
-    # Get all conversations in the period for accessible agents
+    # Get all conversations in the period for accessible agents (exclude hidden L2 Bot workers)
     conv_query = Conversation.filter(
-        created_at__gte=start_time_utc, agent_id__in=agent_ids
+        created_at__gte=start_time_utc,
+        agent_id__in=agent_ids,
+        is_internal_worker=False,
     )
     # Member/Viewer can only see their own conversations
     if not has_dashboard_access:

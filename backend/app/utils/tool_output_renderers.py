@@ -704,6 +704,282 @@ def _sandbox_output(tool_name: str, payload: dict[str, Any]) -> str | None:
     return render_sandbox_output(tool_name, payload)
 
 
+_PLATFORM_LIST_KEYS = (
+    "items",
+    "todos",
+    "projects",
+    "documents",
+    "folders",
+    "assets",
+    "history",
+    "versions",
+    "trash",
+    "agents",
+    "workflows",
+    "runs",
+    "members",
+    "nodes",
+    "edges",
+    "shares",
+    "blocks",
+    "chunks",
+    "knowledge_bases",
+    "matches",
+    "sessions",
+    "messages",
+    "relations",
+)
+
+_PLATFORM_ID_ALIASES = (
+    "team_id",
+    "kb_id",
+    "tool_id",
+    "skill_id",
+    "agent_id",
+    "workflow_id",
+    "model_id",
+    "role_id",
+    "user_id",
+    "project_id",
+    "doc_id",
+    "chunk_id",
+)
+
+
+def _prune_compact_value(value: Any) -> Any:
+    """Drop None values and empty dict/list clutter recursively."""
+    if isinstance(value, dict):
+        cleaned: dict[str, Any] = {}
+        primary_id = value.get("id")
+        for key, item in value.items():
+            if item is None:
+                continue
+            if (
+                key in _PLATFORM_ID_ALIASES
+                and primary_id is not None
+                and item == primary_id
+            ):
+                continue
+            pruned = _prune_compact_value(item)
+            if pruned is None or pruned == {} or pruned == []:
+                continue
+            cleaned[key] = pruned
+        return cleaned
+    if isinstance(value, list):
+        return [_prune_compact_value(item) for item in value]
+    return value
+
+
+def _format_compact_scalar(value: Any) -> str:
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    return _field(value)
+
+
+def _format_compact_dict_line(
+    row: dict[str, Any],
+    *,
+    shared_context: dict[str, Any] | None = None,
+) -> str:
+    scalars: list[str] = []
+    nested: list[str] = []
+    primary_id = row.get("id")
+    for key, value in row.items():
+        if value is None:
+            continue
+        if (
+            key in _PLATFORM_ID_ALIASES
+            and primary_id is not None
+            and value == primary_id
+        ):
+            continue
+        if (
+            shared_context
+            and key in _PLATFORM_ID_ALIASES
+            and key in shared_context
+            and value == shared_context[key]
+        ):
+            continue
+        if isinstance(value, (dict, list)):
+            pruned = _prune_compact_value(value)
+            if pruned == {} or pruned == []:
+                continue
+            nested.append(f"{key}={json_output(pruned)}")
+        else:
+            scalars.append(f"{key}={_format_compact_scalar(value)}")
+    return " · ".join([*scalars, *nested])
+
+
+def _extract_shared_context(payload: dict[str, Any]) -> dict[str, Any]:
+    """Collect scalar ID context keys already visible in header/filters."""
+    context: dict[str, Any] = {}
+    for source in (payload, payload.get("filters_applied"), payload.get("filters")):
+        if not isinstance(source, dict):
+            continue
+        for key in _PLATFORM_ID_ALIASES:
+            val = source.get(key)
+            if val is not None and not isinstance(val, (dict, list)):
+                context.setdefault(key, val)
+    return context
+
+
+def _format_compact_filter_line(label: str, raw_filters: Any) -> str:
+    if not isinstance(raw_filters, dict):
+        return ""
+    line = _format_compact_dict_line(raw_filters)
+    return f"{label}: {line}" if line else ""
+
+
+def _render_compact_list_section(
+    name: str,
+    section: dict[str, Any],
+    *,
+    shared_context: dict[str, Any] | None = None,
+) -> list[str]:
+    items = section.get("items")
+    if not isinstance(items, list):
+        return [f"{name}={json_output(_prune_compact_value(section))}"]
+    meta_parts: list[str] = []
+    for meta_key in ("total", "offset", "limit"):
+        if section.get(meta_key) is not None:
+            meta_parts.append(f"{meta_key}={section[meta_key]}")
+    if section.get("next_offset") is not None:
+        meta_parts.append(f"next_offset={section['next_offset']}")
+    elif section.get("has_more") is True:
+        meta_parts.append("has_more=true (increase limit to view more)")
+    header = f"{name}: " + " · ".join(meta_parts) if meta_parts else f"{name}:"
+    lines = [header]
+    if not items:
+        lines.append(f"{name}: No results.")
+    else:
+        for index, row in enumerate(items, 1):
+            if isinstance(row, dict):
+                lines.append(
+                    f"{index}. {_format_compact_dict_line(row, shared_context=shared_context)}"
+                )
+            else:
+                lines.append(f"{index}. {_format_compact_scalar(row)}")
+    return lines
+
+
+def _render_platform_tool_output(payload: dict[str, Any]) -> str:
+    """Compact renderer for Colsland Bot platform tools (no nulls, no JSON bloat)."""
+    if isinstance(payload.get("guide"), str):
+        return payload["guide"]
+    shared_context = _extract_shared_context(payload)
+    if (
+        isinstance(payload.get("tools"), dict)
+        and isinstance(payload.get("skills"), dict)
+        and "items" in payload["tools"]
+        and "items" in payload["skills"]
+    ):
+        output: list[str] = []
+        filter_line = _format_compact_filter_line(
+            "filters", payload.get("filters_applied")
+        )
+        if filter_line:
+            output.append(filter_line)
+        output.extend(
+            _render_compact_list_section(
+                "tools", payload["tools"], shared_context=shared_context
+            )
+        )
+        output.extend(
+            _render_compact_list_section(
+                "skills", payload["skills"], shared_context=shared_context
+            )
+        )
+        return "\n".join(filter(None, output))
+
+    list_key = next(
+        (key for key in _PLATFORM_LIST_KEYS if isinstance(payload.get(key), list)),
+        None,
+    )
+    if list_key is None:
+        return _format_compact_dict_line(payload) or json_output(payload)
+
+    rows = payload[list_key]
+    header_parts: list[str] = []
+    nested_lines: list[str] = []
+    primary_id = payload.get("id")
+    skip_meta = {
+        list_key,
+        "has_more",
+        "next_cursor",
+        "next_offset",
+        "next_before_id",
+        "eof",
+    }
+    for key, value in payload.items():
+        if key in skip_meta or value is None:
+            continue
+        if (
+            key in _PLATFORM_ID_ALIASES
+            and primary_id is not None
+            and value == primary_id
+        ):
+            continue
+        if key in {"filters", "filters_applied"} and isinstance(value, dict):
+            filter_line = _format_compact_filter_line(key, value)
+            if filter_line:
+                nested_lines.append(filter_line)
+            continue
+        if isinstance(value, (dict, list)):
+            pruned = _prune_compact_value(value)
+            if pruned == {} or pruned == []:
+                continue
+            nested_lines.append(f"{key}={json_output(pruned)}")
+        else:
+            header_parts.append(f"{key}={_format_compact_scalar(value)}")
+
+    output = []
+    if header_parts:
+        output.append(" · ".join(header_parts))
+    output.extend(nested_lines)
+    if not rows:
+        output.append(f"{list_key}: No results.")
+    else:
+        for index, row in enumerate(rows, 1):
+            if isinstance(row, dict):
+                output.append(
+                    f"{index}. {_format_compact_dict_line(row, shared_context=shared_context)}"
+                )
+            else:
+                output.append(f"{index}. {_format_compact_scalar(row)}")
+    continuation = _format_platform_continuation(payload)
+    if continuation:
+        output.append(continuation)
+    return "\n".join(filter(None, output))
+
+
+def _format_platform_continuation(payload: dict[str, Any]) -> str:
+    """Emit exact cursor/offset continuations for paginated platform lists."""
+    next_offset = payload.get("next_offset")
+    if next_offset is not None:
+        return f"Not finished; next_offset={next_offset}"
+    next_before_id = payload.get("next_before_id")
+    if next_before_id is not None:
+        through = payload.get("through_update_id")
+        if through is not None:
+            return f"Not finished; before_id={next_before_id} · through_update_id={through}"
+        return f"Not finished; before_id={next_before_id}"
+    if (
+        payload.get("has_more") is True
+        and not payload.get("next_cursor")
+        and payload.get("next_offset_blocks") is None
+    ):
+        return "More results available (no offset cursor; increase limit to view more)."
+    return format_continuation(payload)
+
+
+def _is_platform_tool_name(tool_name: str | None) -> bool:
+    if not tool_name:
+        return False
+    from app.services.colsland_bot_platform_tools import is_colsland_bot_platform_tool
+
+    return is_colsland_bot_platform_tool(tool_name)
+
+
 def render_tool_output(tool_name: str | None, payload: Any) -> str:
     """Render a known payload without changing its stored/display representation."""
     if not isinstance(payload, dict):
@@ -827,4 +1103,6 @@ def render_tool_output(tool_name: str | None, payload: Any) -> str:
         )
     if tool_name in {"inspect_asset", "materialize_asset"}:
         return _asset_metadata(payload)
+    if _is_platform_tool_name(tool_name):
+        return _render_platform_tool_output(payload)
     return json_output(payload)

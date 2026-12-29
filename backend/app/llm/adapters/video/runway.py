@@ -20,11 +20,30 @@ from ..media_utils import append_prompt_directives, image_content_to_data_uri
 from ..runway_client import RunwayClient
 from .base import BaseVideoAdapter
 
-_TEXT_TO_VIDEO_MODELS = {"gen4.5", "veo3", "veo3.1", "veo3.1_fast"}
-_IMAGE_TO_VIDEO_MODELS = {"gen4_turbo", "gen4.5_turbo", "gen4_aleph"}
+_IMAGE_ONLY_MODELS = {"gen4_turbo", "gen4.5_turbo", "gen4_aleph"}
+_ALLOWED_VIDEO_MODELS = frozenset(
+    {
+        "gen4.5",
+        "gen4_turbo",
+        "gen4.5_turbo",
+        "gen4_aleph",
+        "veo3",
+        "veo3.1",
+        "veo3.1_fast",
+    }
+)
+_VEO_MODELS = frozenset({"veo3", "veo3.1", "veo3.1_fast"})
+_VEO_DURATIONS = frozenset({4, 6, 8})
 _TEXT_TO_VIDEO_RATIOS = {
     "16:9": "1280:720",
     "9:16": "720:1280",
+}
+_GEN4_IMAGE_TO_VIDEO_RATIOS = {
+    **_TEXT_TO_VIDEO_RATIOS,
+    "21:9": "1584:672",
+    "4:3": "1104:832",
+    "3:4": "832:1104",
+    "1:1": "960:960",
 }
 
 
@@ -61,9 +80,31 @@ class RunwayVideoAdapter(BaseVideoAdapter):
             model=self.model_id,
         )
 
+    def _validated_duration(self, request: VideoGenerationRequest) -> int:
+        duration = int(round(request.duration))
+        if self.model_id.lower() in _VEO_MODELS and duration not in _VEO_DURATIONS:
+            raise InvalidRequestError(
+                message=(
+                    f"Runway model {self.model_id} supports only 4, 6, or 8 "
+                    "second durations"
+                ),
+                field="duration",
+                provider="runway",
+                model=self.model_id,
+            )
+        return duration
+
     def _build_request(
         self, request: VideoGenerationRequest
     ) -> tuple[str, dict[str, Any]]:
+        model_id = self.model_id.lower()
+        if model_id not in _ALLOWED_VIDEO_MODELS:
+            raise InvalidRequestError(
+                message=f"Unsupported Runway video model: {self.model_id}",
+                field="model_id",
+                provider="runway",
+                model=self.model_id,
+            )
         prompt = append_prompt_directives(
             request.prompt,
             f"Style: {request.style}" if request.style else None,
@@ -71,18 +112,26 @@ class RunwayVideoAdapter(BaseVideoAdapter):
             if request.camera_motion
             else None,
         )
-        duration = int(round(request.duration))
 
         if request.start_image is not None:
-            return self._build_image_to_video_request(request, prompt, duration)
+            if model_id == "veo3":
+                raise InvalidRequestError(
+                    message=f"Model {self.model_id} does not support image-to-video on Runway",
+                    provider="runway",
+                    model=self.model_id,
+                )
+            return self._build_image_to_video_request(
+                request, prompt, self._validated_duration(request)
+            )
 
-        if self.model_id not in _TEXT_TO_VIDEO_MODELS:
+        if model_id in _IMAGE_ONLY_MODELS:
             raise InvalidRequestError(
                 message=f"Model {self.model_id} does not support text-to-video on Runway",
                 provider="runway",
                 model=self.model_id,
             )
 
+        duration = self._validated_duration(request)
         payload = {
             "model": self.model_id,
             "promptText": prompt,
@@ -103,15 +152,13 @@ class RunwayVideoAdapter(BaseVideoAdapter):
         prompt: str,
         duration: int,
     ) -> tuple[str, dict[str, Any]]:
-        if self.model_id not in _IMAGE_TO_VIDEO_MODELS:
-            raise InvalidRequestError(
-                message=f"Model {self.model_id} does not support image-to-video on Runway",
-                provider="runway",
-                model=self.model_id,
-            )
-
         start_image = request.start_image
         assert start_image is not None
+        ratios = (
+            _GEN4_IMAGE_TO_VIDEO_RATIOS
+            if self.model_id.lower() in _IMAGE_ONLY_MODELS | {"gen4.5"}
+            else _TEXT_TO_VIDEO_RATIOS
+        )
         payload = {
             "model": self.model_id,
             "promptText": prompt,
@@ -121,9 +168,7 @@ class RunwayVideoAdapter(BaseVideoAdapter):
                 model=self.model_id,
                 field_name="promptImage",
             ),
-            "ratio": _TEXT_TO_VIDEO_RATIOS.get(
-                request.aspect_ratio, _TEXT_TO_VIDEO_RATIOS["16:9"]
-            ),
+            "ratio": ratios.get(request.aspect_ratio, ratios["16:9"]),
             "duration": duration,
         }
         if request.seed is not None:
@@ -136,11 +181,11 @@ class RunwayVideoAdapter(BaseVideoAdapter):
         status = str(raw_status or "").upper()
         if status in {"SUCCEEDED", "COMPLETED"}:
             return TaskStatus.COMPLETED
-        if status in {"FAILED", "THROTTLED"}:
+        if status == "FAILED":
             return TaskStatus.FAILED
         if status in {"CANCELED", "CANCELLED"}:
             return TaskStatus.CANCELLED
-        if status in {"PENDING", "QUEUED"}:
+        if status in {"PENDING", "QUEUED", "THROTTLED"}:
             return TaskStatus.PENDING
         return TaskStatus.PROCESSING
 

@@ -10,6 +10,9 @@
         "worker": {
             "command": "uv run --project backend main.py worker"
         },
+        "bot": {
+            "command": "uv run --project backend main.py bot"
+        },
         "beat": {
             "command": "uv run --project backend main.py beat"
         }

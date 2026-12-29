@@ -16,7 +16,7 @@ from app.llm.types import (
 )
 from app.models.model import Model
 
-from ..luma_client import LumaClient
+from ..luma_client import LumaClient, luma_image_reference, luma_output_url
 from ..media_utils import append_prompt_directives, require_remote_url
 from .base import BaseVideoAdapter
 
@@ -28,12 +28,14 @@ class LumaVideoAdapter(BaseVideoAdapter):
         self.model_config = model_config
         self.client = LumaClient(model_config)
         self.model_id = model_config.model_id
+        self.agents_api = self.client.agents_api
 
     async def generate(
         self, request: VideoGenerationRequest
     ) -> VideoGenerationResponse:
         payload = self._build_payload(request)
-        generation = await self.client.create_generation("/generations", payload)
+        path = "/v1/generations" if self.agents_api else "/generations"
+        generation = await self.client.create_generation(path, payload)
         generation_id = generation.get("id")
         if not generation_id:
             raise ProviderError(
@@ -74,6 +76,9 @@ class LumaVideoAdapter(BaseVideoAdapter):
             "aspect_ratio": request.aspect_ratio,
         }
 
+        if self.agents_api:
+            return self._build_agents_payload(request, payload)
+
         if request.start_image is not None:
             payload["keyframes"] = {
                 "frame0": {
@@ -95,6 +100,30 @@ class LumaVideoAdapter(BaseVideoAdapter):
 
         return payload
 
+    def _build_agents_payload(
+        self, request: VideoGenerationRequest, payload: dict[str, Any]
+    ) -> dict[str, Any]:
+        params = {
+            **(getattr(self.model_config, "default_params", None) or {}),
+            **(request.extra_params or {}),
+        }
+        video = {"duration": payload.pop("duration"), **params.pop("video", {})}
+        for key in (
+            "duration",
+            "resolution",
+            "hdr",
+            "loop",
+            "start_frame",
+            "end_frame",
+        ):
+            if key in params:
+                video[key] = params.pop(key)
+        if request.start_image is not None:
+            video["start_frame"] = luma_image_reference(
+                request.start_image, self.model_id
+            )
+        return {**payload, **params, "type": "video", "video": video}
+
     def _format_duration(self, duration: float) -> str:
         rounded = int(duration) if float(duration).is_integer() else round(duration, 1)
         return f"{rounded}s"
@@ -112,6 +141,9 @@ class LumaVideoAdapter(BaseVideoAdapter):
         return TaskStatus.PROCESSING
 
     def _extract_video_url(self, generation: dict[str, Any]) -> str | None:
+        output_url = luma_output_url(generation)
+        if output_url:
+            return output_url
         assets = generation.get("assets") or {}
         video = assets.get("video")
         if isinstance(video, str):

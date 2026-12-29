@@ -16,6 +16,7 @@ path (see ``SECTIONS``).
 from __future__ import annotations
 
 import logging
+import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Callable
 
@@ -88,7 +89,10 @@ User: "What technologies does my project use?"
 MEMORY_WRITE_INSTRUCTION = """
 ### Memory Writes
 
-The runtime also provides `create_memory_entity`, `update_memory_entity`, and `create_memory_relation`. Follow the business prompt's restrictions on what may be saved; availability alone is not a reason to store information.
+The runtime also provides `create_memory_entity`, `update_memory_entity`, and `create_memory_relation`. Follow the business prompt's restrictions on what may be saved; otherwise proactively save **durable user facts** as soon as the user reveals them naturally in conversation — even when they are mentioned in passing inside a temporary request:
+- **Save**: hometown/base city/location, name/nickname, long-term preferences and habits, role/background, skills, key relationships, ongoing projects, and recurring goals.
+  - Example: User says "我想回故乡宣威了，帮我查下机票和天气" → In addition to handling the trip request, search memory and persist that the user's hometown is `宣威` (location entity + relation), instead of treating it as temporary trip context.
+- **Do not save**: one-off transient details (a single trip's weather, temporary prices, throwaway drafts), secrets, passwords, or API keys.
 - Search before creating to avoid duplicates. Update an existing match instead of creating another entity; establish relationships only between existing entities using supported facts.
 - For time-sensitive information, convert relative time expressions into concrete dates using the Current Time. Do not store ambiguous dates.
 - Follow the supplied schemas for all arguments. Only successful tool results establish persistence; report unavailable tools or failures honestly.
@@ -109,6 +113,12 @@ SANDBOX_SYSTEM_INSTRUCTION = """
 ## Sandbox Environment Guidance
 
 The guidance below applies only to sandbox tools actually supplied in this invocation. Treat their runtime schemas as authoritative; a configured sandbox tool does not imply that `bash`, `read`, `edit`, `write`, or `artifact` is also available. Apply each tool-specific instruction only when that tool is present.
+
+### When to Use Sandbox (Prefer Simple Direct Output)
+
+- **Default to responding directly in chat** whenever the task does not require file creation or execution — e.g., plans, itineraries, outlines, prose, explanations, analyses, comparisons, tables, JSON, or a single self-contained HTML/CSS/code snippet. Put code/HTML directly in a fenced code block instead of writing it to a file.
+- Use sandbox tools (`write`, `edit`, `bash`, `artifact`) **only** when the user explicitly asks for a downloadable file/artifact (e.g., `.docx`, `.xlsx`, `.pptx`, `.pdf`, an `.html` file, archive, or generated image/media), or when you genuinely need to run code, transform data, verify output by executing it, or manage multiple files.
+- When in doubt and no file output was requested, keep it simple and answer directly without touching `/workspace`.
 
 ### Environment Reality
 
@@ -238,6 +248,8 @@ def has_sandbox_tools(agent: Agent) -> bool:
     or any skill tool. Both the chat and workflow paths execute these, so the
     sandbox guidance is safe to inject in either mode.
     """
+    if bool(getattr(agent, "is_colsland_bot", False)):
+        return True
     tools_config = getattr(agent, "tools_config", None) or []
     for config in tools_config:
         if config.get("type") == "builtin" and config.get("name") in {
@@ -258,6 +270,8 @@ def has_source_citation_capability(agent: Agent) -> bool:
     rag_mode = getattr(agent, "rag_mode", "off")
     rag_mode_value = getattr(rag_mode, "value", rag_mode)
     if rag_mode_value in {"auto", "agentic"}:
+        return True
+    if bool(getattr(agent, "is_colsland_bot", False)):
         return True
     if bool(getattr(agent, "enable_attachments", False)):
         return True
@@ -311,8 +325,9 @@ def _memory_applies(agent: Agent, mode: str) -> bool:
 def _ask_user_applies(agent: Agent, mode: str) -> bool:
     # The durable chat run is the only path that injects the ask_user tool.
     return (
-        bool(getattr(agent, "enable_user_input_request", False)) and mode == CHAT_MODE
-    )
+        bool(getattr(agent, "enable_user_input_request", False))
+        or bool(getattr(agent, "is_colsland_bot", False))
+    ) and mode == CHAT_MODE
 
 
 def _sandbox_applies(agent: Agent, _mode: str) -> bool:
@@ -369,9 +384,54 @@ def _append_memory(base: str, agent: Agent, _locale: str | None) -> str:
     )
 
 
-# Order matters: Markdown -> Citations -> Temporal -> Memory -> Sandbox -> User input -> Language -> Confidentiality.
+_BOT_NAME_CONTROL_RE = re.compile(r"[\x00-\x1f\x7f]+")
+_BOT_NAME_DELIM_RE = re.compile(r'["`「」<>#]')
+
+
+def _sanitize_bot_name(raw: Any, *, max_chars: int = 80) -> str:
+    """Neutralize control/delimiter characters before interpolating bot name."""
+    cleaned = _BOT_NAME_CONTROL_RE.sub(" ", str(raw or ""))
+    cleaned = _BOT_NAME_DELIM_RE.sub("", cleaned)
+    cleaned = " ".join(cleaned.split()).strip()
+    if len(cleaned) > max_chars:
+        cleaned = cleaned[:max_chars].rstrip()
+    return cleaned
+
+
+def _bot_identity_applies(agent: Agent, _mode: str) -> bool:
+    return bool(getattr(agent, "is_colsland_bot", False)) and bool(
+        _sanitize_bot_name(getattr(agent, "name", ""))
+    )
+
+
+def _append_bot_identity(base: str, agent: Agent, locale: str | None) -> str:
+    name = _sanitize_bot_name(getattr(agent, "name", ""))
+    if not name:
+        return base
+    is_zh = str(locale or "").lower().startswith("zh")
+    if is_zh:
+        identity = (
+            "## 你的身份\n"
+            f"你的名字是「{name}」，是用户的个人协屿 Bot 助手。"
+            "当用户询问你是谁或你叫什么名字时，请直接用这个名字回答。"
+        )
+    else:
+        identity = (
+            "## Your Identity\n"
+            f'Your name is "{name}". You are the user\'s personal Colsland Bot assistant. '
+            "When asked who you are or what your name is, answer directly with this name."
+        )
+    return append_prompt_section(base, identity)
+
+
+# Order matters: Bot Identity -> Markdown -> Citations -> Temporal -> Memory -> Sandbox -> User input -> Language -> Confidentiality.
 # Citation guidance precedes capability workflows and remains provider-neutral.
 SECTIONS: tuple[PromptSection, ...] = (
+    PromptSection(
+        name="bot_identity",
+        applies=_bot_identity_applies,
+        transform=_append_bot_identity,
+    ),
     PromptSection(
         name="markdown",
         applies=_always,
@@ -431,6 +491,7 @@ def build_system_prompt(
     variables: dict[str, Any] | None = None,
     user_locale: str | None = None,
     invocation_mode: str = CHAT_MODE,
+    is_bot_coordinator: bool = False,
 ) -> str:
     """Assemble the final system prompt for an agent.
 
@@ -457,7 +518,10 @@ def build_system_prompt(
         base = base.replace(FILE_CONTENT_PLACEHOLDER, "")
 
     agent_id = getattr(agent, "id", None)
+    _coordinator_skipped = {"sandbox", "user_input", "citations"}
     for section in SECTIONS:
+        if is_bot_coordinator and section.name in _coordinator_skipped:
+            continue
         if not section.applies(agent, invocation_mode):
             continue
         previous = base

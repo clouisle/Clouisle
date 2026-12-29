@@ -195,9 +195,10 @@ async def test_cancel_pending_run_survives_missing_context_and_publishes_error()
     ):
         pause_model.filter.return_value.update = AsyncMock(return_value=1)
         pause_model.filter.return_value.all = AsyncMock(return_value=[])
+        run_model.filter.return_value.update = AsyncMock(return_value=1)
         run_model.filter.return_value.first = AsyncMock(return_value=run)
         assert await orchestrator.cancel(run_id) is True
 
     assert run.status == RunStatus.CANCELLED
-    run.save.assert_awaited_once()
+    run_model.filter.return_value.update.assert_awaited_once()
     stream.publish_workflow_error.assert_awaited_once()

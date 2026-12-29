@@ -185,9 +185,11 @@ class StabilityImageAdapter(BaseImageAdapter):
         output_format: str,
     ) -> GeneratedImage:
         content_type = response.headers.get("content-type", "").lower()
+        finish_reason = response.headers.get("finish-reason", "")
 
         if "application/json" in content_type:
             data = response.json()
+            self._raise_for_finish_reason(data.get("finish_reason") or finish_reason)
             image_base64 = self._extract_base64_image(data)
             if not image_base64:
                 raise ProviderError(
@@ -203,6 +205,7 @@ class StabilityImageAdapter(BaseImageAdapter):
                 seed=self._extract_seed(data),
             )
 
+        self._raise_for_finish_reason(finish_reason)
         if not response.content:
             raise ProviderError(
                 message=t("stability_response_missing_image_bytes"),
@@ -217,6 +220,14 @@ class StabilityImageAdapter(BaseImageAdapter):
             ),
             seed=self._extract_seed(response.headers),
         )
+
+    def _raise_for_finish_reason(self, finish_reason: str) -> None:
+        if finish_reason.upper() == "CONTENT_FILTERED":
+            raise ContentFilterError(
+                message=t("stability_content_blocked_by_moderation"),
+                provider=self.provider,
+                model=self.model_id,
+            )
 
     def _raise_for_status(self, response: httpx2.Response) -> None:
         if response.status_code == 200:

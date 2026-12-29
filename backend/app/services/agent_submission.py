@@ -70,10 +70,31 @@ class RunSubmission:
         self.dispatched = True
 
 
-async def _publish(run: AgentRun, payload: dict[str, Any]) -> None:
+def _resolve_payload_queue(
+    payload: dict[str, Any],
+    *,
+    queue: str | None = None,
+) -> str | None:
+    """Resolve the effective Celery queue from an explicit override or payload."""
+    if queue:
+        return queue
+    raw_queue = payload.get("celery_queue")
+    return str(raw_queue) if isinstance(raw_queue, str) and raw_queue else None
+
+
+async def _publish(
+    run: AgentRun,
+    payload: dict[str, Any],
+    *,
+    queue: str | None = None,
+) -> None:
     from app.tasks.agent import run_agent_task
 
-    task_result = run_agent_task.apply_async(args=(payload,), task_id=str(run.id))
+    apply_kwargs: dict[str, Any] = {"args": (payload,), "task_id": str(run.id)}
+    effective_queue = _resolve_payload_queue(payload, queue=queue)
+    if effective_queue:
+        apply_kwargs["queue"] = effective_queue
+    task_result = run_agent_task.apply_async(**apply_kwargs)
     task_id = getattr(task_result, "id", None)
     if task_id:
         run.celery_task_id = task_id
@@ -81,7 +102,7 @@ async def _publish(run: AgentRun, payload: dict[str, Any]) -> None:
 
 
 async def dispatch_run(payload: dict[str, Any], run: AgentRun) -> None:
-    """Publish one already-committed payload to the agent queue.
+    """Publish one already-committed payload to its configured agent queue.
 
     Callers re-check ``run.status == QUEUED`` before calling this: the worker
     claims queued runs with a conditional update and a per-conversation lock,
@@ -250,6 +271,10 @@ async def submit_chat_run(
         )
     round_id = uuid4()
     user_branch_parent_id = await get_next_user_branch_parent_id(conversation)
+    history_override = [
+        message.model_dump(mode="json", exclude_none=True)
+        for message in (chat_in.history_override or [])
+    ]
 
     async with _message_asset_transaction(bool(message_assets or workflow_assets)):
         if workflow_assets:
@@ -273,22 +298,21 @@ async def submit_chat_run(
             chat_in.images.extend(imported_images)
             chat_in.file_urls.extend(imported_files)
             message_assets.extend(imported_links)
+        images = [image.model_dump(mode="json") for image in chat_in.images]
+        file_urls = [file.model_dump(mode="json") for file in chat_in.file_urls]
         user_msg = await Message.create(
             conversation=conversation,
             role=MessageRole.USER,
             content=chat_in.message,
-            images=[img.model_dump() for img in chat_in.images]
-            if chat_in.images
-            else None,
-            file_urls=[f.model_dump() for f in chat_in.file_urls]
-            if chat_in.file_urls
-            else None,
+            images=images or None,
+            file_urls=file_urls or None,
             rag_context=rag_contexts,
             branch_parent_id=user_branch_parent_id,
             round_id=round_id,
             round_index=0,
             round_role=MessageRoundRole.USER_INPUT,
             is_round_canonical=True,
+            origin="user",
         )
         for asset, role, position in message_assets:
             from app.services.asset import asset_service
@@ -338,19 +362,13 @@ async def submit_chat_run(
         round_id=round_id,
         run_id=run.id,
         message=chat_in.message,
-        images=[image.model_dump() for image in chat_in.images],
-        file_urls=[file.model_dump() for file in chat_in.file_urls],
-        legacy_files=[file.model_dump() for file in chat_in.files],
-        history_override=(
-            [
-                message.model_dump(exclude_none=True)
-                for message in chat_in.history_override
-            ]
-            if chat_in.history_override
-            else None
-        ),
+        images=images,
+        file_urls=file_urls,
+        legacy_files=[file.model_dump(mode="json") for file in chat_in.files],
+        history_override=history_override or None,
         variables=chat_in.variables,
         branch_parent_id=user_branch_parent_id,
+        source_message_id=user_msg.id,
         locale=effective_locale,
         rag_contexts=rag_contexts,
         tool_entrypoint=entrypoint.value,
@@ -358,6 +376,15 @@ async def submit_chat_run(
         api_key_id=getattr(api_key, "id", None),
         document_task_id=document_task_id,
     )
+    payload["is_internal_worker"] = bool(
+        getattr(conversation, "is_internal_worker", False)
+    )
+    from app.services.colsland_bot import is_colsland_bot_agent
+
+    if is_colsland_bot_agent(agent) and not payload["is_internal_worker"]:
+        # Bulkhead isolation: L1 Coordinator runs on a dedicated high-priority
+        # queue so heavy L2 agent/workflow backlogs never block real-time chat.
+        payload["celery_queue"] = "bot_coordinator"
     run.worker_payload = payload
     await run.save(update_fields=["worker_payload"])
 

@@ -1,11 +1,4 @@
-"""Web chat submission contract tests against an isolated real ORM.
-
-Covers the two web regressions that matter after the shared extraction:
-
-- a multi-turn conversation continues the existing conversation instead of
-  creating a new one per turn,
-- an API key without access to the agent creates no run at all.
-"""
+"""Web chat submission contract tests against an isolated real ORM."""
 
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
@@ -17,6 +10,13 @@ from tortoise.context import TortoiseContext
 
 from app.models.agent import Agent, AgentStatus, AgentVisibility, Conversation, Message
 from app.models.agent_run import AgentRun, AgentRunMode, AgentRunStatus
+from app.models.asset import (
+    Asset,
+    AssetScopeRef,
+    AssetScopeType,
+    AssetSource,
+    MessageAsset,
+)
 from app.models.user import Team, User
 from app.schemas.agent import ChatRequest
 from app.services import agent_submission
@@ -66,7 +66,7 @@ async def world(db, monkeypatch):
 
 
 def _recording_publish(published):
-    async def publish(run, payload):
+    async def publish(run, payload, *, queue=None):
         published.append((run.id, payload))
         run.celery_task_id = str(run.id)
         await run.save(update_fields=["celery_task_id"])
@@ -97,6 +97,88 @@ async def test_multi_turn_continues_the_same_conversation(world):
         await Message.filter(conversation_id=first.conversation_id, role="user").count()
         == 2
     )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("field", "filename", "mime_type"),
+    [("images", "photo.png", "image/png"), ("file_urls", "report.txt", "text/plain")],
+)
+async def test_submission_persists_attachment_ids_in_message_and_payload(
+    world, field, filename, mime_type
+):
+    asset = await Asset.create(
+        team=world.team,
+        created_by=world.user,
+        storage_key=f"agent-attachments/{filename}",
+        original_filename=filename,
+        display_filename=filename,
+        content_type=mime_type,
+        size=12,
+        checksum="a" * 64,
+        source=AssetSource.UPLOAD,
+    )
+    request = ChatRequest.model_validate(
+        {
+            "message": "",
+            field: [
+                {
+                    "asset_id": str(asset.id),
+                    "url": f"/api/v1/upload/files/{asset.storage_key}",
+                    "filename": filename,
+                    "mime_type": mime_type,
+                    "size": asset.size,
+                }
+            ],
+        }
+    )
+
+    submission = await agent_submission.submit_chat_run(
+        world.agent.id, request, (world.user, None)
+    )
+
+    message = await Message.get(id=submission.user_message_id)
+    run = await AgentRun.get(id=submission.run_id)
+    binding = await AssetScopeRef.get(
+        scope_type=AssetScopeType.CONVERSATION,
+        scope_id=submission.conversation_id,
+        asset_id=asset.id,
+    )
+    attachments = getattr(message, field)
+    assert attachments[0]["asset_id"] == str(asset.id)
+    assert attachments[0]["asset_ref"] == binding.ref
+    assert await MessageAsset.filter(
+        message_id=message.id, asset_id=asset.id, role="attachment"
+    ).exists()
+    assert run.worker_payload is not None
+    assert run.worker_payload["source_message_id"] == str(submission.user_message_id)
+    assert run.source_message_id == submission.user_message_id
+    assert run.worker_payload[field] == attachments
+    assert world.published[0][1][field] == attachments
+
+
+@pytest.mark.asyncio
+async def test_submission_persists_history_round_ids_in_payload(world):
+    round_id = str(uuid4())
+    request = ChatRequest.model_validate(
+        {
+            "message": "follow-up",
+            "history_override": [
+                {"role": "assistant", "content": "prior reply", "round_id": round_id}
+            ],
+        }
+    )
+
+    submission = await agent_submission.submit_chat_run(
+        world.agent.id, request, (world.user, None)
+    )
+
+    run = await AgentRun.get(id=submission.run_id)
+    assert run.worker_payload is not None
+    history = run.worker_payload["history_override"]
+    assert history[0]["round_id"] == round_id
+    assert "reasoning_content" not in history[0]
+    assert world.published[0][1]["history_override"] == history
 
 
 @pytest.mark.asyncio
@@ -203,7 +285,7 @@ async def test_submit_marks_queued_run_failed_when_dispatch_raises(world, monkey
     from app.models.agent_run import AgentRunStatus
     from app.services import agent_run_store
 
-    async def fail_publish(*_args):
+    async def fail_publish(*_args, **_kwargs):
         raise RuntimeError("broker unavailable")
 
     transition = AsyncMock()
@@ -245,3 +327,32 @@ async def test_api_key_submission_binds_run_and_payload_identity(world):
     assert payload["tool_entrypoint"] == "api_key"
     assert payload["tool_entrypoint_id"] == str(key.id)
     assert world.published == []
+
+
+@pytest.mark.asyncio
+async def test_dispatch_run_forwards_payload_celery_queue(world, monkeypatch):
+    from app.tasks import agent as agent_tasks
+
+    submission = await agent_submission.submit_chat_run(
+        world.agent.id,
+        ChatRequest(message="route me"),
+        (world.user, None),
+        mode=AgentRunMode.SEND,
+        defer_dispatch=True,
+    )
+    submission.payload["celery_queue"] = "bot_coordinator"
+
+    apply_async = MagicMock(return_value=SimpleNamespace(id="task-q-1"))
+    monkeypatch.setattr(agent_tasks.run_agent_task, "apply_async", apply_async)
+    monkeypatch.undo()
+    # Re-apply only apply_async patch so the real _publish runs.
+    monkeypatch.setattr(agent_tasks.run_agent_task, "apply_async", apply_async)
+
+    await agent_submission.dispatch_run(submission.payload, submission.run)
+
+    apply_async.assert_called_once_with(
+        args=(submission.payload,),
+        task_id=str(submission.run.id),
+        queue="bot_coordinator",
+    )
+    assert submission.run.celery_task_id == "task-q-1"

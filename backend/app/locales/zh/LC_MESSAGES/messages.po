@@ -53,6 +53,15 @@ msgstr "配置的智能体模型不可用"
 msgid "agent_not_found"
 msgstr "智能体未找到"
 
+msgid "agent_run_not_found"
+msgstr "智能体运行记录未找到"
+
+msgid "orchestration_waiting_workflow_hint"
+msgstr "该工作流运行正在等待人工审批或输入，请打开 run_url 在界面中批准、驳回或提交输入。"
+
+msgid "orchestration_waiting_agent_hint"
+msgstr "该智能体运行正在等待用户回答或工具审批，请打开 run_url 在对话界面中处理。"
+
 msgid "agent_not_published"
 msgstr "智能体未发布"
 
@@ -2981,6 +2990,393 @@ msgstr "工具执行成功"
 msgid "tool_knowledge_search"
 msgstr "知识库搜索"
 
+msgid "tool_list_knowledge_bases"
+msgstr "查看知识库"
+
+msgid "tool_colsland_list_todos"
+msgstr "查看协屿待办"
+
+msgid "tool_colsland_create_todo"
+msgstr "创建协屿待办"
+
+msgid "tool_colsland_update_todo"
+msgstr "更新协屿待办"
+
+msgid "tool_colsland_batch_update_todos"
+msgstr "批量更新协屿待办"
+
+msgid "tool_colsland_list_projects"
+msgstr "查看协屿项目"
+
+msgid "tool_colsland_list_project_tree"
+msgstr "浏览项目文件"
+
+msgid "tool_colsland_read_document"
+msgstr "阅读协屿文档"
+
+msgid "tool_colsland_search_documents"
+msgstr "搜索协屿文档"
+
+msgid "tool_colsland_create_document"
+msgstr "创建协屿文档"
+
+msgid "tool_colsland_delete_todo"
+msgstr "删除协屿待办"
+
+msgid "tool_colsland_edit_document"
+msgstr "编辑协屿文档"
+
+msgid "tool_colsland_move_document"
+msgstr "移动协屿文档"
+
+msgid "tool_colsland_delete_document"
+msgstr "删除协屿文档"
+
+msgid "tool_colsland_list_document_history"
+msgstr "查看文档历史"
+
+msgid "tool_colsland_create_document_version"
+msgstr "创建文档版本"
+
+msgid "tool_colsland_create_folder"
+msgstr "创建项目文件夹"
+
+msgid "tool_colsland_update_folder"
+msgstr "更新项目文件夹"
+
+msgid "tool_colsland_delete_folder"
+msgstr "删除项目文件夹"
+
+msgid "tool_colsland_list_trash"
+msgstr "查看项目回收站"
+
+msgid "tool_colsland_restore_from_trash"
+msgstr "从回收站恢复"
+
+msgid "tool_colsland_add_project_asset"
+msgstr "上传项目文件"
+
+msgid "tool_platform_list_workflows"
+msgstr "列出工作流"
+
+msgid "tool_platform_get_workflow"
+msgstr "查看工作流详情"
+
+msgid "tool_platform_run_workflow"
+msgstr "运行工作流"
+
+msgid "tool_platform_get_workflow_run"
+msgstr "查询工作流运行"
+
+msgid "tool_platform_cancel_workflow_run"
+msgstr "取消工作流运行"
+
+msgid "tool_platform_list_agents"
+msgstr "列出智能体"
+
+msgid "tool_platform_call_agent"
+msgstr "调用智能体"
+
+msgid "tool_platform_get_agent_run"
+msgstr "查询智能体运行"
+
+msgid "tool_platform_cancel_agent_run"
+msgstr "取消智能体运行"
+
+msgid "tool_platform_list_teams"
+msgstr "列出团队"
+
+msgid "tool_platform_get_team"
+msgstr "查看团队详情"
+
+msgid "tool_platform_list_team_models"
+msgstr "列出团队可用模型"
+
+msgid "tool_platform_list_api_keys"
+msgstr "列出 API 密钥"
+
+msgid "tool_platform_revoke_api_key"
+msgstr "吊销 API 密钥"
+
+msgid "tool_platform_list_pending_approvals"
+msgstr "查看待处理审批"
+
+msgid "tool_colsland_create_project"
+msgstr "创建项目"
+
+msgid "tool_colsland_update_project"
+msgstr "更新项目"
+
+msgid "tool_colsland_delete_project"
+msgstr "删除项目"
+
+msgid "tool_platform_update_team"
+msgstr "更新团队"
+
+msgid "tool_platform_add_team_member"
+msgstr "添加团队成员"
+
+msgid "tool_platform_update_team_member_role"
+msgstr "变更成员角色"
+
+msgid "tool_platform_remove_team_member"
+msgstr "移出团队成员"
+
+msgid "tool_admin_get_dashboard_summary"
+msgstr "平台总览统计"
+
+msgid "tool_admin_query_audit_logs"
+msgstr "查询审计日志"
+
+msgid "tool_admin_list_users"
+msgstr "查询用户列表"
+
+msgid "tool_admin_list_roles"
+msgstr "查看角色权限"
+
+msgid "tool_admin_list_models"
+msgstr "查看全局模型"
+
+msgid "tool_admin_get_site_settings"
+msgstr "查看站点配置"
+
+msgid "tool_admin_update_user_status"
+msgstr "变更用户状态"
+
+msgid "tool_admin_create_team"
+msgstr "管理员创建团队"
+
+msgid "tool_admin_delete_team"
+msgstr "管理员删除团队"
+
+msgid "tool_admin_toggle_model"
+msgstr "启停全局模型"
+
+msgid "tool_admin_update_site_settings"
+msgstr "修改站点配置"
+
+msgid "tool_platform_get_kb"
+msgstr "查看知识库详情"
+
+msgid "tool_platform_create_kb"
+msgstr "创建知识库"
+
+msgid "tool_platform_update_kb"
+msgstr "更新知识库"
+
+msgid "tool_platform_delete_kb"
+msgstr "删除知识库"
+
+msgid "tool_platform_share_kb"
+msgstr "共享知识库"
+
+msgid "tool_platform_list_kb_documents"
+msgstr "列出知识库文档"
+
+msgid "tool_platform_add_kb_document"
+msgstr "添加知识库文档"
+
+msgid "tool_platform_reindex_kb_document"
+msgstr "重建文档索引"
+
+msgid "tool_platform_delete_kb_document"
+msgstr "删除知识库文档"
+
+msgid "tool_platform_list_tools_and_skills"
+msgstr "列出工具与技能"
+
+msgid "tool_platform_get_tool"
+msgstr "查看工具详情"
+
+msgid "tool_platform_create_custom_tool"
+msgstr "创建自定义工具"
+
+msgid "tool_platform_update_custom_tool"
+msgstr "更新自定义工具"
+
+msgid "tool_platform_toggle_tool"
+msgstr "启停工具"
+
+msgid "tool_platform_delete_tool"
+msgstr "删除自定义工具"
+
+msgid "tool_platform_get_skill"
+msgstr "查看技能详情"
+
+msgid "tool_platform_create_skill"
+msgstr "创建技能"
+
+msgid "tool_platform_update_skill"
+msgstr "更新技能"
+
+msgid "tool_platform_toggle_skill"
+msgstr "启停技能"
+
+msgid "tool_platform_delete_skill"
+msgstr "删除技能"
+
+msgid "tool_platform_get_agent"
+msgstr "查看智能体详情"
+
+msgid "tool_platform_create_agent"
+msgstr "创建智能体"
+
+msgid "tool_platform_update_agent"
+msgstr "更新智能体"
+
+msgid "tool_platform_duplicate_agent"
+msgstr "复制智能体"
+
+msgid "tool_platform_publish_agent"
+msgstr "发布智能体"
+
+msgid "tool_platform_unpublish_agent"
+msgstr "下架智能体"
+
+msgid "tool_platform_delete_agent"
+msgstr "删除智能体"
+
+msgid "tool_platform_inspect_workflow_nodes"
+msgstr "检查工作流节点"
+
+msgid "tool_platform_create_workflow"
+msgstr "创建工作流"
+
+msgid "tool_platform_update_workflow_meta"
+msgstr "更新工作流信息"
+
+msgid "tool_platform_update_workflow_node"
+msgstr "更新工作流节点"
+
+msgid "tool_platform_publish_workflow"
+msgstr "发布工作流"
+
+msgid "tool_platform_delete_workflow"
+msgstr "删除工作流"
+
+msgid "tool_approval_revoked"
+msgstr "工具执行在运行前已被撤销。"
+
+msgid "tool_approval_policy_denied"
+msgstr "工具执行被安全策略拒绝。"
+
+msgid "tool_admin_create_model"
+msgstr "添加全局模型"
+
+msgid "tool_admin_update_model"
+msgstr "编辑全局模型"
+
+msgid "tool_admin_delete_model"
+msgstr "删除全局模型"
+
+msgid "tool_admin_set_default_model"
+msgstr "设为默认模型"
+
+msgid "tool_admin_test_model"
+msgstr "测试模型连通性"
+
+msgid "tool_admin_add_team_model"
+msgstr "授权团队模型"
+
+msgid "tool_admin_update_team_model"
+msgstr "更新团队模型配额"
+
+msgid "tool_admin_remove_team_model"
+msgstr "取消团队模型授权"
+
+msgid "tool_admin_create_user"
+msgstr "新建用户"
+
+msgid "tool_admin_update_user"
+msgstr "编辑用户"
+
+msgid "tool_admin_delete_user"
+msgstr "删除用户"
+
+msgid "tool_admin_create_role"
+msgstr "新建角色"
+
+msgid "tool_admin_update_role"
+msgstr "编辑角色"
+
+msgid "tool_admin_delete_role"
+msgstr "删除角色"
+
+msgid "tool_colsland_add_project_members"
+msgstr "添加项目成员"
+
+msgid "tool_colsland_update_project_member_role"
+msgstr "修改项目成员角色"
+
+msgid "tool_colsland_remove_project_member"
+msgstr "移出项目成员"
+
+msgid "tool_colsland_add_project_agents"
+msgstr "挂载项目智能体"
+
+msgid "tool_colsland_remove_project_agent"
+msgstr "移除项目智能体"
+
+msgid "tool_platform_update_api_key"
+msgstr "编辑 API 密钥"
+
+msgid "tool_platform_toggle_api_key"
+msgstr "启停 API 密钥"
+
+msgid "tool_platform_list_conversations"
+msgstr "列出历史对话"
+
+msgid "tool_platform_delete_conversation"
+msgstr "删除历史对话"
+
+msgid "tool_platform_list_memories"
+msgstr "列出长期记忆"
+
+msgid "tool_platform_delete_memory"
+msgstr "删除长期记忆"
+
+msgid "tool_platform_transfer_team_ownership"
+msgstr "转让团队所有权"
+
+msgid "tool_platform_leave_team"
+msgstr "退出团队"
+
+msgid "tool_platform_share_tool"
+msgstr "共享工具"
+
+msgid "tool_platform_create_mcp_server"
+msgstr "创建 MCP 服务"
+
+msgid "tool_platform_update_mcp_server"
+msgstr "更新 MCP 服务"
+
+msgid "tool_platform_delete_mcp_server"
+msgstr "删除 MCP 服务"
+
+msgid "tool_platform_update_kb_document"
+msgstr "更新知识库文档"
+
+msgid "tool_platform_list_kb_chunks"
+msgstr "列出知识库分块"
+
+msgid "tool_platform_create_kb_chunk"
+msgstr "新增知识库分块"
+
+msgid "tool_platform_update_kb_chunk"
+msgstr "编辑知识库分块"
+
+msgid "tool_platform_delete_kb_chunk"
+msgstr "删除知识库分块"
+
+msgid "tool_platform_add_workflow_node"
+msgstr "添加工作流节点"
+
+msgid "tool_platform_delete_workflow_node"
+msgstr "删除工作流节点"
+
+msgid "tool_platform_update_workflow_edges"
+msgstr "更新工作流连线"
+
 msgid "tool_name_exists"
 msgstr "该工具名称已存在"
 
@@ -4409,6 +4805,9 @@ msgstr "提及通知尚未持久化"
 msgid "project_document_conflict"
 msgstr "文档快照包含无法验证的智能体任务块"
 
+msgid "project_document_version_conflict"
+msgstr "文档已被协作者并发修改，请重新读取后再编辑"
+
 msgid "todo_not_found"
 msgstr "待办未找到"
 
@@ -4436,12 +4835,120 @@ msgstr "视频生成超时，未能完成。"
 msgid "colsland_bot_default_name"
 msgstr "协屿 Bot"
 
-msgid "colsland_bot_default_description"
-msgstr "协屿工作区专属个人助手"
-
 msgid "cannot_delete_colsland_bot"
 msgstr "协屿 Bot 不可删除"
 
 msgid "cannot_modify_colsland_bot"
 msgstr "协屿 Bot 不可在此修改、发布或复制"
+
+msgid "tool_admin_list_permissions"
+msgstr "列出系统权限码"
+
+msgid "tool_platform_unpublish_workflow"
+msgstr "下架工作流"
+
+msgid "tool_platform_duplicate_workflow"
+msgstr "复制工作流"
+
+msgid "tool_platform_list_tool_shares"
+msgstr "查看工具共享列表"
+
+msgid "tool_platform_unshare_tool"
+msgstr "取消工具共享"
+
+msgid "tool_platform_duplicate_tool"
+msgstr "复制工具"
+
+msgid "tool_platform_list_kb_shares"
+msgstr "查看知识库共享列表"
+
+msgid "tool_platform_unshare_kb"
+msgstr "取消知识库共享"
+
+msgid "tool_platform_get_kb_document"
+msgstr "查看知识库文档详情"
+
+msgid "tool_platform_get_kb_stats"
+msgstr "查看知识库统计"
+
+msgid "tool_platform_get_conversation"
+msgstr "查看历史对话"
+
+msgid "tool_platform_get_me"
+msgstr "查看个人资料"
+
+msgid "tool_platform_update_me"
+msgstr "更新个人资料"
+
+msgid "tool_platform_list_memory_relations"
+msgstr "列出记忆关系"
+
+msgid "tool_platform_delete_memory_relation"
+msgstr "删除记忆关系"
+
+msgid "tool_platform_get_agent_stats"
+msgstr "查看智能体统计"
+
+msgid "tool_admin_get_observability_summary"
+msgstr "查看可观测性摘要"
+
+msgid "tool_admin_list_observability_runs"
+msgstr "列出可观测运行记录"
+
+msgid "tool_admin_list_alerts"
+msgstr "列出系统告警"
+
+msgid "tool_admin_acknowledge_alert"
+msgstr "确认系统告警"
+
+msgid "tool_colsland_move_project_asset"
+msgstr "移动项目资产"
+
+msgid "tool_colsland_delete_project_asset"
+msgstr "删除项目资产"
+
+msgid "tool_colsland_list_todo_assignees"
+msgstr "查询可指派成员"
+
+msgid "tool_colsland_get_todo"
+msgstr "查看待办详情"
+
+msgid "tool_platform_add_kb_url_document"
+msgstr "添加知识库网页文档"
+
+msgid "tool_platform_get_guide"
+msgstr "查看平台操作指南"
+
+msgid "bot_activity_not_found"
+msgstr "未找到对应的后台任务"
+
+msgid "bot_activity_limit_reached"
+msgstr "已达到最大并行后台任务数上限，请等待现有任务完成或先取消一个任务。"
+
+msgid "bot_activity_notify_completed"
+msgstr "任务已完成：{title}"
+
+msgid "bot_activity_notify_failed"
+msgstr "任务失败：{title}"
+
+msgid "bot_activity_notify_batch_completed"
+msgstr "{count} 个后台任务已结束"
+
+msgid "bot_activity_workflow_steer_unsupported"
+msgstr "运行中的工作流活动暂不支持追加指令，请先取消或等待其完成后再继续。"
+
+msgid "bot_activity_progress_running"
+msgstr "正在执行任务…"
+
+msgid "bot_activity_waiting_detail"
+msgstr "等待处理：{tool_name}"
+
+msgid "bot_activity_waiting_user_input"
+msgstr "用户输入"
+
+msgid "bot_activity_timeout"
+msgstr "任务执行超时。"
+
+msgid "invalid_request"
+msgstr "无效的请求"
 

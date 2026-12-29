@@ -72,3 +72,5 @@ the pending suffix must resume once and in order, and rejection must not
 perform the side effect.
 
 Terminal-Bench adapters live in `benchmarks/terminal-bench`; see its README.
+
+The product and standalone provider boundaries are documented in [Model provider compatibility](model-provider-compatibility.md).

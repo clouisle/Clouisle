@@ -52,6 +52,41 @@ def test_base_url_normalizes_ollama_v1_endpoint():
     )
 
 
+def test_thinking_controls_preserve_ollama_defaults_and_exact_effort_names():
+    assert OllamaAdapter(build_model()).get_passthrough_body() == {}
+    adapter = OllamaAdapter(
+        build_model(default_params={"thinking": {"effort": "maximum"}})
+    )
+    assert adapter.get_passthrough_body() == {"reasoning_effort": "maximum"}
+
+
+@pytest.mark.parametrize(
+    ("thinking", "expected_enabled", "expected_body"),
+    [
+        ({"type": "disabled"}, False, {"reasoning_effort": "none"}),
+        (
+            {"type": "disabled", "effort": "high"},
+            False,
+            {"reasoning_effort": "none"},
+        ),
+        (
+            {"type": "enabled", "enabled": False},
+            False,
+            {"reasoning_effort": "none"},
+        ),
+        ({"type": "enabled"}, True, {"reasoning_effort": "medium"}),
+    ],
+)
+def test_thinking_disabled_type_overrides_default_enabled_flag(
+    thinking, expected_enabled, expected_body
+):
+    adapter = OllamaAdapter(build_model(default_params={"thinking": thinking}))
+    assert adapter.thinking_enabled is expected_enabled
+    if "effort" not in thinking:
+        assert adapter.model_uses_reasoning_timeout is expected_enabled
+    assert adapter.get_passthrough_body() == expected_body
+
+
 @pytest.mark.anyio
 async def test_chat_builds_request_and_normalizes_tool_response():
     response = SimpleNamespace(
@@ -120,7 +155,7 @@ async def test_chat_builds_request_and_normalizes_tool_response():
                 },
             }
         ],
-        "extra_body": {"keep_alive": "5m", "think": True},
+        "extra_body": {"keep_alive": "5m", "reasoning_effort": "medium"},
     }
     assert result.id == "resp-1"
     assert result.reasoning_content == "I should check the weather."
@@ -158,7 +193,7 @@ async def test_chat_passes_disabled_thinking_through_extra_body():
     request = client.chat.completions.create.await_args.kwargs
     assert result.content == "ok"
     assert "think" not in request
-    assert request["extra_body"] == {"think": False}
+    assert request["extra_body"] == {"reasoning_effort": "none"}
     client.close.assert_awaited_once()
 
 
@@ -206,7 +241,7 @@ def test_converts_multimodal_history_and_tool_results():
         {
             "role": "assistant",
             "content": "",
-            "thinking": "Need a tool",
+            "reasoning": "Need a tool",
             "tool_calls": [
                 {
                     "id": "call-1",
@@ -261,7 +296,7 @@ async def test_chat_stream_normalizes_activity_reasoning_and_stop():
     request = client.chat.completions.create.await_args.kwargs
     assert request["stream"] is True
     assert "think" not in request
-    assert request["extra_body"] == {"think": False}
+    assert request["extra_body"] == {"reasoning_effort": "none"}
     assert [chunk.delta.stream_activity for chunk in chunks] == [True, False, False]
     assert chunks[1].delta.reasoning_content == "Thinking"
     assert chunks[2].delta.content == "Answer"

@@ -70,6 +70,47 @@ def install_client(
     return client, factory
 
 
+def test_deepseek_discovery_reports_current_model_effort_and_modalities():
+    [model] = models._parse_discovered_models(
+        ModelProvider.DEEPSEEK,
+        {
+            "data": [
+                {
+                    "id": "deepseek-flash",
+                    "name": "DeepSeek V4.1 Flash",
+                    "context_window": 1048576,
+                    "max_output_tokens": 393216,
+                    "input_modalities": ["text", "image"],
+                    "effort": {
+                        "supported_levels": [
+                            "low",
+                            "high",
+                            "high",
+                            "max",
+                            "unknown",
+                            {},
+                        ]
+                    },
+                }
+            ]
+        },
+    )
+    assert model.context_length == 1048576
+    assert model.max_output_tokens == 393216
+    assert model.capabilities == {
+        "function_call": True,
+        "json_mode": True,
+        "input_modalities": ["text", "image"],
+        "reasoning_effort_levels": ["low", "high", "max"],
+    }
+
+
+def test_openrouter_discovery_uses_official_gateway_prefix():
+    assert models._build_model_discovery_request(
+        ModelProvider.CUSTOM, "key", "https://openrouter.ai/api/v1"
+    ) == ("/api/v1/models", {"Authorization": "Bearer key"}, None)
+
+
 @pytest.mark.anyio
 async def test_discover_models_requests_openai_compatible_api(monkeypatch):
     response = httpx2.Response(

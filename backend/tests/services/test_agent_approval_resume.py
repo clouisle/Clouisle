@@ -8,6 +8,7 @@ itself), and the no-resume rules for stopped runs.
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
+from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
@@ -542,6 +543,38 @@ async def test_rejection_resumes_with_tool_error_and_no_side_effect(monkeypatch)
             ).count()
             == 1
         )
+
+
+@pytest.mark.asyncio
+async def test_approval_rejection_uses_payload_locale_then_user_locale(monkeypatch):
+    async with _database(monkeypatch):
+        from app.services import agent_submission
+
+        monkeypatch.setattr(agent_submission, "dispatch_run", AsyncMock())
+        for payload, user_locale, expected in (
+            ({"locale": "zh"}, "en", "工具执行审批已取消或已失效"),
+            ({}, "zh", "工具执行审批已取消或已失效"),
+        ):
+            user = await _user()
+            user.locale = user_locale
+            await user.save(update_fields=["locale"])
+            team, agent, conversation = await _team_and_agent(user)
+            tool = await _allow_tool(team)
+            run = await _waiting_run(
+                agent,
+                conversation,
+                user,
+                payload={"pending_tool_display_name": "Resume tool", **payload},
+            )
+            execution = await _execution(tool=tool, actor=user, team=team, run=run)
+            await tool_approvals.cancel_execution(
+                execution.id, reason=ToolExecutionCancelReason.CANCELLED
+            )
+            queued = await AgentRun.get(id=run.id)
+            assert queued.status == AgentRunStatus.QUEUED
+            result = queued.worker_payload["resume_tool_result"]
+            assert result["is_error"] is True
+            assert expected in result["result"]
 
 
 @pytest.mark.asyncio

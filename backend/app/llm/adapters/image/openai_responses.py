@@ -12,6 +12,7 @@ from app.llm.adapters.media_utils import (
 )
 from app.llm.errors import (
     AuthenticationError,
+    ContentFilterError,
     InvalidRequestError,
     LLMError,
     ProviderError,
@@ -23,14 +24,20 @@ from app.llm.types.image import GeneratedImage
 from app.models.model import Model
 
 from .base import BaseImageAdapter
+from .openai_options import (
+    is_openai_custom_image_size,
+    openai_image_size,
+    supports_openai_custom_image_size,
+)
 
 _RESPONSES_IMAGE_SIZES = {"1024x1024", "1024x1536", "1536x1024", "auto"}
 _RESPONSES_IMAGE_QUALITIES = {"low", "medium", "high", "auto"}
 _RESPONSES_IMAGE_BACKGROUNDS = {"transparent", "opaque", "auto"}
-_RESPONSES_IMAGE_FORMATS = {"png", "jpeg", "webp"}
+_RESPONSES_IMAGE_FORMATS = {"png", "jpeg", "webp", "gif"}
 _RESPONSES_IMAGE_EXTRA_KEYS = {
     "action",
     "background",
+    "complexity",
     "input_fidelity",
     "moderation",
     "output_compression",
@@ -166,13 +173,18 @@ class OpenAIResponsesImageAdapter(BaseImageAdapter):
                 include_keys=_RESPONSES_IMAGE_EXTRA_KEYS,
             )
         )
+        image_model = self._get_effective_param(request, param_key="image_model")
+        if image_model:
+            tool["model"] = image_model
 
         if (
             self._request_field_was_explicitly_set(request, "width")
             or self._request_field_was_explicitly_set(request, "height")
             or "size" not in tool
         ):
-            tool["size"] = self._get_size(request.width, request.height)
+            tool["size"] = openai_image_size(
+                request.width, request.height, image_model or ""
+            )
 
         quality = self._get_effective_param(
             request,
@@ -182,10 +194,26 @@ class OpenAIResponsesImageAdapter(BaseImageAdapter):
         if quality:
             tool["quality"] = quality
 
-        self._validate_choice("size", tool.get("size"), _RESPONSES_IMAGE_SIZES)
+        size = tool["size"]
+        if size not in _RESPONSES_IMAGE_SIZES and not (
+            (not image_model or supports_openai_custom_image_size(image_model))
+            and is_openai_custom_image_size(size)
+        ):
+            self._invalid_param("size", size)
+        qualities = _RESPONSES_IMAGE_QUALITIES
+        if not image_model or image_model.startswith(
+            ("gpt-image-2.5-", "gpt-image-2.6-")
+        ):
+            qualities = qualities | {"xhigh", "max"}
+        self._validate_choice("quality", tool.get("quality"), qualities)
         self._validate_choice(
-            "quality", tool.get("quality"), _RESPONSES_IMAGE_QUALITIES
+            "complexity", tool.get("complexity"), {"low", "medium", "high"}
         )
+        self._validate_choice(
+            "action", tool.get("action"), {"auto", "generate", "edit"}
+        )
+        if image_model and supports_openai_custom_image_size(image_model):
+            tool.pop("input_fidelity", None)
         self._validate_choice(
             "background", tool.get("background"), _RESPONSES_IMAGE_BACKGROUNDS
         )
@@ -204,22 +232,28 @@ class OpenAIResponsesImageAdapter(BaseImageAdapter):
     def _parse_images(self, response: Any, output_format: str) -> list[GeneratedImage]:
         images: list[GeneratedImage] = []
         for item in getattr(response, "output", []) or []:
-            item_type = (
-                item.get("type")
-                if isinstance(item, dict)
-                else getattr(item, "type", None)
-            )
-            result = (
-                item.get("result")
-                if isinstance(item, dict)
-                else getattr(item, "result", None)
-            )
-            if item_type == "image_generation_call" and result:
+            fields = item if isinstance(item, dict) else vars(item)
+            if fields.get("type") != "image_generation_call":
+                continue
+            if result := fields.get("result"):
                 images.append(
                     GeneratedImage(
-                        image=ImageContent(base64=result, format=output_format)
+                        image=ImageContent(
+                            base64=result,
+                            format=fields.get("output_format") or output_format,
+                        ),
+                        revised_prompt=fields.get("revised_prompt"),
                     )
                 )
+            elif error := fields.get("error"):
+                details = error if isinstance(error, dict) else vars(error)
+                if "moderation_blocked" in {details.get("type"), details.get("code")}:
+                    raise ContentFilterError(
+                        message=details.get("message")
+                        or "Responses API blocked image generation",
+                        provider=self.provider,
+                        model=self.model_id,
+                    )
 
         if not images:
             raise InvalidRequestError(
@@ -228,13 +262,6 @@ class OpenAIResponsesImageAdapter(BaseImageAdapter):
                 model=self.model_id,
             )
         return images
-
-    def _get_size(self, width: int, height: int) -> str:
-        if width > height:
-            return "1536x1024"
-        if height > width:
-            return "1024x1536"
-        return "1024x1024"
 
     def _validate_choice(self, field: str, value: Any, allowed: set[str]) -> None:
         if value is not None and value not in allowed:

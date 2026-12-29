@@ -12,6 +12,7 @@ import logging
 import time
 
 import asyncio
+from app.models.bot_activity import BotActivityStatus
 from app.models.workflow import (
     Workflow,
     WorkflowRun,
@@ -27,6 +28,10 @@ from app.models.notification import AutoNotificationType
 from app.core.redis import get_redis
 from app.core.i18n import t, get_default_language, resolve_language
 from app.services.auto_notification import AutoNotificationService
+from app.services.bot_activity import (
+    sync_bot_activity_progress,
+    sync_bot_activity_waiting,
+)
 
 from .context import ExecutionContext
 from .pause_approvers import remove_pause_pending_notifications
@@ -437,6 +442,10 @@ class WorkflowOrchestrator:
                 t("workflow_run_not_found"), msg_key="workflow_run_not_found"
             )
 
+        expected_status = RunStatus.RUNNING if resume else RunStatus.PENDING
+        if run.status != expected_status:
+            return str(run.id)
+
         # A resumed run must execute the exact definition that originally
         # paused, not whichever draft/published version happens to be current
         # when a human submits values. Persist that definition in the existing
@@ -463,17 +472,20 @@ class WorkflowOrchestrator:
                 context_snapshot[ORIGIN_SNAPSHOT_KEY] = origin_snapshot(
                     workflow_origin(workflow_id)
                 )
+            started_at = datetime.now(timezone.utc)
+            claimed = await WorkflowRun.filter(
+                id=run.id, status=expected_status
+            ).update(
+                status=RunStatus.RUNNING,
+                started_at=started_at,
+                context_snapshot=context_snapshot,
+            )
+            if claimed != 1:
+                return str(run.id)
             run.context_snapshot = context_snapshot
-
-        # Update run status to running
-        expected_status = run.status.value
-        run.status = RunStatus.RUNNING
-        if not resume:
-            # Keep the original start time across resume passes so the run
-            # history shows the true start, not the resume moment.
-            run.started_at = datetime.now(timezone.utc)
-        await run.save()
-        await _persist_observability_progress(run, expected_status)
+            run.status = RunStatus.RUNNING
+            run.started_at = started_at
+            await _persist_observability_progress(run, expected_status.value)
 
         # Record metrics - workflow start
         if self._metrics:
@@ -509,6 +521,13 @@ class WorkflowOrchestrator:
         node_count = 0
 
         try:
+            # A cancel between claiming the row and creating the Redis context
+            # may have no context to signal, or have its signal overwritten.
+            if not await WorkflowRun.filter(
+                id=run.id, status=RunStatus.RUNNING
+            ).exists():
+                return str(run.id)
+            await sync_bot_activity_progress(run.id, status=BotActivityStatus.RUNNING)
             # Build execution plan
             plan = await self._get_execution_plan(workflow_id, workflow_def)
 
@@ -580,11 +599,18 @@ class WorkflowOrchestrator:
             duration_ms = int((time.time() - start_time) * 1000)
             if resume:
                 duration_ms += run.total_duration_ms or 0
-            expected_status = run.status.value
+            parked = await WorkflowRun.filter(
+                id=run.id, status=RunStatus.RUNNING
+            ).update(
+                status=RunStatus.WAITING,
+                total_duration_ms=duration_ms,
+            )
+            if parked != 1:
+                return str(run.id)
             run.status = RunStatus.WAITING
             run.total_duration_ms = duration_ms
-            await run.save()
-            await _persist_observability_progress(run, expected_status)
+            await _persist_observability_progress(run, RunStatus.RUNNING.value)
+            await sync_bot_activity_waiting(run.id, is_approval=None)
             # Closing the decision-vs-park race applies to every pass: a
             # multi-pause run can park again on a later tool approval.
             await ensure_resume_after_park(run, e.node_id)
@@ -598,6 +624,8 @@ class WorkflowOrchestrator:
             )
             return str(run.id)
 
+        except ExecutionCancelledError:
+            return str(run.id)
         except Exception as e:
             duration_ms = int((time.time() - start_time) * 1000)
             if resume:
@@ -779,6 +807,28 @@ class WorkflowOrchestrator:
         # Update workflow statistics
         workflow = await Workflow.filter(id=run.workflow_id).first()
         await _persist_observability_summary(run, workflow, "completed")
+        try:
+            import json
+
+            from app.models.bot_activity import BotActivityStatus
+            from app.services.bot_activity import sync_bot_activity_terminal
+
+            output_text = (
+                json.dumps(outputs, ensure_ascii=False, default=str)
+                if isinstance(outputs, (dict, list))
+                else (str(outputs) if outputs is not None else None)
+            )
+            await sync_bot_activity_terminal(
+                run.id,
+                status=BotActivityStatus.COMPLETED,
+                result_summary=output_text,
+            )
+        except Exception:
+            logger.warning(
+                "Failed to sync BotActivity completion for workflow run %s",
+                run.id,
+                exc_info=True,
+            )
         if workflow:
             # Calculate total tokens from run
             total_tokens = 0
@@ -889,6 +939,21 @@ class WorkflowOrchestrator:
         # Update workflow statistics
         workflow = await Workflow.filter(id=run.workflow_id).first()
         await _persist_observability_summary(run, workflow, "failed")
+        try:
+            from app.models.bot_activity import BotActivityStatus
+            from app.services.bot_activity import sync_bot_activity_terminal
+
+            await sync_bot_activity_terminal(
+                run.id,
+                status=BotActivityStatus.FAILED,
+                error_message=error,
+            )
+        except Exception:
+            logger.warning(
+                "Failed to sync BotActivity failure for workflow run %s",
+                run.id,
+                exc_info=True,
+            )
         if workflow:
             # Calculate total tokens from run (even if failed, tokens were consumed)
             total_tokens = 0
@@ -1594,20 +1659,42 @@ class WorkflowOrchestrator:
         if run.status not in (RunStatus.RUNNING, RunStatus.PENDING, RunStatus.WAITING):
             return False
 
+        finished_at = datetime.now(timezone.utc)
+        cancelled = await WorkflowRun.filter(
+            id=run.id,
+            status__in=(RunStatus.RUNNING, RunStatus.PENDING, RunStatus.WAITING),
+        ).update(status=RunStatus.CANCELLED, finished_at=finished_at)
+        if cancelled != 1:
+            return False
         run.status = RunStatus.CANCELLED
-        run.finished_at = datetime.now(timezone.utc)
-        await run.save()
+        run.finished_at = finished_at
         await _persist_observability_summary(run, None, "cancelled")
+        try:
+            from app.models.bot_activity import BotActivityStatus
+            from app.services.bot_activity import sync_bot_activity_terminal
+
+            await sync_bot_activity_terminal(
+                run.id,
+                status=BotActivityStatus.CANCELLED,
+                enqueue_callback=False,
+            )
+        except Exception:
+            logger.warning(
+                "Failed to sync BotActivity cancellation for workflow run %s",
+                run.id,
+                exc_info=True,
+            )
 
         # Close out any pending pause requests so the approval trail is not
         # left mid-flight (submit already 409s on non-WAITING runs).
         if run.status == RunStatus.CANCELLED and run.workflow_id:
-            cancelled_requests = WorkflowPauseRequest.filter(
+            pending_requests = WorkflowPauseRequest.filter(
                 run_id=run.id,
                 status=PauseRequestStatus.PENDING,
             )
-            await cancelled_requests.update(status=PauseRequestStatus.CANCELLED)
-            for request in await cancelled_requests.all():
+            requests = await pending_requests.all()
+            await pending_requests.update(status=PauseRequestStatus.CANCELLED)
+            for request in requests:
                 await remove_pause_pending_notifications(request.id)
 
         # A parked tool approval must not outlive the stopped run: every

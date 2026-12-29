@@ -18,6 +18,7 @@ from tortoise.expressions import Q
 
 from app.api import deps
 from app.core.i18n import t
+from app.llm.capabilities import is_openrouter_url
 from app.llm.client_headers import get_llm_client_headers
 from app.models.model import Model, get_effective_model_base_url
 from app.models.user import User
@@ -54,16 +55,20 @@ def _effective_model_base_url(
     provider: ModelProvider | str,
     base_url: str | None,
     model_type: ModelType | str | None = None,
+    model_id: str | None = None,
 ) -> str | None:
-    return get_effective_model_base_url(provider, model_type, base_url)
+    return get_effective_model_base_url(provider, model_type, base_url, model_id)
 
 
 async def _ensure_model_endpoint_allowed(
     provider: ModelProvider | str,
     base_url: str | None,
     model_type: ModelType | str | None = None,
+    model_id: str | None = None,
 ) -> str | None:
-    effective_base_url = _effective_model_base_url(provider, base_url, model_type)
+    effective_base_url = _effective_model_base_url(
+        provider, base_url, model_type, model_id
+    )
     try:
         await ensure_model_endpoint_allowed(effective_base_url)
     except ModelEndpointPolicyError as exc:
@@ -88,6 +93,7 @@ EMBEDDING_SUPPORTED_PROVIDERS: set[ModelProvider] = {
     ModelProvider.BAICHUAN,
     ModelProvider.MINIMAX,
     ModelProvider.VOLCENGINE,
+    ModelProvider.MISTRAL,
     ModelProvider.SILICONFLOW,
     ModelProvider.XAI,
     ModelProvider.OLLAMA,
@@ -193,7 +199,7 @@ async def create_model(
 ) -> Any:
     _validate_provider_model_type(model_in.provider, model_in.model_type)
     await _ensure_model_endpoint_allowed(
-        model_in.provider, model_in.base_url, model_in.model_type
+        model_in.provider, model_in.base_url, model_in.model_type, model_in.model_id
     )
 
     if model_in.is_default:
@@ -270,7 +276,7 @@ async def update_model(
         )
     candidate_base_url = update_data.get("base_url", model.base_url)
     await _ensure_model_endpoint_allowed(
-        model.provider, candidate_base_url, model.model_type
+        model.provider, candidate_base_url, model.model_type, model.model_id
     )
 
     if update_data.get("is_default"):
@@ -335,7 +341,9 @@ async def test_model_connection(
             code=ResponseCode.VALIDATION_ERROR,
             msg_key="model_type_not_supported",
         ) from exc
-    await _ensure_model_endpoint_allowed(provider, model.base_url, model_type)
+    await _ensure_model_endpoint_allowed(
+        provider, model.base_url, model_type, model.model_id
+    )
     default_params = model.default_params or {}
     config = model.config or {}
 
@@ -351,7 +359,12 @@ async def test_model_connection(
             )
         elif model_type == ModelType.EMBEDDING:
             await _test_embedding_model(
-                provider, model.model_id, model.api_key, model.base_url, config
+                provider,
+                model.model_id,
+                model.api_key,
+                model.base_url,
+                config,
+                default_params,
             )
         elif model_type == ModelType.RERANK:
             await _test_rerank_model(
@@ -402,7 +415,14 @@ async def test_model_connection(
                 config,
             )
         elif model_type == ModelType.STT:
-            _validate_api_key(provider, model.api_key)
+            await _test_stt_model(
+                provider,
+                model.model_id,
+                model.api_key,
+                model.base_url,
+                default_params,
+                config,
+            )
         else:
             raise BusinessError(
                 code=ResponseCode.VALIDATION_ERROR,
@@ -486,7 +506,7 @@ async def test_model_config(
     base_url = test_request.base_url
     default_params = test_request.default_params or {}
     config = test_request.config or {}
-    await _ensure_model_endpoint_allowed(provider, base_url, model_type)
+    await _ensure_model_endpoint_allowed(provider, base_url, model_type, model_id)
 
     start_time = time.monotonic()
 
@@ -501,7 +521,9 @@ async def test_model_config(
                 config,
             )
         elif model_type == ModelType.EMBEDDING:
-            await _test_embedding_model(provider, model_id, api_key, base_url, config)
+            await _test_embedding_model(
+                provider, model_id, api_key, base_url, config, default_params
+            )
         elif model_type == ModelType.RERANK:
             await _test_rerank_model(provider, model_id, api_key, base_url, config)
         elif model_type == ModelType.DECISION:
@@ -545,7 +567,9 @@ async def test_model_config(
                 config,
             )
         elif model_type == ModelType.STT:
-            _validate_api_key(provider, api_key)
+            await _test_stt_model(
+                provider, model_id, api_key, base_url, default_params, config
+            )
         else:
             raise BusinessError(
                 code=ResponseCode.VALIDATION_ERROR,
@@ -641,6 +665,7 @@ _MODEL_DISCOVERY_SUPPORTED_PROVIDERS = frozenset(
         ModelProvider.OPENAI_RESPONSES,
         ModelProvider.ANTHROPIC,
         ModelProvider.GOOGLE,
+        ModelProvider.MISTRAL,
         ModelProvider.DEEPSEEK,
         ModelProvider.MOONSHOT,
         ModelProvider.ZHIPU,
@@ -660,6 +685,7 @@ _MODEL_DISCOVERY_PROVIDER_PATHS = {
     ModelProvider.OPENAI_RESPONSES: "/v1/models",
     ModelProvider.ANTHROPIC: "/v1/models",
     ModelProvider.GOOGLE: "/v1beta/models",
+    ModelProvider.MISTRAL: "/v1/models",
     ModelProvider.DEEPSEEK: "/models",
     ModelProvider.MOONSHOT: "/v1/models",
     ModelProvider.ZHIPU: "/api/paas/v4/models",
@@ -774,6 +800,8 @@ def _build_model_discovery_request(
     base_url: str,
 ) -> tuple[str, dict[str, str], dict[str, str] | None]:
     request_path = _MODEL_DISCOVERY_PROVIDER_PATHS[provider]
+    if provider == ModelProvider.CUSTOM and is_openrouter_url(base_url):
+        request_path = "/api/v1/models"
     if provider == ModelProvider.TYPESAFE:
         configured_path = urlsplit(base_url).path.rstrip("/")
         if configured_path.endswith("/v1"):
@@ -846,7 +874,7 @@ def _parse_discovered_models(
                 max_output_tokens=_extract_discovery_token_limit(
                     (item, top_provider), _MODEL_DISCOVERY_MAX_OUTPUT_TOKENS_KEYS
                 ),
-                capabilities=_extract_discovery_capabilities(item),
+                capabilities=_extract_discovery_capabilities(item, provider),
             )
         )
         seen_model_ids.add(model_id)
@@ -877,8 +905,26 @@ def _extract_discovery_token_limit(
     return None
 
 
-def _extract_discovery_capabilities(item: dict[str, Any]) -> dict[str, Any] | None:
+def _extract_discovery_capabilities(
+    item: dict[str, Any], provider: ModelProvider | None = None
+) -> dict[str, Any] | None:
     capabilities: dict[str, Any] = {}
+    if provider == ModelProvider.DEEPSEEK:
+        effort = item.get("effort")
+        if isinstance(effort, dict) and isinstance(
+            effort.get("supported_levels"), list
+        ):
+            levels = list(
+                dict.fromkeys(
+                    level
+                    for level in effort["supported_levels"]
+                    if isinstance(level, str) and level in ("low", "high", "max")
+                )
+            )
+            if levels:
+                capabilities["reasoning_effort_levels"] = levels
+                if item.get("id") in ("deepseek-flash", "deepseek-v4-pro"):
+                    capabilities.update(function_call=True, json_mode=True)
     declared_capabilities = item.get("capabilities")
     sources = (item, declared_capabilities)
     for source in sources:
@@ -1105,16 +1151,7 @@ async def _test_chat_model(
     config: dict,
 ) -> None:
     from app.llm.types import Message, MessageRole
-    from app.llm.adapters.chat import (
-        OpenAIAdapter,
-        DeepSeekAdapter,
-        MoonshotAdapter,
-        OllamaAdapter,
-        AnthropicAdapter,
-        GeminiAdapter,
-        XAIAdapter,
-        OpenAICompatibleAdapter,
-    )
+    from app.llm.manager import model_manager
 
     class TempModel:
         def __init__(self):
@@ -1126,38 +1163,7 @@ async def _test_chat_model(
             self.max_output_tokens = default_params.get("max_tokens")
             self.config = config
 
-    temp_model = TempModel()
-    provider_value = provider.value if hasattr(provider, "value") else str(provider)
-
-    adapter: object
-    if provider_value == ModelProvider.OPENAI.value:
-        adapter = OpenAIAdapter(temp_model)
-    elif provider_value == ModelProvider.ANTHROPIC.value:
-        adapter = AnthropicAdapter(temp_model)
-    elif provider_value == ModelProvider.GOOGLE.value:
-        adapter = GeminiAdapter(temp_model)
-    elif provider_value == ModelProvider.XAI.value:
-        adapter = XAIAdapter(temp_model)
-    elif provider_value == ModelProvider.AZURE_OPENAI.value:
-        adapter = OpenAICompatibleAdapter(temp_model, provider_hint="azure")
-    elif provider_value == ModelProvider.DEEPSEEK.value:
-        adapter = DeepSeekAdapter(temp_model)
-    elif provider_value == ModelProvider.MOONSHOT.value:
-        adapter = MoonshotAdapter(temp_model)
-    elif provider_value == ModelProvider.ZHIPU.value:
-        adapter = OpenAICompatibleAdapter(temp_model, provider_hint="zhipu")
-    elif provider_value == ModelProvider.QWEN.value:
-        adapter = OpenAICompatibleAdapter(temp_model, provider_hint="qwen")
-    elif provider_value == ModelProvider.BAICHUAN.value:
-        adapter = OpenAICompatibleAdapter(temp_model, provider_hint="baichuan")
-    elif provider_value == ModelProvider.MINIMAX.value:
-        adapter = OpenAICompatibleAdapter(temp_model, provider_hint="minimax")
-    elif provider_value == ModelProvider.OLLAMA.value:
-        adapter = OllamaAdapter(temp_model)
-    elif provider_value == ModelProvider.CUSTOM.value:
-        adapter = OpenAICompatibleAdapter(temp_model, provider_hint="custom")
-    else:
-        adapter = OpenAICompatibleAdapter(temp_model, provider_hint=provider_value)
+    adapter = model_manager._get_chat_adapter(cast(Model, TempModel()))
 
     messages = [Message(role=MessageRole.USER, content="Hi")]
     response = await adapter.chat(messages)
@@ -1175,6 +1181,7 @@ async def _test_embedding_model(
     api_key: str | None,
     base_url: Optional[str],
     config: dict,
+    default_params: dict | None = None,
 ) -> None:
     class TempModel:
         def __init__(self):
@@ -1183,6 +1190,7 @@ async def _test_embedding_model(
             self.api_key = api_key
             self.base_url = base_url
             self.config = config
+            self.default_params = default_params
 
     from app.llm.adapters.embedding import create_embedding_adapter
 
@@ -1397,6 +1405,49 @@ async def _test_tts_model(
             code=ResponseCode.VALIDATION_ERROR,
             msg_key="model_test_empty_response",
         )
+
+
+async def _test_stt_model(
+    provider: ModelProvider,
+    model_id: str,
+    api_key: str | None,
+    base_url: str | None,
+    default_params: dict,
+    config: dict,
+) -> None:
+    import base64
+    import io
+    import wave
+
+    from app.llm.adapters.audio import create_stt_adapter
+    from app.llm.types import AudioContent, STTRequest
+
+    _validate_api_key(provider, api_key)
+    model = Model(
+        provider=provider,
+        model_type=ModelType.STT,
+        model_id=model_id,
+        api_key=api_key,
+        base_url=base_url,
+        default_params=default_params,
+        config=config,
+    )
+    buffer = io.BytesIO()
+    with wave.open(buffer, "wb") as wav:
+        wav.setparams((1, 2, 16000, 0, "NONE", "not compressed"))
+        wav.writeframes(bytes(16000 * 2))
+
+    adapter = create_stt_adapter(model)
+    await adapter.transcribe(
+        STTRequest(
+            audio=AudioContent(
+                base64=base64.b64encode(buffer.getvalue()).decode("ascii"),
+                mime_type="audio/wav",
+                format="wav",
+                duration=1,
+            )
+        )
+    )
 
 
 async def _test_audio_generation_model(

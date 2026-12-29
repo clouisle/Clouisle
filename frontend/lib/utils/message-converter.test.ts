@@ -1033,6 +1033,21 @@ describe('message converter', () => {
     })
   })
 
+  it('propagates linked_activity_id into metadata.linkedActivityId', () => {
+    const assistant = convertBackendMessage(message({
+      content: 'Background task finished',
+      linked_activity_id: 'activity-42',
+    }))
+    expect(assistant?.metadata).toMatchObject({ linkedActivityId: 'activity-42' })
+
+    const user = convertBackendMessage(message({
+      role: 'user',
+      content: 'Start the task',
+      linked_activity_id: 'activity-43',
+    }))
+    expect(user?.metadata).toEqual({ linkedActivityId: 'activity-43' })
+  })
+
   it('recognizes only message-shaped objects', () => {
     expect(isBackendMessage(message({}))).toBe(true)
     expect(isBackendMessage(null)).toBe(false)

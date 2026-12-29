@@ -4,6 +4,7 @@ from unittest.mock import AsyncMock, patch
 import pytest
 
 from app.llm.adapters.chat.openai_compatible_adapter import OpenAICompatibleAdapter
+from app.llm.adapters.chat.zhipu_adapter import ZhipuAdapter
 from app.llm.types import (
     ContentPart,
     ContentType,
@@ -41,6 +42,213 @@ class FakeAsyncOpenAI:
 
 
 @pytest.mark.anyio
+async def test_openrouter_stream_keeps_ordered_reasoning_details_for_same_model():
+    reasoning = {"type": "reasoning.text", "index": 0, "text": "reasoning"}
+    encrypted = {"type": "reasoning.encrypted", "index": 1, "data": "opaque"}
+
+    async def stream():
+        for content, details, finish in [
+            (None, [reasoning], None),
+            (None, [encrypted], None),
+            ("Answer", [], "stop"),
+        ]:
+            delta = SimpleNamespace(content=content, reasoning_details=details)
+            yield SimpleNamespace(
+                choices=[SimpleNamespace(delta=delta, finish_reason=finish)]
+            )
+
+    model = build_model(
+        provider="custom",
+        model_id="vendor/model",
+        base_url="https://openrouter.ai/api/v1",
+        default_params={"reasoning_effort": "high"},
+        id="config-1",
+    )
+    adapter = OpenAICompatibleAdapter(model, provider_hint="custom")
+    client = FakeAsyncOpenAI(stream())
+    with patch("openai.AsyncOpenAI", return_value=client):
+        chunks = [
+            chunk
+            async for chunk in adapter.chat_stream(
+                [Message(role=MessageRole.USER, content="Hello")]
+            )
+        ]
+
+    assert client.chat.completions.create.await_args.kwargs["extra_body"] == {
+        "reasoning": {"effort": "high"}
+    }
+    message = Message(
+        role=MessageRole.ASSISTANT,
+        content="Answer",
+        provider_parts=chunks[-1].provider_parts,
+    )
+    assert adapter._convert_messages([message])[0]["reasoning_details"] == [
+        reasoning,
+        encrypted,
+    ]
+    other = OpenAICompatibleAdapter(
+        build_model(base_url=model.base_url, id="config-2"), provider_hint="custom"
+    )
+    assert "reasoning_details" not in other._convert_messages([message])[0]
+
+
+@pytest.mark.anyio
+async def test_mistral_reasoning_chunks_are_separated_and_replayed():
+    adapter = OpenAICompatibleAdapter(
+        build_model(
+            provider="mistral",
+            model_id="mistral-large-4",
+            default_params={"reasoning_effort": "none"},
+        ),
+        provider_hint="mistral",
+    )
+
+    async def stream():
+        parts = [
+            (
+                [
+                    {
+                        "type": "thinking",
+                        "thinking": [{"type": "text", "text": "Check "}],
+                    }
+                ],
+                None,
+            ),
+            (
+                [
+                    {
+                        "type": "thinking",
+                        "thinking": [{"type": "text", "text": "this"}],
+                        "signature": "signed",
+                    }
+                ],
+                None,
+            ),
+            ([{"type": "text", "text": "Done."}], "stop"),
+        ]
+        for content, reason in parts:
+            yield SimpleNamespace(
+                choices=[
+                    SimpleNamespace(
+                        delta=SimpleNamespace(content=content), finish_reason=reason
+                    )
+                ]
+            )
+
+    client = FakeAsyncOpenAI(stream())
+    with patch("openai.AsyncOpenAI", return_value=client):
+        chunks = [
+            chunk
+            async for chunk in adapter.chat_stream(
+                [Message(role=MessageRole.USER, content="Check")]
+            )
+        ]
+    assert client.chat.completions.create.await_args.kwargs["reasoning_effort"] == "low"
+    assert [chunk.delta.reasoning_content for chunk in chunks] == [
+        "Check ",
+        "this",
+        None,
+    ]
+    assert chunks[-1].delta.content == "Done."
+    assistant = Message(
+        role=MessageRole.ASSISTANT,
+        content="Done.",
+        provider_parts=chunks[-1].provider_parts,
+    )
+    [history] = adapter._convert_messages([assistant])
+    assert history["content"][0] == {
+        "type": "thinking",
+        "signature": "signed",
+        "thinking": [
+            {"type": "text", "text": "Check "},
+            {"type": "text", "text": "this"},
+        ],
+    }
+
+
+@pytest.mark.parametrize(
+    ("provider", "model_id", "defaults", "expected_effort", "expected_extra"),
+    [
+        (
+            "qwen",
+            "qwen3.8-max",
+            {
+                "thinking": {"enabled": True, "budget_tokens": 2048},
+                "enable_search": True,
+            },
+            None,
+            {
+                "enable_thinking": True,
+                "thinking_budget": 2048,
+                "preserve_thinking": True,
+                "enable_search": True,
+            },
+        ),
+        (
+            "qwen",
+            "qwen3.8-omni-flash",
+            {
+                "thinking": {"enabled": True, "budget_tokens": 1024},
+                "reasoning_effort": "xhigh",
+            },
+            "xhigh",
+            {"enable_thinking": True},
+        ),
+        (
+            "siliconflow",
+            "deepseek-ai/DeepSeek-V4-Pro",
+            {"reasoning_effort": "max"},
+            "max",
+            None,
+        ),
+        (
+            "siliconflow",
+            "other-model",
+            {"thinking": False, "reasoning_effort": "max"},
+            None,
+            {"enable_thinking": False},
+        ),
+        ("minimax", "MiniMax-M4", {"reasoning_effort": "xhigh"}, "xhigh", None),
+        ("minimax", "MiniMax-M4", {"reasoning_effort": "none"}, None, None),
+        (
+            "minimax",
+            "MiniMax-M4",
+            {"thinking": False, "reasoning_effort": "xhigh"},
+            None,
+            None,
+        ),
+        (
+            "minimax",
+            "MiniMax-M4",
+            {"thinking": {"type": "disabled"}, "reasoning_effort": "xhigh"},
+            None,
+            None,
+        ),
+        ("minimax", "DeepSeek-Flash", {"reasoning_effort": "none"}, "none", None),
+        (
+            "volcengine",
+            "doubao-seed",
+            {"thinking": False},
+            None,
+            {"thinking": {"type": "disabled"}},
+        ),
+        ("volcengine", "doubao-seed", {"reasoning_effort": "high"}, "high", None),
+    ],
+)
+def test_native_compatible_thinking_contracts(
+    provider, model_id, defaults, expected_effort, expected_extra
+):
+    adapter = OpenAICompatibleAdapter(
+        build_model(provider, model_id, default_params=defaults), provider_hint=provider
+    )
+    body = adapter._build_request(
+        [Message(role=MessageRole.USER, content="Hi")], None, stream=False
+    )
+    assert body.get("reasoning_effort") == expected_effort
+    assert body["extra_body"] == expected_extra
+
+
+@pytest.mark.anyio
 async def test_chat_builds_zhipu_request_and_normalizes_tool_response():
     response = SimpleNamespace(
         id="response-1",
@@ -65,17 +273,17 @@ async def test_chat_builds_zhipu_request_and_normalizes_tool_response():
         usage=SimpleNamespace(prompt_tokens=3, completion_tokens=5, total_tokens=8),
     )
     client = FakeAsyncOpenAI(response)
-    adapter = OpenAICompatibleAdapter(
+    adapter = ZhipuAdapter(
         build_model(
+            model_id="glm-5.4",
             default_params={
                 "temperature": 0.2,
                 "top_p": 0.7,
                 "max_tokens": 128,
                 "thinking": {"type": "enabled", "effort": "high"},
                 "extra_body": {"provider": {"order": ["zhipu"]}, "model": "ignored"},
-            }
+            },
         ),
-        provider_hint="zhipu",
     )
     tools = [
         ToolDefinition(
@@ -93,7 +301,7 @@ async def test_chat_builds_zhipu_request_and_normalizes_tool_response():
         )
 
     assert client.chat.completions.create.await_args.kwargs == {
-        "model": "compatible-model",
+        "model": "glm-5.4",
         "messages": [{"role": "user", "content": "Find docs"}],
         "temperature": 0.2,
         "top_p": 0.7,
@@ -108,10 +316,12 @@ async def test_chat_builds_zhipu_request_and_normalizes_tool_response():
                 },
             }
         ],
-        "thinking": {"type": "enabled", "effort": "high"},
         "reasoning_effort": "high",
         "response_format": {"type": "json_object"},
-        "extra_body": {"provider": {"order": ["zhipu"]}},
+        "extra_body": {
+            "provider": {"order": ["zhipu"]},
+            "thinking": {"type": "enabled"},
+        },
     }
     assert result.id == "response-1"
     assert result.reasoning_content == "Need to search."
@@ -239,9 +449,11 @@ async def test_chat_stream_normalizes_activity_reasoning_and_tool_calls():
         )
 
     client = FakeAsyncOpenAI(stream())
-    adapter = OpenAICompatibleAdapter(
-        build_model(default_params={"thinking": {"enabled": True, "effort": "low"}}),
-        provider_hint="zhipu",
+    adapter = ZhipuAdapter(
+        build_model(
+            model_id="glm-5.4",
+            default_params={"thinking": {"enabled": True, "effort": "low"}},
+        ),
     )
 
     with patch("openai.AsyncOpenAI", return_value=client):
@@ -254,7 +466,7 @@ async def test_chat_stream_normalizes_activity_reasoning_and_tool_calls():
 
     request = client.chat.completions.create.await_args.kwargs
     assert request["stream"] is True
-    assert request["thinking"] == {"type": "enabled"}
+    assert request["extra_body"]["thinking"] == {"type": "enabled"}
     assert request["reasoning_effort"] == "low"
     assert [chunk.delta.stream_activity for chunk in chunks] == [
         True,

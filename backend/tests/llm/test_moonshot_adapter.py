@@ -20,9 +20,9 @@ from app.llm.types import (
 def build_model(**extra):
     return SimpleNamespace(
         provider="moonshot",
-        model_id="kimi-k2.6",
+        model_id=extra.pop("model_id", "kimi-k2.6"),
         api_key="test-key",
-        base_url="https://moonshot.test/v1",
+        base_url=extra.pop("base_url", "https://moonshot.test/v1"),
         config=extra.pop("config", {}),
         default_params=extra.pop("default_params", {}),
         max_output_tokens=extra.pop("max_output_tokens", None),
@@ -97,12 +97,66 @@ async def test_chat_builds_multimodal_request_and_normalizes_response():
     assert kwargs["temperature"] == 0.2
     assert kwargs["top_p"] == 0.7
     assert kwargs["max_tokens"] == 99
-    assert kwargs["thinking"] == {"type": "disabled"}
-    assert kwargs["extra_body"] == {"metadata": {"source": "test"}}
+    assert kwargs["extra_body"] == {
+        "metadata": {"source": "test"},
+        "thinking": {"type": "disabled"},
+    }
     assert response.content == "done"
     assert response.reasoning_content == "reasoning"
     assert response.usage.total_tokens == 8
     client.close.assert_awaited_once()
+
+
+@pytest.mark.anyio
+async def test_chat_moonshot_official_k2_6_fixed_params_follow_thinking_mode():
+    disabled = MoonshotAdapter(
+        build_model(
+            base_url="https://api.moonshot.cn/v1",
+            default_params={
+                "thinking": {"type": "disabled"},
+                "temperature": 0.2,
+                "top_p": 0.7,
+                "extra_body": {
+                    "n": 2,
+                    "presence_penalty": 0.5,
+                    "frequency_penalty": 0.5,
+                },
+            },
+        )
+    )
+    disabled_request = disabled._request_params(
+        [Message(role=MessageRole.USER, content="Hi")], None
+    )
+    assert disabled_request["temperature"] == 0.2
+    assert disabled_request["top_p"] == 0.7
+    assert disabled_request["extra_body"] == {
+        "n": 2,
+        "presence_penalty": 0.5,
+        "frequency_penalty": 0.5,
+        "thinking": {"type": "disabled"},
+    }
+
+    enabled = MoonshotAdapter(
+        build_model(
+            base_url="https://api.moonshot.cn/v1",
+            default_params={
+                "thinking": True,
+                "temperature": 0.2,
+                "top_p": 0.7,
+                "extra_body": {
+                    "n": 2,
+                    "presence_penalty": 0.5,
+                    "frequency_penalty": 0.5,
+                },
+            },
+        )
+    )
+    enabled_request = enabled._request_params(
+        [Message(role=MessageRole.USER, content="Hi")], None
+    )
+    assert "temperature" not in enabled_request
+    assert "top_p" not in enabled_request
+    assert enabled_request["extra_body"] == {"thinking": {"type": "enabled"}}
 
 
 @pytest.mark.anyio
@@ -131,7 +185,7 @@ async def test_chat_normalizes_tool_calls_and_tool_finish_reason():
         )
 
     kwargs = client.chat.completions.create.await_args.kwargs
-    assert kwargs["thinking"] == {"type": "enabled"}
+    assert kwargs["extra_body"] == {"thinking": {"type": "enabled"}}
     assert kwargs["tools"] == [
         {
             "type": "function",

@@ -1014,6 +1014,7 @@ async def test_post_run_answer_records_celery_task_id_on_successful_enqueue(
     run_id = uuid4()
     original = SimpleNamespace(id=run_id, status=AgentRunStatus.WAITING)
     resumed = SimpleNamespace(
+        id=run_id,
         worker_payload={"run_id": str(run_id)},
         save=AsyncMock(),
     )
@@ -1349,7 +1350,10 @@ async def test_enqueue_existing_message_run_marks_failure_when_broker_rejects(
     assert kwargs["error_code"] == "enqueue_failed"
     assert kwargs["error_message"] == friendly_enqueue_error(locale=None)
     assert kwargs["error_detail"] == "RuntimeError: broker down"
-    assert run.worker_payload == {"run_id": str(run_id)}
+    assert run.worker_payload == {
+        "run_id": str(run_id),
+        "is_internal_worker": False,
+    }
     assert ["worker_payload"] in saves
 
 

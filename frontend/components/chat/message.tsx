@@ -18,6 +18,7 @@ import { bundledLanguages, codeToTokens } from 'shiki'
 import type { BundledLanguage, BundledTheme } from 'shiki'
 import { createMathPlugin } from '@streamdown/math'
 import { ImageLightbox, useLightbox } from './image-lightbox'
+import { UserMessageText } from './user-message-text'
 import { AuthenticatedImage, AuthenticatedVideo } from './authenticated-media'
 import { getAuthenticatedApiAssetUrl, useAuthenticatedAssetUrl } from './authenticated-asset'
 import { MERMAID_DIAGRAM_TYPES, normalizeMermaidType, parseMermaidTitle } from '@/lib/mermaid-title'
@@ -1124,11 +1125,7 @@ const MessageComponent = React.forwardRef<HTMLDivElement, MessageProps>(
           return null
         }
         if (isUser) {
-          return (
-            <div key={index} className="whitespace-pre-wrap break-words">
-              {part.text}
-            </div>
-          )
+          return <UserMessageText key={index} text={part.text} />
         }
         return (
           <TextWithCitations

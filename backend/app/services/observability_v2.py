@@ -1483,7 +1483,9 @@ async def dependencies(
 
 async def _queues_snapshot() -> dict[str, Any]:
     now = utcnow()
-    known = {"default", "knowledge", "workflow", "agent", "sandbox"}
+    from app.services.admin_observability import WORKER_QUEUES
+
+    known = set(WORKER_QUEUES)
     try:
         import asyncio
         from app.core.celery import celery_app

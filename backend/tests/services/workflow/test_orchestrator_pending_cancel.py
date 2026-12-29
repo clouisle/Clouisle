@@ -46,6 +46,9 @@ class TestWorkflowOrchestratorPendingCancellation:
                             pause_request_cls.filter.return_value.all = AsyncMock(
                                 return_value=[]
                             )
+                            workflow_run.filter.return_value.update = AsyncMock(
+                                return_value=1
+                            )
                             workflow_run.filter.return_value.first = AsyncMock(
                                 return_value=run
                             )
@@ -54,7 +57,7 @@ class TestWorkflowOrchestratorPendingCancellation:
 
         assert cancelled is True
         assert run.status == RunStatus.CANCELLED
-        run.save.assert_awaited_once()
+        workflow_run.filter.return_value.update.assert_awaited_once()
         context.set_status.assert_awaited_once_with("cancelled")
         stream_manager.publish_workflow_error.assert_awaited_once()
 
@@ -85,6 +88,9 @@ async def test_cancel_active_run_without_workflow_skips_pause_cleanup():
                         "app.services.workflow.orchestrator.StreamManager",
                         return_value=stream_manager,
                     ):
+                        workflow_run.filter.return_value.update = AsyncMock(
+                            return_value=1
+                        )
                         workflow_run.filter.return_value.first = AsyncMock(
                             return_value=run
                         )
@@ -128,6 +134,7 @@ async def test_cancel_active_run_removes_pending_pause_notifications():
             new=remove,
         ),
     ):
+        workflow_run.filter.return_value.update = AsyncMock(return_value=1)
         workflow_run.filter.return_value.first = AsyncMock(return_value=run)
         pause_cls.filter.return_value = pause_query
         cancelled = await WorkflowOrchestrator().cancel(run_id)

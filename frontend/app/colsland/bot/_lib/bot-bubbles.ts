@@ -132,6 +132,8 @@ export interface DeriveBotOrbStateParams {
   isLoading: boolean
   runStatus?: string | null
   hasPendingInteraction: boolean
+  hasActiveActivities?: boolean
+  hasWaitingActivities?: boolean
   hasError: boolean
   isTyping: boolean
   justFinished: boolean
@@ -142,13 +144,15 @@ export function deriveBotOrbState({
   isLoading,
   runStatus,
   hasPendingInteraction,
+  hasActiveActivities = false,
+  hasWaitingActivities = false,
   hasError,
   isTyping,
   justFinished,
 }: DeriveBotOrbStateParams): ColslandOrbState {
   if (hasError) return 'error'
-  if (hasPendingInteraction || runStatus === 'waiting') return 'waiting'
-  if (isStreaming) return 'working'
+  if (hasPendingInteraction || hasWaitingActivities || runStatus === 'waiting') return 'waiting'
+  if (isStreaming || hasActiveActivities) return 'working'
   if (isLoading || runStatus === 'queued' || runStatus === 'stopping' || runStatus === 'completing') {
     return 'thinking'
   }

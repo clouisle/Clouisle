@@ -37,13 +37,14 @@ Qdrant exposes its own health endpoint at `http://localhost:6333/healthz`.
 # Docker Compose
 docker compose ps
 
-# Expected services (8 total)
+# Expected services (9 total)
 NAME                     SERVICE          STATUS
 clouisle-db-1            db               Up (healthy)
 clouisle-redis-1         redis            Up (healthy)
 clouisle-qdrant-1        qdrant           Up (healthy)
 clouisle-api-1           api              Up (healthy)
 clouisle-worker-1        worker           Up
+clouisle-bot-worker-1    bot-worker       Up
 clouisle-sandbox-worker-1 sandbox-worker  Up
 clouisle-beat-1          beat             Up
 clouisle-frontend-1      frontend         Up
@@ -526,13 +527,14 @@ docker compose logs api | grep workflow
 
 2. **Check Celery:**
 ```bash
-docker compose ps worker
+docker compose ps worker bot-worker
 docker compose logs worker
+docker compose logs bot-worker
 ```
 
 3. **Restart Celery:**
 ```bash
-docker compose restart worker beat
+docker compose restart worker bot-worker beat
 ```
 
 4. **Check workflow definition:**

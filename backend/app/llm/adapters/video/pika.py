@@ -4,10 +4,11 @@ Pika text-to-video adapter.
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from app.core.i18n import t
-from app.llm.errors import ProviderError
+from app.llm.errors import InvalidRequestError, ProviderError
 from app.llm.types import (
     TaskStatus,
     VideoContent,
@@ -16,7 +17,11 @@ from app.llm.types import (
 )
 from app.models.model import Model
 
-from ..media_utils import append_prompt_directives, image_content_to_data_uri
+from ..media_utils import (
+    append_prompt_directives,
+    image_content_to_data_uri,
+    require_remote_url,
+)
 from ..pika_client import PikaClient
 from .base import BaseVideoAdapter
 
@@ -32,8 +37,11 @@ class PikaVideoAdapter(BaseVideoAdapter):
     async def generate(
         self, request: VideoGenerationRequest
     ) -> VideoGenerationResponse:
-        payload = self._build_payload(request)
-        generation = await self.client.create_generation("/generate", payload)
+        if self.client.media_jobs:
+            path, payload = self._build_media_job(request)
+        else:
+            path, payload = "/generate", self._build_payload(request)
+        generation = await self.client.create_generation(path, payload)
         generation_id = generation.get("id")
         if not generation_id:
             raise ProviderError(
@@ -94,17 +102,62 @@ class PikaVideoAdapter(BaseVideoAdapter):
             return value.strip()
         return "image_url"
 
+    def _build_media_job(
+        self, request: VideoGenerationRequest
+    ) -> tuple[str, dict[str, Any]]:
+        route = self.model_id.strip().lower()
+        if "/" not in route:
+            route = f"pika/{route}"
+        if re.fullmatch(r"[a-z0-9][a-z0-9.-]*/[a-z0-9][a-z0-9.-]*", route) is None:
+            raise InvalidRequestError(
+                message=t("pika_endpoint_not_found"),
+                field="model",
+                provider="pika",
+                model=self.model_id,
+            )
+        image_to_video = request.start_image is not None
+        operation = "image-to-video" if image_to_video else "text-to-video"
+        payload = {
+            "prompt": append_prompt_directives(
+                request.prompt,
+                f"Style: {request.style}" if request.style else None,
+                f"Camera movement: {request.camera_motion}"
+                if request.camera_motion
+                else None,
+            ),
+            "duration_s": int(round(request.duration)),
+        }
+        if request.start_image is not None:
+            payload["image"] = require_remote_url(
+                request.start_image,
+                provider="pika",
+                model=self.model_id,
+                field_name="start_image",
+            )
+        else:
+            payload["aspect_ratio"] = request.aspect_ratio
+        if request.seed is not None:
+            payload["seed"] = request.seed
+        payload.update(request.extra_params or {})
+        return f"/v1/media/{route}/{operation}", payload
+
     def _map_status(self, raw_status: Any) -> TaskStatus:
         status = str(raw_status or "").lower()
-        if status == "finished":
+        if status in {"finished", "completed"}:
             return TaskStatus.COMPLETED
         if status == "failed":
             return TaskStatus.FAILED
-        if status == "pending":
+        if status in {"cancelled", "canceled"}:
+            return TaskStatus.CANCELLED
+        if status in {"pending", "queued"}:
             return TaskStatus.PENDING
         return TaskStatus.PROCESSING
 
     def _extract_video_url(self, generation: dict[str, Any]) -> str | None:
+        output = generation.get("output")
+        video = output.get("video") if isinstance(output, dict) else None
+        if isinstance(video, dict) and isinstance(video.get("url"), str):
+            return video["url"]
         videos = generation.get("videos")
         if isinstance(videos, list) and videos:
             first = videos[0]

@@ -628,9 +628,7 @@ class ColslandBotOut(BaseModel):
     agent_id: UUID
     conversation_id: Optional[UUID] = None
     name: str
-    description: Optional[str] = None
     system_prompt: Optional[str] = None
-    opening_message: Optional[str] = None
     icon: Optional[str] = None
     avatar_url: Optional[str] = None
     created_at: datetime
@@ -643,9 +641,8 @@ class ColslandBotUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     name: Optional[str] = Field(default=None, min_length=1, max_length=100)
-    description: Optional[str] = Field(default=None, max_length=500)
     system_prompt: Optional[str] = Field(default=None, max_length=10000)
-    opening_message: Optional[str] = Field(default=None, max_length=2000)
+    avatar_asset_id: Optional[UUID] = None
 
     @model_validator(mode="after")
     def normalize_fields(self) -> "ColslandBotUpdate":
@@ -653,9 +650,57 @@ class ColslandBotUpdate(BaseModel):
             if self.name is None or not self.name.strip():
                 raise ValueError("Bot name must not be blank")
             self.name = self.name.strip()
-        for field_name in ("description", "system_prompt", "opening_message"):
-            if field_name in self.model_fields_set:
-                value = getattr(self, field_name)
-                if isinstance(value, str):
-                    setattr(self, field_name, value.strip() or None)
+        if self.system_prompt is not None:
+            self.system_prompt = self.system_prompt.strip() or None
         return self
+
+
+class BotActivityOut(BaseModel):
+    """Serialized durable Colsland Bot background activity."""
+
+    id: UUID
+    user_id: UUID
+    bot_conversation_id: UUID
+    source_message_id: Optional[UUID] = None
+    card_message_id: Optional[UUID] = None
+    target_type: str
+    target_id: Optional[UUID] = None
+    worker_conversation_id: Optional[UUID] = None
+    underlying_run_type: Optional[str] = None
+    underlying_run_id: Optional[UUID] = None
+    status: str
+    kind: str
+    title: str
+    instruction_summary: Optional[str] = None
+    progress_summary: Optional[str] = None
+    result_summary: Optional[str] = None
+    error_message: Optional[str] = None
+    artifact_refs: list[dict[str, Any]] = Field(default_factory=list)
+    batch_id: Optional[UUID] = None
+    callback_status: str
+    pending_interaction: Optional[dict[str, Any]] = None
+    created_at: Optional[datetime] = None
+    started_at: Optional[datetime] = None
+    finished_at: Optional[datetime] = None
+    updated_at: Optional[datetime] = None
+
+
+class BotActivityListOut(BaseModel):
+    """Paginated/bounded list of Bot activities."""
+
+    items: list[BotActivityOut] = Field(default_factory=list)
+    active_count: int = 0
+
+
+class BotActivityDetailOut(BotActivityOut):
+    """Detailed activity view including recent worker execution messages."""
+
+    worker_messages: list[dict[str, Any]] = Field(default_factory=list)
+
+
+class BotActivitySteerIn(BaseModel):
+    """Follow-up correction or extra requirement sent to an existing activity."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    instruction: str = Field(min_length=1, max_length=4000)

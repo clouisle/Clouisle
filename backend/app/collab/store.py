@@ -20,6 +20,7 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from logging import getLogger
+from typing import Any
 from uuid import UUID, uuid4, uuid5
 from weakref import WeakValueDictionary
 
@@ -928,6 +929,7 @@ async def append_update(
     client_ids: list[int] | None = None,
     operation_conflict: bool = False,
     operation_group_id: UUID | None = None,
+    using_db: Any = None,
 ) -> None:
     """Append one Yjs update event.
 
@@ -945,6 +947,12 @@ async def append_update(
     ``(document, author, operation_id)`` was already accepted is not written
     again. The check uses the hot log and the archive-surviving actor row, so
     a reconnect flush cannot extend a session past its explicit end.
+
+    ``using_db`` lets a caller that already owns a transaction (for example
+    the Colsland bot document edit path, which must commit metadata and media
+    rows atomically with this update) persist the log row in that same
+    transaction. Standalone callers keep their own transaction and deferred
+    checkpoint bookkeeping.
     """
     started = time.perf_counter()
     source_value = YUpdateSource(source).value if source is not None else None
@@ -963,7 +971,8 @@ async def append_update(
         if author_id is not None
         else uuid4()
     )
-    async with db_slot(), in_transaction() as connection:
+
+    async def _insert_on(connection: Any) -> int | None:
         inserted_id: int | None = None
         if author_id is None:
             # Every client id in an unattributed payload is now known to
@@ -1001,17 +1010,26 @@ async def append_update(
 
         if document_id not in _bootstrapped:
             await _mark_bootstrapped(document_id, connection)
-    elapsed = time.perf_counter() - started
-    if elapsed > SLOW_DB_LOG_SECONDS:
-        logger.warning(
-            "Slow collaboration append for %s: %.0f ms", document_id, elapsed * 1000
-        )
+        return inserted_id
 
-    if inserted_id is not None:
-        count = _append_counts.get(document_id, 0) + 1
-        _append_counts[document_id] = count
-        if count % max(1, settings.COLLAB_CHECKPOINT_EVERY_UPDATES) == 0:
-            await create_checkpoint(document_id)
+    if using_db is not None:
+        await _insert_on(using_db)
+    else:
+        async with db_slot(), in_transaction() as connection:
+            inserted_id = await _insert_on(connection)
+        elapsed = time.perf_counter() - started
+        if elapsed > SLOW_DB_LOG_SECONDS:
+            logger.warning(
+                "Slow collaboration append for %s: %.0f ms",
+                document_id,
+                elapsed * 1000,
+            )
+
+        if inserted_id is not None:
+            count = _append_counts.get(document_id, 0) + 1
+            _append_counts[document_id] = count
+            if count % max(1, settings.COLLAB_CHECKPOINT_EVERY_UPDATES) == 0:
+                await create_checkpoint(document_id)
 
 
 async def _mark_bootstrapped(document_id: UUID, connection=None) -> None:
@@ -1020,7 +1038,9 @@ async def _mark_bootstrapped(document_id: UUID, connection=None) -> None:
     ``using_db(None)`` falls back to the default connection, so the standalone
     callers keep working while the write-fence path stays in one transaction.
     """
-    await ProjectDocumentCollab.get_or_create(document_id=document_id)
+    await ProjectDocumentCollab.get_or_create(
+        document_id=document_id, using_db=connection
+    )
     updated = (
         await ProjectDocumentCollab.filter(
             document_id=document_id, bootstrapped_at__isnull=True

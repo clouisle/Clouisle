@@ -4,6 +4,7 @@ from unittest.mock import AsyncMock, patch
 import pytest
 
 from app.llm.adapters.chat.openai_compatible_adapter import OpenAICompatibleAdapter
+from app.llm.adapters.chat.zhipu_adapter import ZhipuAdapter
 from app.llm.errors import InvalidRequestError
 from app.llm.types import (
     ContentPart,
@@ -29,6 +30,8 @@ def adapter(model_id="gpt-test", provider_hint=None, **overrides):
         "max_output_tokens": None,
     }
     values.update(overrides)
+    if provider_hint == "zhipu":
+        return ZhipuAdapter(SimpleNamespace(**values))
     return OpenAICompatibleAdapter(SimpleNamespace(**values), provider_hint)
 
 
@@ -184,6 +187,7 @@ async def test_chat_sends_config_tools_and_structured_format():
     )
     client, patched = install_client(response)
     instance = adapter(
+        model_id="glm-5.2",
         provider_hint="zhipu",
         default_params={
             "temperature": 0.2,
@@ -219,10 +223,10 @@ async def test_chat_sends_config_tools_and_structured_format():
     assert request["top_p"] == 0.8
     assert request["max_tokens"] == 99
     assert request["tools"][0]["function"]["name"] == "weather"
-    assert request["thinking"] == {"type": "enabled", "effort": "high"}
+    assert request["extra_body"]["thinking"] == {"type": "enabled"}
     assert request["reasoning_effort"] == "high"
     assert request["response_format"] == {"type": "json_object"}
-    assert request["extra_body"] == {"seed": 7}
+    assert request["extra_body"]["seed"] == 7
     assert result.finish_reason is FinishReason.TOOL_CALLS
     assert result.reasoning_content == "checking"
     assert result.tool_calls[0].function.name == "weather"
@@ -244,12 +248,14 @@ async def test_chat_defaults_ollama_key_and_closes_after_error():
 
     client, patched = install_client(error)
     with patched, pytest.raises(RuntimeError, match="SDK failed"):
-        await adapter(provider_hint="zhipu", default_params={"thinking": False}).chat(
-            [Message(role=MessageRole.USER, content="hello")]
-        )
-    assert client.chat.completions.create.await_args.kwargs["thinking"] == {
-        "type": "disabled"
-    }
+        await adapter(
+            model_id="glm-5.2",
+            provider_hint="zhipu",
+            default_params={"thinking": False},
+        ).chat([Message(role=MessageRole.USER, content="hello")])
+    assert client.chat.completions.create.await_args.kwargs["extra_body"][
+        "thinking"
+    ] == {"type": "disabled"}
 
 
 @pytest.mark.anyio
@@ -315,6 +321,7 @@ async def test_stream_covers_activity_content_tools_and_finish_reasons():
     )
     client, patched = install_client(stream)
     instance = adapter(
+        model_id="glm-5.2",
         provider_hint="zhipu",
         default_params={
             "temperature": 0.3,
@@ -343,9 +350,9 @@ async def test_stream_covers_activity_content_tools_and_finish_reasons():
     assert request["temperature"] == 0.3
     assert request["top_p"] == 0.7
     assert request["max_tokens"] == 55
-    assert request["tool_stream"] is True
-    assert request["thinking"] == {"type": "enabled"}
-    assert request["reasoning_effort"] == "medium"
+    assert request["extra_body"]["tool_stream"] is True
+    assert request["extra_body"]["thinking"] == {"type": "enabled"}
+    assert request["reasoning_effort"] == "high"
     assert request["response_format"] == {"type": "json_object"}
     assert chunks[0].delta.stream_activity is True
     assert chunks[1].delta.stream_activity is True

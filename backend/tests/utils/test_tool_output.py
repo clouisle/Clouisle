@@ -910,3 +910,265 @@ def test_web_search_keeps_non_dict_rows_and_alternate_result_fields():
     assert '"provider":1' in rendered
     assert "3. Untitled body" in rendered
     assert "More results available." in rendered
+
+
+def test_platform_tool_output_compaction_preserves_display_and_shrinks_llm_view():
+    from app.utils.tool_output import is_known_output_tool
+
+    assert is_known_output_tool(None) is False
+    assert is_known_output_tool("custom_unknown_tool") is False
+    assert is_known_output_tool("admin_list_models") is True
+
+    # Single-object response drops nulls and duplicate *_id aliases.
+    detail = {
+        "id": "m-1",
+        "model_id": "m-1",
+        "name": "GPT Test",
+        "provider": "openai",
+        "model_identifier": "gpt-4o",
+        "base_url": None,
+        "provider_display_name": None,
+        "capabilities": {},
+        "is_enabled": True,
+        "has_api_key": False,
+        "extra_meta": {"a": 1, "b": None},
+    }
+    raw_display, llm_detail = get_tool_execution_payloads(
+        json.dumps(detail, ensure_ascii=False), "admin_create_model"
+    )
+    assert json.loads(raw_display) == detail
+    assert "id=m-1" in llm_detail
+    assert "model_id=" not in llm_detail
+    assert "base_url" not in llm_detail
+    assert "capabilities" not in llm_detail
+    assert "is_enabled=true" in llm_detail
+    assert "has_api_key=false" in llm_detail
+    assert 'extra_meta={"a":1}' in llm_detail
+    assert len(llm_detail) < len(raw_display)
+
+    # List response shrinks significantly and keeps continuation marker.
+    rows = {
+        "total": 10,
+        "limit": 2,
+        "has_more": True,
+        "filters_applied": {"model_type": None, "enabled_only": False},
+        "items": [
+            {
+                "id": f"id-{i}",
+                "model_id": f"id-{i}",
+                "name": f"Model {i}",
+                "provider": "openai",
+                "base_url": None,
+                "is_enabled": True,
+                "tags": ["chat", None],
+            }
+            for i in range(2)
+        ],
+    }
+    raw_list, llm_list = get_tool_execution_payloads(rows, "admin_list_models")
+    assert json.loads(raw_list) == rows
+    assert "filters_applied: enabled_only=false" in llm_list
+    assert "1. id=id-0 · name=Model 0" in llm_list
+    assert "model_id=" not in llm_list
+    assert (
+        "More results available (no offset cursor; increase limit to view more)."
+        in llm_list
+    )
+    assert len(llm_list) < len(raw_list)
+
+    # Empty list + non-dict list row + dual-section tools_and_skills response.
+    empty_list = render_tool_output(
+        "platform_list_teams", {"total": 0, "limit": 20, "has_more": False, "items": []}
+    )
+    assert "items: No results." in empty_list
+    assert "End of results." in empty_list
+
+    scalar_row = render_tool_output(
+        "platform_list_teams", {"items": ["plain-item"], "nested_empty": {}}
+    )
+    assert "1. plain-item" in scalar_row
+
+    dual = render_tool_output(
+        "platform_list_tools_and_skills",
+        {
+            "filters_applied": {
+                "team_id": "t-1",
+                "enabled_only": False,
+                "search": None,
+            },
+            "tools": {
+                "total": 2,
+                "limit": 20,
+                "has_more": True,
+                "items": [
+                    {"id": "t1", "team_id": "t-1", "name": "echo"},
+                    {"id": "t2", "team_id": "t-2", "name": "other"},
+                ],
+            },
+            "skills": {"total": 0, "limit": 20, "has_more": False, "items": []},
+        },
+    )
+    assert "filters: team_id=t-1 · enabled_only=false" in dual
+    assert (
+        "tools: total=2 · limit=20 · has_more=true (increase limit to view more)"
+        in dual
+    )
+    assert "1. id=t1 · name=echo" in dual
+    assert "2. id=t2 · team_id=t-2 · name=other" in dual
+    assert "skills: total=0 · limit=20" in dual
+    assert "skills: No results." in dual
+
+    # Dual-section output prints next_offset when provided.
+    paged_dual = render_tool_output(
+        "platform_list_tools_and_skills",
+        {
+            "offset": 0,
+            "limit": 2,
+            "filters_applied": {"team_id": "t-1"},
+            "tools": {
+                "total": 5,
+                "has_more": True,
+                "next_offset": 2,
+                "items": [{"id": "t1", "team_id": "t-1", "name": "echo"}],
+            },
+            "skills": {"total": 0, "has_more": False, "next_offset": None, "items": []},
+        },
+    )
+    assert "tools: total=5 · next_offset=2" in paged_dual
+    assert "skills: total=0" in paged_dual
+    assert "skills: No results." in paged_dual
+
+    # Single-list payload with next_offset emits the exact continuation line.
+    paged_list = render_tool_output(
+        "admin_list_models",
+        {
+            "total": 15,
+            "offset": 5,
+            "limit": 5,
+            "has_more": True,
+            "next_offset": 10,
+            "items": [{"id": "m5", "name": "Model 5"}],
+        },
+    )
+    assert "total=15 · offset=5 · limit=5" in paged_list
+    assert "next_offset=10" not in paged_list.splitlines()[0]
+    assert "Not finished; next_offset=10" in paged_list
+
+    # History sessions with next_before_id cursor emit exact before_id + through_update_id.
+    hist_paged = render_tool_output(
+        "colsland_list_document_history",
+        {
+            "through_update_id": 120,
+            "has_more": True,
+            "next_before_id": 85,
+            "sessions": [{"id": "s1", "status": "closed"}],
+        },
+    )
+    assert "next_before_id=" not in hist_paged.splitlines()[0]
+    assert "Not finished; before_id=85 · through_update_id=120" in hist_paged
+    hist_no_through = render_tool_output(
+        "colsland_list_document_history",
+        {"has_more": True, "next_before_id": 42, "sessions": [{"id": "s2"}]},
+    )
+    assert "Not finished; before_id=42" in hist_no_through
+
+    # Platform payload carrying an explicit cursor keeps the exact cursor line.
+    cursored = render_tool_output(
+        "platform_list_agents",
+        {"has_more": True, "next_cursor": "cur-9", "items": [{"id": "a9"}]},
+    )
+    assert "Not finished; cursor=cur-9" in cursored
+
+    # Single-list payload also drops repeated *_id already shown in filters/header.
+    scoped_list = render_tool_output(
+        "platform_list_agents",
+        {
+            "total": 1,
+            "filters_applied": {"team_id": "t-1", "keyword": None},
+            "items": [{"id": "a1", "team_id": "t-1", "name": "Helper"}],
+        },
+    )
+    assert "filters_applied: team_id=t-1" in scoped_list
+    assert "1. id=a1 · name=Helper" in scoped_list
+
+    # Empty filters_applied dict produces no blank filter header.
+    empty_filters = render_tool_output(
+        "platform_list_agents",
+        {"filters_applied": {"keyword": None}, "items": [{"id": "a2", "name": "Bot"}]},
+    )
+    assert "filters_applied" not in empty_filters
+    assert "1. id=a2 · name=Bot" in empty_filters
+
+    # Errors remain exact compact JSON.
+    err_payload = {"error": "validation_error", "fields": ["name"]}
+    assert (
+        json.loads(render_tool_output("admin_create_model", err_payload)) == err_payload
+    )
+
+
+def test_tool_output_renderers_remaining_platform_branches():
+    from app.utils.tool_output_renderers import (
+        _format_compact_filter_line,
+        _format_platform_continuation,
+        _is_platform_tool_name,
+        _prune_compact_value,
+        _render_compact_list_section,
+    )
+
+    assert _is_platform_tool_name(None) is False
+    assert _format_compact_filter_line("f", "not-a-dict") == ""
+    assert _prune_compact_value(
+        {"id": "x", "agent_id": "x", "empty": {}, "nested": [{"a": None, "b": 1}]}
+    ) == {"id": "x", "nested": [{"b": 1}]}
+
+    # Non-list items fallback in _render_compact_list_section
+    assert _render_compact_list_section("meta", {"count": 3}) == ['meta={"count":3}']
+    # Empty items & has_more without next_offset & scalar rows
+    empty_sec = _render_compact_list_section("tools", {"items": [], "has_more": True})
+    assert "has_more=true" in empty_sec[0]
+    assert "tools: No results." in empty_sec[1]
+    scalar_sec = _render_compact_list_section("tags", {"items": ["alpha", "beta"]})
+    assert "1. alpha" in scalar_sec
+
+    # Platform tool output with guide shortcut, empty list, scalar rows, nested dict, continuation
+    assert (
+        render_tool_output("platform_get_guide", {"guide": "# Step-by-step"})
+        == "# Step-by-step"
+    )
+    rendered_empty = render_tool_output(
+        "platform_list_agents",
+        {
+            "id": "root",
+            "agent_id": "root",
+            "filters": {"status": "published"},
+            "meta": {"empty": None},
+            "tags": ["a", "b"],
+            "items": [],
+        },
+    )
+    assert "items: No results." in rendered_empty
+    assert "filters: status=published" in rendered_empty
+    rendered_scalars = render_tool_output(
+        "platform_list_agents",
+        {
+            "items": ["x", "y"],
+            "has_more": True,
+        },
+    )
+    assert "1. x" in rendered_scalars
+    assert "More results available" in rendered_scalars
+
+    assert (
+        _format_platform_continuation({"next_offset": 10})
+        == "Not finished; next_offset=10"
+    )
+    assert (
+        _format_platform_continuation(
+            {"next_before_id": "m1", "through_update_id": "u5"}
+        )
+        == "Not finished; before_id=m1 · through_update_id=u5"
+    )
+    assert (
+        _format_platform_continuation({"next_before_id": "m1"})
+        == "Not finished; before_id=m1"
+    )

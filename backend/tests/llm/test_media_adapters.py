@@ -434,7 +434,7 @@ class TestOpenAIImageAdapter:
         assert payload["quality"] == "high"
         assert payload["background"] == "opaque"
         assert payload["output_format"] == "jpeg"
-        assert payload["seed"] == 7
+        assert "seed" not in payload
         assert payload["user"] == "abc"
 
 
@@ -670,7 +670,7 @@ class TestSiliconFlowImageAdapter:
         assert payload["model"] == "black-forest-labs/flux-1-schnell"
         assert payload["prompt"] == "A product shot\n\nStyle: cinematic"
         assert payload["image_size"] == "1536x1024"
-        assert payload["batch_size"] == 2
+        assert "batch_size" not in payload
         assert payload["negative_prompt"] == "blurry"
         assert payload["num_inference_steps"] == 20
         assert payload["guidance_scale"] == 6.0
@@ -694,9 +694,11 @@ class TestSiliconFlowImageAdapter:
             )
         )
 
-        assert payload["image"] == "https://example.com/primary.png"
-        assert payload["image2"] == "data:image/png;base64,aGVsbG8="
-        assert "image3" not in payload
+        assert payload["images"] == [
+            {"url": "https://example.com/primary.png"},
+            {"url": "data:image/png;base64,aGVsbG8="},
+        ]
+        assert "image" not in payload
 
     def test_parses_siliconflow_image_response(self):
         adapter = SiliconFlowImageAdapter(
@@ -1127,7 +1129,7 @@ class TestRunwayVideoAdapter:
         assert payload["duration"] == 5
 
     def test_rejects_image_request_for_non_image_video_model(self):
-        adapter = RunwayVideoAdapter(build_model("runway", "gen4.5"))
+        adapter = RunwayVideoAdapter(build_model("runway", "veo3"))
 
         with pytest.raises(InvalidRequestError):
             adapter._build_request(
@@ -1145,7 +1147,7 @@ class TestRunwayVideoAdapter:
 
 
 class TestKlingVideoAdapter:
-    def test_builds_payload_with_integer_duration(self):
+    def test_builds_legacy_payload_with_string_duration(self):
         adapter = KlingVideoAdapter(build_model("kling", "kling-v1"))
 
         payload = adapter._build_payload(
@@ -1154,9 +1156,9 @@ class TestKlingVideoAdapter:
             )
         )
 
-        assert payload["model"] == "kling-v1"
+        assert payload["model_name"] == "kling-v1"
         assert payload["prompt"] == "A sunset over mountains"
-        assert payload["duration"] == 6
+        assert payload["duration"] == "6"
         assert payload["aspect_ratio"] == "16:9"
 
     def test_builds_payload_with_start_image(self):
@@ -1449,6 +1451,7 @@ class TestVolcengineVideoAdapter:
             {
                 "type": "image_url",
                 "image_url": {"url": "data:image/png;base64,cmVm"},
+                "role": "first_frame",
             },
         ]
 
@@ -1513,7 +1516,7 @@ class TestDashScopeVideoAdapter:
         assert payload["model"] == "wan2.1-t2v-plus"
         assert payload["input"]["prompt"] == "A futuristic city"
         assert payload["parameters"]["duration"] == 4
-        assert payload["parameters"]["size"] == "16:9"
+        assert payload["parameters"]["size"] == "1280*720"
 
     def test_builds_payload_with_start_image(self):
         adapter = DashScopeVideoAdapter(build_model("qwen", "wan2.6-i2v-flash"))

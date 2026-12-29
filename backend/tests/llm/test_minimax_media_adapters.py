@@ -29,7 +29,7 @@ def build_model(model_id: str, **kwargs):
 def test_minimax_client_uses_domestic_default_and_normalizes_v1_path():
     client = MiniMaxClient(build_model("image-01"))
     assert client._build_url("/v1/image_generation") == (
-        "https://api.minimax.chat/v1/image_generation"
+        "https://api.minimax.cn/v1/image_generation"
     )
     assert client._headers()["Authorization"] == "Bearer test-key"
 

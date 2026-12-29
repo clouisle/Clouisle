@@ -16,6 +16,9 @@ const boundary = ({ children }: React.PropsWithChildren) => <>{children}</>;
 mock.module("@/components/layout/platform-header", () => ({
   PlatformHeader: () => <div data-testid="platform-header" />,
 }));
+mock.module("@/components/im/message-center-launcher", () => ({
+  MessageCenterLauncher: () => <button type="button" data-testid="message-center-launcher" />,
+}));
 mock.module("@/contexts/team-context", () => ({
   TeamProvider: boundary,
   useTeam: () => ({ currentTeam: null }),
@@ -50,6 +53,7 @@ test("hides the header and locks scrolling in a workflow editor", () => {
   const html = renderToStaticMarkup(<PlatformLayout>editor</PlatformLayout>);
 
   expect(html).not.toContain('data-testid="platform-header"');
+  expect(html).toContain('data-testid="message-center-launcher"');
   expect(html).toContain("relative overflow-hidden");
   expect(html).toContain('data-tour="welcome"');
 });

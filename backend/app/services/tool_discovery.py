@@ -60,8 +60,10 @@ DISCOVERY_TOOL_DISPLAY_NAMES: dict[str, str] = {
 CORE_TOOL_NAMES: frozenset[str] = frozenset(
     {
         "ask_user",
+        "list_knowledge_bases",
         "knowledge_search",
         "search_knowledge_base",
+        "platform_get_guide",
         "read_tool_result",
         "list_assets",
         "inspect_asset",
@@ -135,22 +137,80 @@ def _short_description(value: Any) -> str:
     return text[: _DESCRIPTION_LIMIT - 1].rstrip() + "…"
 
 
-def _parameter_names(parameters: Any) -> list[str]:
+def _parameter_metadata(
+    parameters: Any,
+) -> tuple[list[str], list[str], dict[str, str]]:
+    """Extract ordered parameter names, required names, and compact type map."""
     if not isinstance(parameters, Mapping):
-        return []
+        return [], [], {}
     properties = parameters.get("properties")
     if not isinstance(properties, Mapping):
-        return []
-    required = parameters.get("required")
+        return [], [], {}
+    raw_required = parameters.get("required")
     required_names = (
-        [str(item) for item in required] if isinstance(required, (list, tuple)) else []
+        [str(item) for item in raw_required if str(item) in properties]
+        if isinstance(raw_required, (list, tuple))
+        else []
     )
-    ordered = [name for name in required_names if name in properties]
+    ordered = list(required_names)
     ordered.extend(str(name) for name in properties if str(name) not in ordered)
+    param_types: dict[str, str] = {}
+    for name in ordered:
+        prop = properties.get(name)
+        if not isinstance(prop, Mapping):
+            continue
+        raw_type = prop.get("type")
+        if isinstance(raw_type, list):
+            param_types[name] = "|".join(str(item) for item in raw_type)
+        elif raw_type:
+            param_types[name] = str(raw_type)
+    return ordered, required_names, param_types
+
+
+def _parameter_names(parameters: Any) -> list[str]:
+    ordered, _, _ = _parameter_metadata(parameters)
     return ordered
 
 
+def _build_search_description(
+    name: str,
+    raw_description: str,
+    localized_labels: Mapping[str, str] | None = None,
+) -> str:
+    """Combine normalized description with optional bilingual display labels."""
+    parts = [raw_description] if raw_description else []
+    if localized_labels:
+        label = localized_labels.get(name)
+        if label:
+            parts.append(label)
+    return " ".join(parts)
+
+
+def _platform_bilingual_labels() -> dict[str, str]:
+    from app.services.colsland_bot_platform_tools import (
+        get_colsland_bot_platform_display_names,
+    )
+
+    en_names = get_colsland_bot_platform_display_names("en")
+    zh_names = get_colsland_bot_platform_display_names("zh")
+    labels: dict[str, str] = {}
+    for name in set(en_names) | set(zh_names):
+        parts = [p for p in (en_names.get(name), zh_names.get(name)) if p]
+        if parts:
+            labels[name] = " ".join(dict.fromkeys(parts))
+    return labels
+
+
 def _source_label(name: str) -> str:
+    from app.services.colsland_bot_platform_tools import (
+        get_colsland_bot_platform_tool_group,
+    )
+
+    platform_group = get_colsland_bot_platform_tool_group(name)
+    if platform_group is not None:
+        return platform_group
+    if name.startswith("mcp_server_"):
+        return "MCP Server"
     if name.startswith("mcp_"):
         return "MCP"
     if name.startswith("custom_"):
@@ -216,15 +276,25 @@ class ToolCatalogEntry:
     required_parameters: list[str]
     raw: Any
     order: int
+    mandatory_parameters: list[str] = field(default_factory=list)
+    parameter_types: dict[str, str] = field(default_factory=dict)
 
     def compact(self, *, loaded: bool) -> dict[str, Any]:
-        return {
+        payload: dict[str, Any] = {
             "name": self.name,
             "group": self.group,
             "description": self.description,
             "parameters": self.required_parameters,
             "loaded": loaded,
         }
+        if self.mandatory_parameters:
+            payload["required"] = self.mandatory_parameters
+        if self.parameter_types:
+            payload["param_types"] = self.parameter_types
+        return payload
+
+
+DEFAULT_LAZY_AUTO_LOAD_LIMIT = 8
 
 
 @dataclass(slots=True)
@@ -245,6 +315,16 @@ class ToolDiscoveryState:
     on_loaded_change: Callable[[list[str]], Awaitable[None]] | None = None
     #: Names declared to the model in the current iteration.
     turn_visible_names: set[str] | None = None
+    #: Lazy placeholder -> coroutine returning expanded tool schemas.
+    lazy_loaders: dict[str, Callable[[], Awaitable[list[Any]]]] = field(
+        default_factory=dict
+    )
+    #: Expanded tool name prefix -> lazy placeholder name (used on run resume).
+    lazy_prefix_loaders: dict[str, str] = field(default_factory=dict)
+    #: Optional schema transformer applied to lazily expanded entries.
+    entry_factory: Callable[[dict[str, Any]], Any] | None = None
+    #: Max tools auto-loaded when expanding a lazy placeholder (larger sets stay searchable).
+    lazy_auto_load_limit: int = DEFAULT_LAZY_AUTO_LOAD_LIMIT
 
     @property
     def loaded_names(self) -> list[str]:
@@ -349,12 +429,15 @@ class ToolDiscoveryState:
 
     def _search(self, args: Mapping[str, Any]) -> str:
         query = str(args.get("query") or "")[:_MAX_QUERY_LENGTH].strip()
+        loaded_only = bool(args.get("loaded_only", False))
         limit = _clamp_int(args.get("limit"), DEFAULT_SEARCH_LIMIT, 1, MAX_SEARCH_LIMIT)
         terms, primary_terms = _search_terms(query)
         loaded = set(self.loaded)
         ranked: list[tuple[int, ToolCatalogEntry]] = []
         for entry in self.catalog.values():
             if entry.name in self.core_names:
+                continue
+            if loaded_only and entry.name not in loaded:
                 continue
             score = _score_entry(entry, query, terms, primary_terms)
             # A non-empty query that matches nothing returns no candidates;
@@ -374,6 +457,7 @@ class ToolDiscoveryState:
                 "tools": [
                     entry.compact(loaded=entry.name in loaded) for _, entry in page
                 ],
+                "currently_loaded": list(self.loaded),
                 "total_matches": total,
                 "offset": offset,
                 "limit": limit,
@@ -382,7 +466,7 @@ class ToolDiscoveryState:
                 "note": (
                     "Call load_tools with exact names from this result before "
                     "calling them. Omit the query to page through the full "
-                    "catalog; continue with next_offset while it is not null."
+                    "catalog; pass loaded_only=true to inspect currently loaded tools."
                 ),
             },
             ensure_ascii=False,
@@ -408,17 +492,90 @@ class ToolDiscoveryState:
                 normalized.append(name)
         return normalized
 
+    async def _expand_lazy(self, placeholder_name: str) -> tuple[list[str], str | None]:
+        loader = self.lazy_loaders.get(placeholder_name)
+        if loader is None:
+            return [], None
+        try:
+            raw_tools = await loader()
+        except Exception as exc:
+            logger.warning(
+                "Lazy tool expansion failed for %s: %s",
+                placeholder_name,
+                exc,
+            )
+            from app.services.error_messages import exception_to_user_message
+
+            return [], exception_to_user_message(
+                exc, fallback_key="tool_execution_failed"
+            )
+
+        factory = self.entry_factory or (lambda schema: schema)
+        added_names: list[str] = []
+        next_order = (
+            max((entry.order for entry in self.catalog.values()), default=-1) + 1
+        )
+        for raw_tool in raw_tools:
+            schema = _schema_dict(raw_tool)
+            name = _function_name(schema)
+            if not name or name in DISCOVERY_TOOL_NAMES or name in self.core_names:
+                continue
+            function = _function_dict(schema)
+            search_description = " ".join(
+                str(function.get("description") or "").split()
+            )
+            ordered_params, mandatory_params, param_types = _parameter_metadata(
+                function.get("parameters")
+            )
+            self.catalog[name] = ToolCatalogEntry(
+                name=name,
+                description=_short_description(search_description),
+                search_description=search_description,
+                group=_source_label(name),
+                required_parameters=ordered_params,
+                mandatory_parameters=mandatory_params,
+                parameter_types=param_types,
+                raw=factory(schema),
+                order=next_order,
+            )
+            next_order += 1
+            added_names.append(name)
+        return added_names, None
+
     async def _load(self, args: Mapping[str, Any]) -> str:
         added: list[str] = []
         already: list[str] = []
         unknown: list[str] = []
         evicted: list[str] = []
         deferred: list[str] = []
+        failed: dict[str, str] = {}
+        expanded_servers: dict[str, list[dict[str, Any]]] = {}
 
         requested: list[str] = []
+        queued_set: set[str] = set()
         for name in self._normalize_names(args):
             if name in self.core_names or name in DISCOVERY_TOOL_NAMES:
                 already.append(name)
+                continue
+            if name in self.lazy_loaders:
+                expanded_names, error = await self._expand_lazy(name)
+                if error:
+                    failed[name] = error
+                    continue
+                if len(expanded_names) <= self.lazy_auto_load_limit:
+                    for exp_name in expanded_names:
+                        if exp_name in self.loaded:
+                            already.append(exp_name)
+                            self.touch(exp_name)
+                        elif exp_name not in queued_set:
+                            queued_set.add(exp_name)
+                            requested.append(exp_name)
+                else:
+                    expanded_servers[name] = [
+                        self.catalog[exp_name].compact(loaded=exp_name in self.loaded)
+                        for exp_name in expanded_names
+                        if exp_name in self.catalog
+                    ]
                 continue
             if name in self.loaded:
                 already.append(name)
@@ -427,7 +584,9 @@ class ToolDiscoveryState:
             if name not in self.catalog:
                 unknown.append(name)
                 continue
-            requested.append(name)
+            if name not in queued_set:
+                queued_set.add(name)
+                requested.append(name)
 
         # A tool declared already visible in this request must remain loaded;
         # otherwise the response would claim it is visible while evicting it.
@@ -459,20 +618,37 @@ class ToolDiscoveryState:
         result: dict[str, Any] = {
             "loaded": added,
             "already_visible": already,
+            "currently_loaded": list(self.loaded),
         }
         if unknown:
             result["unknown"] = unknown
+        if failed:
+            result["failed"] = failed
+        if expanded_servers:
+            result["expanded_servers"] = expanded_servers
         if evicted:
             result["evicted"] = evicted
         if deferred:
             result["not_loaded_limit_reached"] = deferred
-        result["note"] = (
-            "Loaded tools are callable on the next turn. Oldest loaded tools "
-            "are evicted automatically when the limit is reached; call "
-            "unload_tools to free space deliberately."
-            if added
-            else "No new tools were loaded."
-        )
+        if added:
+            result["note"] = (
+                "Loaded tools are callable on the next turn. Oldest loaded tools "
+                "are evicted automatically when the limit is reached; call "
+                "unload_tools to free space deliberately."
+            )
+        elif expanded_servers:
+            result["note"] = (
+                "Server expanded with too many tools to auto-load all. Call "
+                "load_tools with specific tool names from expanded_servers or "
+                "search them with discover_tools."
+            )
+        elif already and not unknown and not failed:
+            result["note"] = (
+                "Requested tools are already visible and callable in this turn "
+                "(no reload needed)."
+            )
+        else:
+            result["note"] = "No new tools were loaded."
         return json.dumps(result, ensure_ascii=False)
 
     async def _unload(self, args: Mapping[str, Any]) -> str:
@@ -496,7 +672,10 @@ class ToolDiscoveryState:
                     "Failed to persist discovered tool selection",
                     exc_info=True,
                 )
-        result: dict[str, Any] = {"unloaded": unloaded}
+        result: dict[str, Any] = {
+            "unloaded": unloaded,
+            "currently_loaded": list(self.loaded),
+        }
         if always_visible:
             result["always_visible"] = always_visible
         if not_loaded:
@@ -599,6 +778,12 @@ def _meta_tool_schema(discoverable: int, servers: int) -> dict[str, Any]:
                             "the previous result."
                         ),
                         "minimum": 0,
+                    },
+                    "loaded_only": {
+                        "type": "boolean",
+                        "description": (
+                            "When true, list only tools currently loaded for this run."
+                        ),
                     },
                 },
                 "required": [],
@@ -744,6 +929,7 @@ async def build_tool_discovery(
     if not enabled or not tools:
         return None
 
+    bilingual_labels = _platform_bilingual_labels()
     entries: dict[str, ToolCatalogEntry] = {}
     for order, tool in enumerate(tools):
         name = _function_name(tool)
@@ -757,15 +943,23 @@ async def build_tool_discovery(
             )
             return None
         function = _function_dict(tool)
-        search_description = " ".join(str(function.get("description") or "").split())
-        description = _short_description(search_description)
+        raw_description = " ".join(str(function.get("description") or "").split())
+        description = _short_description(raw_description)
+        search_description = _build_search_description(
+            name, raw_description, bilingual_labels
+        )
         group = _source_label(name)
+        ordered_params, mandatory_params, param_types = _parameter_metadata(
+            function.get("parameters")
+        )
         entries[name] = ToolCatalogEntry(
             name=name,
             description=description,
             search_description=search_description,
             group=group,
-            required_parameters=_parameter_names(function.get("parameters")),
+            required_parameters=ordered_params,
+            mandatory_parameters=mandatory_params,
+            parameter_types=param_types,
             raw=tool,
             order=order,
         )
@@ -794,13 +988,19 @@ async def build_tool_discovery(
     discoverable = [
         entry for name, entry in entries.items() if name not in always_visible_names
     ]
+    from app.services.colsland_bot import is_colsland_bot_agent
+
+    is_bot = agent is not None and is_colsland_bot_agent(agent)
+    effective_min_discoverable = 0 if is_bot else min_discoverable
+
     # A denied custom tool must never be exposed even if hiding it would drop
     # the catalog below the normal activation threshold: enter discovery mode
     # so the visible list is built from the filtered catalog.
     if not denied and (
         not discoverable
         or (
-            len(discoverable) <= min_discoverable
+            not is_bot
+            and len(discoverable) <= effective_min_discoverable
             and estimate_tool_schema_tokens(tools) <= schema_token_budget
         )
     ):
@@ -813,11 +1013,42 @@ async def build_tool_discovery(
         _load_tool_schema(),
         _unload_tool_schema(),
     ]
+    lazy_loaders: dict[str, Callable[[], Awaitable[list[Any]]]] = {}
+    lazy_prefix_loaders: dict[str, str] = {}
+    if is_bot:
+        from app.services.colsland_bot_tools import build_colsland_bot_lazy_mcp_loaders
+
+        lazy_loaders, lazy_prefix_loaders = await build_colsland_bot_lazy_mcp_loaders(
+            agent, user_id=user_id
+        )
+
     state = ToolDiscoveryState(
         catalog=entries,
         core_names=core_names,
         meta_tools=[resolved_factory(schema) for schema in meta_schemas],
+        lazy_loaders=lazy_loaders,
+        lazy_prefix_loaders=lazy_prefix_loaders,
+        entry_factory=resolved_factory,
     )
+
+    # On run resume, lazily hydrate only the MCP server(s) matching persisted names.
+    hydrated_placeholders: set[str] = set()
+    if lazy_prefix_loaders and loaded_names:
+        for raw_name in loaded_names:
+            if not isinstance(raw_name, str):
+                continue
+            candidate = raw_name.strip()
+            if not candidate or candidate in state.catalog:
+                continue
+            best_placeholder = None
+            best_len = -1
+            for prefix, placeholder in lazy_prefix_loaders.items():
+                if candidate.startswith(prefix) and len(prefix) > best_len:
+                    best_placeholder = placeholder
+                    best_len = len(prefix)
+            if best_placeholder and best_placeholder not in hydrated_placeholders:
+                hydrated_placeholders.add(best_placeholder)
+                await state._expand_lazy(best_placeholder)
 
     seen: set[str] = set()
     for name in loaded_names or []:
@@ -828,7 +1059,7 @@ async def build_tool_discovery(
             not candidate
             or candidate in seen
             or candidate in core_names
-            or candidate not in entries
+            or candidate not in state.catalog
         ):
             continue
         if len(state.loaded) >= state.max_loaded:

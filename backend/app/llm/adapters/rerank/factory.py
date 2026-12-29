@@ -5,19 +5,25 @@ Rerank 适配器工厂
 from typing import Any, Protocol
 from urllib.parse import urlparse
 
-from app.llm.adapters.chat import BaseChatAdapter
-
-from app.models.model import Model, ModelProvider
 from app.llm.adapters.chat import (
     AnthropicAdapter,
+    AzureOpenAIAdapter,
+    BaichuanAdapter,
+    BaseChatAdapter,
     DeepSeekAdapter,
     GeminiAdapter,
+    MoonshotAdapter,
+    OllamaAdapter,
     OpenAIAdapter,
+    OpenAIResponsesAdapter,
     OpenAICompatibleAdapter,
-    XAIAdapter,
+    ZhipuAdapter,
+    create_xai_chat_adapter,
 )
+from app.models.model import Model, ModelProvider
 
 from .base import BaseRerankAdapter
+from .dashscope_adapter import DASHSCOPE_RERANK_MODELS, DashScopeRerankAdapter
 from .llm_adapter import LLMRerankAdapter
 from .openai_compatible_adapter import OpenAICompatibleRerankAdapter
 
@@ -52,7 +58,28 @@ def _should_use_native_openai_compatible_rerank(
     if hostname in {"api.siliconflow.cn", "api.siliconflow.com"}:
         return True
 
-    return False
+    return (
+        provider_value == ModelProvider.ZHIPU.value
+        and model_config.model_id == "rerank"
+        and (not base_url or hostname in {"open.bigmodel.cn", "api.z.ai"})
+    )
+
+
+def _should_use_dashscope_rerank(model_config: Model | ModelConfig) -> bool:
+    config = model_config.config or {}
+    if config.get("rerank_api") == "dashscope":
+        return True
+    hostname = urlparse(model_config.base_url or "").hostname or ""
+    return model_config.model_id in DASHSCOPE_RERANK_MODELS and (
+        not model_config.base_url
+        or hostname
+        in {
+            "dashscope.aliyuncs.com",
+            "dashscope-intl.aliyuncs.com",
+            "dashscope-us.aliyuncs.com",
+        }
+        or hostname.endswith(".maas.aliyuncs.com")
+    )
 
 
 def create_rerank_adapter(model_config: Model | ModelConfig) -> BaseRerankAdapter:
@@ -60,13 +87,20 @@ def create_rerank_adapter(model_config: Model | ModelConfig) -> BaseRerankAdapte
     provider = model_config.provider
     provider_value = provider.value if hasattr(provider, "value") else str(provider)
 
-    if _should_use_native_openai_compatible_rerank(model_config):
-        return OpenAICompatibleRerankAdapter(model_config)
+    if (model_config.config or {}).get("rerank_api") != "chat":
+        if provider_value == ModelProvider.QWEN.value and _should_use_dashscope_rerank(
+            model_config
+        ):
+            return DashScopeRerankAdapter(model_config)
+        if _should_use_native_openai_compatible_rerank(model_config):
+            return OpenAICompatibleRerankAdapter(model_config)
 
     chat_adapter: BaseChatAdapter
 
     if provider_value == ModelProvider.OPENAI.value:
         chat_adapter = OpenAIAdapter(model_config)
+    elif provider_value == ModelProvider.OPENAI_RESPONSES.value:
+        chat_adapter = OpenAIResponsesAdapter(model_config)
     elif provider_value == ModelProvider.ANTHROPIC.value:
         chat_adapter = AnthropicAdapter(model_config)
     elif provider_value == ModelProvider.GOOGLE.value:
@@ -74,23 +108,23 @@ def create_rerank_adapter(model_config: Model | ModelConfig) -> BaseRerankAdapte
     elif provider_value == ModelProvider.DEEPSEEK.value:
         chat_adapter = DeepSeekAdapter(model_config)
     elif provider_value == ModelProvider.XAI.value:
-        chat_adapter = XAIAdapter(model_config)
+        chat_adapter = create_xai_chat_adapter(model_config)
     elif provider_value == ModelProvider.AZURE_OPENAI.value:
-        chat_adapter = OpenAICompatibleAdapter(model_config, provider_hint="azure")
+        chat_adapter = AzureOpenAIAdapter(model_config)
     elif provider_value == ModelProvider.MOONSHOT.value:
-        chat_adapter = OpenAICompatibleAdapter(model_config, provider_hint="moonshot")
+        chat_adapter = MoonshotAdapter(model_config)
     elif provider_value == ModelProvider.ZHIPU.value:
-        chat_adapter = OpenAICompatibleAdapter(model_config, provider_hint="zhipu")
+        chat_adapter = ZhipuAdapter(model_config)
     elif provider_value == ModelProvider.QWEN.value:
         chat_adapter = OpenAICompatibleAdapter(model_config, provider_hint="qwen")
     elif provider_value == ModelProvider.BAICHUAN.value:
-        chat_adapter = OpenAICompatibleAdapter(model_config, provider_hint="baichuan")
+        chat_adapter = BaichuanAdapter(model_config)
     elif provider_value == ModelProvider.MINIMAX.value:
         chat_adapter = OpenAICompatibleAdapter(model_config, provider_hint="minimax")
     elif provider_value == ModelProvider.VOLCENGINE.value:
         chat_adapter = OpenAICompatibleAdapter(model_config, provider_hint="volcengine")
     elif provider_value == ModelProvider.OLLAMA.value:
-        chat_adapter = OpenAICompatibleAdapter(model_config, provider_hint="ollama")
+        chat_adapter = OllamaAdapter(model_config)
     elif provider_value == ModelProvider.CUSTOM.value:
         chat_adapter = OpenAICompatibleAdapter(model_config, provider_hint="custom")
     else:

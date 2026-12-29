@@ -9,6 +9,9 @@ Useful commands:
   kubectl -n {{ .Release.Namespace }} get svc
   kubectl -n {{ .Release.Namespace }} rollout status deployment/api
   kubectl -n {{ .Release.Namespace }} rollout status deployment/worker
+  {{- if .Values.botWorker.enabled }}
+  kubectl -n {{ .Release.Namespace }} rollout status deployment/bot-worker
+  {{- end }}
   kubectl -n {{ .Release.Namespace }} rollout status daemonset/sandbox-worker
   kubectl -n {{ .Release.Namespace }} rollout status deployment/frontend
 

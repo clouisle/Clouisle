@@ -1196,6 +1196,8 @@ async def test_queue_snapshot_reports_dynamic_queues_and_isolates_redis_failures
     async def queue_length(name):
         if name == "default":
             raise RuntimeError("Redis unavailable for one queue")
+        if name == "bot_callback":
+            return 4
         return 4 if name == "agent" else 0
 
     redis = SimpleNamespace(llen=queue_length)
@@ -1213,6 +1215,10 @@ async def test_queue_snapshot_reports_dynamic_queues_and_isolates_redis_failures
     assert queues["agent"]["state"] == "healthy"
     assert queues["default"]["pending"] is None
     assert queues["default"]["state"] == "unavailable"
+    assert queues["bot_coordinator"]["pending"] == 0
+    assert queues["bot_coordinator"]["consumers"] == 0
+    assert queues["bot_callback"]["pending"] == 4
+    assert queues["bot_callback"]["state"] == "warning"
     assert "sandbox.worker.42" in queues
     assert "unlisted" not in queues
 
@@ -1239,7 +1245,8 @@ async def test_queue_snapshot_returns_degraded_payload_when_inspection_fails(
 
     assert result["meta"]["state"] == "unavailable"
     assert result["workers"] == []
-    assert result["queues"]
+    queue_names = {queue["name"] for queue in result["queues"]}
+    assert {"bot_coordinator", "bot_callback"} <= queue_names
     assert all(queue["pending"] is None for queue in result["queues"])
     get_redis.assert_not_awaited()
 
@@ -1741,10 +1748,11 @@ async def test_queue_snapshot_caps_discovered_sandbox_queues(monkeypatch):
     names = {queue["name"] for queue in result["queues"]}
     discovered = {name for name in names if name.startswith("sandbox.worker.")}
     assert len(names) == 64
-    assert len(discovered) == 59
+    assert len(discovered) == 57
+    assert {"bot_coordinator", "bot_callback"} <= names
     assert "default" in names
-    assert "sandbox.worker.58" in names
-    assert "sandbox.worker.59" not in names
+    assert "sandbox.worker.56" in names
+    assert "sandbox.worker.57" not in names
     assert "sandbox.worker.after-limit" not in names
 
 

@@ -430,7 +430,9 @@ async def test_trends_counts_messages_tokens_and_team_users():
         patch.object(
             conversations, "get_user_team_agent_ids", AsyncMock(return_value=[agent_id])
         ),
-        patch.object(conversations.Conversation, "filter", return_value=conv_query),
+        patch.object(
+            conversations.Conversation, "filter", return_value=conv_query
+        ) as mock_conv_filter,
         patch.object(
             conversations.TeamMember,
             "filter",
@@ -442,6 +444,7 @@ async def test_trends_counts_messages_tokens_and_team_users():
             team_id, "7d", current_user
         )
 
+    assert mock_conv_filter.call_args.kwargs["is_internal_worker"] is False
     last = result["data"]["data"][-1]
     assert last["conversations"] == 1
     assert last["messages"] == 4

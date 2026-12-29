@@ -58,7 +58,13 @@ from app.models.agent_run import (
     AgentRunStatus,
 )
 from app.models.agent_run_event import AgentRunEvent
+from app.models.bot_activity import BotActivityStatus
 from app.services import agent_run_store
+from app.services.bot_activity import (
+    sync_bot_activity_progress,
+    sync_bot_activity_terminal,
+    sync_bot_activity_waiting,
+)
 from app.services.observability_v2 import record_dependency_metrics
 from app.services.harness_runtime import (
     AgentLoop,
@@ -118,6 +124,15 @@ def _payload_api_key_id(payload: dict[str, Any]) -> UUID | None:
         return UUID(str(value))
     except (TypeError, ValueError):
         return None
+
+
+def _payload_source_message_id(payload: dict[str, Any], run: Any) -> str | None:
+    """Resolve the source message id carried by the payload or persisted run."""
+    value = payload.get("source_message_id")
+    if value:
+        return str(value)
+    run_value = getattr(run, "source_message_id", None)
+    return str(run_value) if run_value else None
 
 
 def build_payload(
@@ -891,6 +906,7 @@ async def _rebuild_context(
         agent,
         user_id=conversation.user_id,
         non_stream=mode == AgentRunMode.NON_STREAM,
+        is_internal_worker=bool(getattr(conversation, "is_internal_worker", False)),
     )
     from app.core.i18n import resolve_language, set_language
 
@@ -934,6 +950,13 @@ async def _rebuild_context(
         await _visible_messages(conversation.id),
         current_message_id=user_msg.id,
     )
+    source_message_id = payload.get("source_message_id")
+    try:
+        source_message_uuid = (
+            UUID(str(source_message_id)) if source_message_id else None
+        )
+    except (TypeError, ValueError):
+        source_message_uuid = None
 
     execute_tool_call = _bind_execute_tool_call(discovery)
     if discovery is not None:
@@ -1035,6 +1058,7 @@ async def _rebuild_context(
         image_inventory=image_inventory,
         append_generated_images=append_generated_images,
         current_user_message_id=user_msg.id,
+        source_message_id=source_message_uuid,
         include_current_user_message=bool(
             payload.get("include_current_user_message", True)
         ),
@@ -1042,6 +1066,7 @@ async def _rebuild_context(
         round_id=UUID(payload["round_id"]),
         protected_round_id=UUID(payload["round_id"]),
         user_locale=effective_locale,
+        enforce_tool_scope=True,
         tool_entrypoint=payload.get("tool_entrypoint"),
         tool_entrypoint_id=payload.get("tool_entrypoint_id"),
         tool_api_key_id=_payload_api_key_id(payload),
@@ -1107,10 +1132,17 @@ def _history_override_has_tool_result_ref(history: Any) -> bool:
     return False
 
 
-async def _load_tools(agent: Agent, user_id: UUID | str | None = None):
+async def _load_tools(
+    agent: Agent,
+    user_id: UUID | str | None = None,
+    *,
+    is_internal_worker: bool = False,
+):
     from app.api.v1.endpoints.chat import get_agent_tools
 
-    return await get_agent_tools(agent, user_id=user_id)
+    return await get_agent_tools(
+        agent, user_id=user_id, is_internal_worker=is_internal_worker
+    )
 
 
 async def _load_tool_display_names(agent: Agent, locale: str = "en"):
@@ -1172,6 +1204,7 @@ async def _load_authorized_tools(
     *,
     user_id: UUID | str | None,
     non_stream: bool,
+    is_internal_worker: bool = False,
 ):
     """Load the authorized tool catalog and build discovery in one scope.
 
@@ -1193,7 +1226,11 @@ async def _load_authorized_tools(
     document_context = await load_document_context(payload)
     set_document_context(document_context)
     with tool_identity_scope(_run_tool_identity(payload)):
-        tools_openai = await _load_tools(agent, user_id=user_id)
+        tools_openai = await _load_tools(
+            agent,
+            user_id=user_id,
+            is_internal_worker=is_internal_worker,
+        )
         if document_context is not None:
             from app.api.v1.endpoints.chat_helpers.asset_tools import build_asset_tools
 
@@ -1222,11 +1259,18 @@ async def _load_authorized_tools(
                 if tool.get("function", {}).get("name") != "ask_user"
             ]
         tools = _tools_definitions(tools_openai)
-        discovery = await _build_tool_discovery_state(
-            tools,
-            payload=payload,
-            agent=agent,
-            user_id=user_id,
+        is_bot_coordinator = bool(
+            getattr(agent, "is_colsland_bot", False) and not is_internal_worker
+        )
+        discovery = (
+            None
+            if is_bot_coordinator
+            else await _build_tool_discovery_state(
+                tools,
+                payload=payload,
+                agent=agent,
+                user_id=user_id,
+            )
         )
         if document_context is not None:
             # Snapshot tools must be visible from the first turn: the task
@@ -1270,16 +1314,47 @@ async def _build_tool_discovery_state(
     from app.llm.types import ToolDefinition
     from app.services.tool_discovery import build_tool_discovery
 
+    loaded_names = payload.get("discovered_tools")
+    run_id = payload.get("run_id")
+    conversation_id = payload.get("conversation_id")
+    is_fresh_turn = not any(
+        payload.get(key)
+        for key in (
+            "resume_tool_approval",
+            "resume_tool_result",
+            "history_override",
+            "iteration_offset",
+        )
+    )
+    if loaded_names is None and is_fresh_turn and run_id and conversation_id:
+        try:
+            prior_runs = (
+                await AgentRun.filter(conversation_id=UUID(str(conversation_id)))
+                .exclude(id=UUID(str(run_id)))
+                .order_by("-submitted_at")
+                .limit(5)
+            )
+            for prior in prior_runs:
+                prior_tools = (prior.worker_payload or {}).get("discovered_tools")
+                if isinstance(prior_tools, list) and prior_tools:
+                    loaded_names = prior_tools
+                    break
+        except Exception:
+            logger.debug(
+                "Could not load prior discovered tools for conversation %s",
+                conversation_id,
+                exc_info=True,
+            )
+
     discovery = await build_tool_discovery(
         tools,
-        loaded_names=payload.get("discovered_tools"),
+        loaded_names=loaded_names,
         factory=ToolDefinition.model_validate,
         agent=agent,
         user_id=user_id,
     )
     if discovery is None:
         return None
-    run_id = payload.get("run_id")
     if run_id:
 
         async def _remember_loaded(names: list[str]) -> None:
@@ -1498,6 +1573,13 @@ async def _execute_approved_pending_tool(
                 user=actor,
                 conversation_id=conversation.id,
                 session_id=sandbox_session_id,
+                source_message_id=(
+                    payload.get("source_message_id")
+                    or getattr(run, "source_message_id", None)
+                ),
+                is_internal_worker=bool(
+                    getattr(conversation, "is_internal_worker", False)
+                ),
             )
         if isinstance(raw_result, ToolInteractionRequest):
             raise RuntimeError("approved tool execution did not resume")
@@ -1588,7 +1670,7 @@ async def _execute_approved_pending_tool(
 async def run_agent_round(payload: dict[str, Any]) -> dict[str, Any]:
     """Execute one run payload to terminal and persist the canonical round."""
     payload = dict(payload)
-    from app.core.i18n import resolve_language, set_language
+    from app.core.i18n import resolve_language, set_language, t
 
     worker_locale = await resolve_language(payload.get("locale"))
     set_language(worker_locale)
@@ -1644,6 +1726,27 @@ async def run_agent_round(payload: dict[str, Any]) -> dict[str, Any]:
         if transitioned and stopped.status == AgentRunStatus.STOPPED:
             await stream.publish("run_end", {"status": "stopped"})
         return {"status": stopped.status.value}
+    source_message_id = _payload_source_message_id(payload, run)
+    if source_message_id and not payload.get("source_message_id"):
+        payload["source_message_id"] = source_message_id
+    if not payload.get("locale") and getattr(run, "user_id", None):
+        try:
+            from app.models.user import User
+
+            user_row = await User.filter(id=run.user_id).only("locale").first()
+            user_locale = getattr(user_row, "locale", None)
+        except Exception:
+            logger.debug(
+                "Could not resolve locale for run %s user %s",
+                run.id,
+                run.user_id,
+                exc_info=True,
+            )
+            user_locale = None
+        if user_locale:
+            worker_locale = await resolve_language(user_locale)
+            set_language(worker_locale)
+            payload["locale"] = worker_locale
     agent = await Agent.get_or_none(id=UUID(payload["agent_id"]))
     conversation = await Conversation.get_or_none(id=UUID(payload["conversation_id"]))
     if not agent or not conversation:
@@ -1858,6 +1961,12 @@ async def run_agent_round(payload: dict[str, Any]) -> dict[str, Any]:
         # The queued claim above owns RUNNING before publication. Keep this
         # inside the protected lifecycle so stream errors still release locks.
         await stream.publish("run_start", {"status": "running", "run_id": str(run.id)})
+
+        await sync_bot_activity_progress(
+            run.id,
+            status=BotActivityStatus.RUNNING,
+            progress_summary=t("bot_activity_progress_running", lang=worker_locale),
+        )
         approval_marker = payload.get("resume_tool_approval")
         if isinstance(approval_marker, dict):
             stop_requested = (
@@ -2456,6 +2565,21 @@ async def run_agent_round(payload: dict[str, Any]) -> dict[str, Any]:
                 round_id=run.active_round_id,
                 message_id=run.canonical_message_id,
             )
+            pending_label = run.pending_tool_name or t(
+                "bot_activity_waiting_user_input", lang=worker_locale
+            )
+            await sync_bot_activity_waiting(
+                run.id,
+                is_approval=(
+                    str(run.pending_tool_name or "") != "ask_user"
+                    and bool(run.pending_tool_name)
+                ),
+                detail=t(
+                    "bot_activity_waiting_detail",
+                    lang=worker_locale,
+                    tool_name=pending_label,
+                ),
+            )
             return {
                 "status": AgentRunStatus.WAITING.value,
                 "tool_call_id": pending_tool_call_id,
@@ -2477,6 +2601,11 @@ async def run_agent_round(payload: dict[str, Any]) -> dict[str, Any]:
             if stopped.status == AgentRunStatus.STOPPED and transitioned:
                 await stream.publish(
                     "run_end", {"status": "stopped", "reason": "deadline_exceeded"}
+                )
+                await sync_bot_activity_terminal(
+                    run.id,
+                    status=BotActivityStatus.FAILED,
+                    error_message=t("bot_activity_timeout", lang=worker_locale),
                 )
             return {
                 "status": stopped.status.value,
@@ -2500,6 +2629,10 @@ async def run_agent_round(payload: dict[str, Any]) -> dict[str, Any]:
                 await stream.publish(
                     "run_end",
                     {"status": "stopped", "message_id": str(active_canonical.id)},
+                )
+                await sync_bot_activity_terminal(
+                    run.id,
+                    status=BotActivityStatus.CANCELLED,
                 )
             return {
                 "status": stopped.status.value,
@@ -2580,6 +2713,11 @@ async def run_agent_round(payload: dict[str, Any]) -> dict[str, Any]:
         await stream.publish(
             "run_end", {"status": "completed", "message_id": str(active_canonical.id)}
         )
+        await sync_bot_activity_terminal(
+            run.id,
+            status=BotActivityStatus.COMPLETED,
+            result_summary=getattr(active_canonical, "content", None) or None,
+        )
         try:
             from app.tasks.memory import schedule_background_memory_extraction
 
@@ -2659,6 +2797,11 @@ async def run_agent_round(payload: dict[str, Any]) -> dict[str, Any]:
         await stream.publish(
             "run_end",
             {"status": "failed", "message_id": str(run.canonical_message_id or "")},
+        )
+        await sync_bot_activity_terminal(
+            run.id,
+            status=BotActivityStatus.FAILED,
+            error_message=error_message,
         )
         return {"status": AgentRunStatus.FAILED.value, "error": error_message}
     finally:

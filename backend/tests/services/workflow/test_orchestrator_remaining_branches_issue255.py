@@ -144,7 +144,7 @@ async def test_run_reports_streams_and_profiles_node_failure() -> None:
 async def test_existing_run_succeeds_without_optional_boundaries() -> None:
     workflow_id = uuid4()
     user_id = uuid4()
-    run = MagicMock(id=uuid4(), save=AsyncMock())
+    run = MagicMock(id=uuid4(), status=RunStatus.PENDING, save=AsyncMock())
     workflow = SimpleNamespace(name="Release", definition={"nodes": []})
     plan = MagicMock(validate=MagicMock(return_value=[]))
     context = MagicMock(set_inputs=AsyncMock())
@@ -168,6 +168,8 @@ async def test_existing_run_succeeds_without_optional_boundaries() -> None:
         patch("app.services.workflow.orchestrator.StreamManager") as stream_class,
         patch("app.services.workflow.orchestrator.ExecutionProfiler") as profiler_class,
     ):
+        run_model.filter.return_value.update = AsyncMock(return_value=1)
+        run_model.filter.return_value.exists = AsyncMock(return_value=True)
         run_model.filter.return_value.first = AsyncMock(return_value=run)
         result = await orchestrator.run_with_run_id(
             run.id, workflow_id, {"question": "ready?"}, user_id, stream=False
@@ -175,7 +177,7 @@ async def test_existing_run_succeeds_without_optional_boundaries() -> None:
 
     assert result == str(run.id)
     assert run.status == RunStatus.RUNNING
-    run.save.assert_awaited_once()
+    run_model.filter.return_value.update.assert_awaited_once()
     assert orchestrator._complete_run.await_args.args[:2] == (run, {"answer": "done"})
     assert isinstance(orchestrator._complete_run.await_args.args[2], int)
     assert orchestrator._complete_run.await_args.args[2] >= 0
@@ -289,6 +291,8 @@ async def test_existing_run_parks_on_pause_and_pins_definition() -> None:
             new=AsyncMock(return_value=context),
         ),
     ):
+        run_model.filter.return_value.update = AsyncMock(return_value=1)
+        run_model.filter.return_value.exists = AsyncMock(return_value=True)
         run_model.filter.return_value.first = AsyncMock(return_value=run)
         result = await orchestrator.run_with_run_id(
             run.id, workflow_id, {}, uuid4(), stream=False
@@ -302,7 +306,7 @@ async def test_existing_run_parks_on_pause_and_pins_definition() -> None:
         "entrypoint": "workflow",
         "entrypoint_id": str(workflow_id),
     }
-    assert run.save.await_count == 2
+    assert run_model.filter.return_value.update.await_count == 2
     context.set_ttl.assert_awaited_once_with()
     orchestrator._complete_run.assert_not_awaited()
 
@@ -364,7 +368,7 @@ async def test_resume_existing_run_uses_pinned_pause_definition() -> None:
             "workflow_definition": old_definition,
             "public_base_url": "https://public.example",
         },
-        status=RunStatus.WAITING,
+        status=RunStatus.RUNNING,
         total_duration_ms=None,
         save=AsyncMock(),
     )
@@ -391,6 +395,7 @@ async def test_resume_existing_run_uses_pinned_pause_definition() -> None:
             new=AsyncMock(return_value=context),
         ) as create_context,
     ):
+        run_model.filter.return_value.exists = AsyncMock(return_value=True)
         run_model.filter.return_value.first = AsyncMock(return_value=run)
         result = await orchestrator.run_with_run_id(
             run.id, workflow_id, {"input": "value"}, uuid4(), stream=False, resume=True
@@ -503,7 +508,7 @@ async def test_execute_resume_rebuilds_sets_and_runs_only_paused_node() -> None:
 async def test_resume_existing_run_rejects_missing_pinned_definition():
     service = WorkflowOrchestrator(enable_cache=False, enable_metrics=False)
     workflow_id = uuid4()
-    run = SimpleNamespace(id=uuid4(), context_snapshot={}, status=RunStatus.WAITING)
+    run = SimpleNamespace(id=uuid4(), context_snapshot={}, status=RunStatus.RUNNING)
     service._load_workflow = AsyncMock(
         return_value=SimpleNamespace(name="Workflow", definition={"nodes": []})
     )
@@ -597,7 +602,7 @@ async def test_resume_existing_run_seeds_stream_sequence():
     run = SimpleNamespace(
         id=uuid4(),
         context_snapshot={"workflow_definition": {"nodes": []}},
-        status=RunStatus.WAITING,
+        status=RunStatus.RUNNING,
         total_duration_ms=4,
         save=AsyncMock(),
     )
@@ -627,6 +632,7 @@ async def test_resume_existing_run_seeds_stream_sequence():
         ),
         patch("app.services.workflow.orchestrator.StreamManager", return_value=stream),
     ):
+        run_model.filter.return_value.exists = AsyncMock(return_value=True)
         run_model.filter.return_value.first = AsyncMock(return_value=run)
         result = await service.run_with_run_id(
             run.id,

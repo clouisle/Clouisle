@@ -33,6 +33,86 @@ def build_adapter(**overrides):
     return GeminiAdapter(SimpleNamespace(**values))
 
 
+@pytest.mark.parametrize(
+    ("model", "thinking", "expected"),
+    [
+        (
+            "gemini-4-neon",
+            {"enabled": True, "level": "xhigh"},
+            {"thinking_level": "XHIGH", "include_thoughts": True},
+        ),
+        (
+            "gemini-3.1-pro-preview",
+            {"enabled": True, "budget_tokens": 8192},
+            {"include_thoughts": True},
+        ),
+        (
+            "gemini-3.6-flash",
+            {"enabled": False},
+            {"thinking_level": "MINIMAL", "include_thoughts": False},
+        ),
+        (
+            "gemini-3.8-flash",
+            {"enabled": False},
+            {"thinking_level": "LOW", "include_thoughts": False},
+        ),
+        ("gemini-2.5-pro", False, {"thinking_budget": 128}),
+        (
+            "gemini-2.5-flash",
+            {"enabled": True, "budget_tokens": -1},
+            {"thinking_budget": -1},
+        ),
+    ],
+)
+def test_generation_config_uses_native_thinking_controls(model, thinking, expected):
+    adapter = build_adapter(model_id=model)
+    assert (
+        adapter._generation_config({"thinking": thinking})["thinking_config"]
+        == expected
+    )
+
+
+@pytest.mark.anyio
+async def test_versioned_gemini_endpoint_hits_the_sdk_version_path_once():
+    import httpx2
+    from google import genai
+
+    requests = []
+
+    def handle(request):
+        requests.append(request)
+        return httpx2.Response(
+            200,
+            json={
+                "candidates": [
+                    {"content": {"parts": [{"text": "ok"}]}, "finishReason": "STOP"}
+                ]
+            },
+        )
+
+    original = genai.Client
+    mock_http = httpx2.AsyncClient(transport=httpx2.MockTransport(handle))
+
+    def client(**kwargs):
+        options = {**kwargs.pop("http_options"), "httpx_async_client": mock_http}
+        return original(**kwargs, http_options=options)
+
+    adapter = build_adapter(
+        model_id="gemini-4-neon",
+        base_url="https://generativelanguage.googleapis.com/v1beta",
+        default_params={"thinking": {"enabled": True, "level": "xhigh"}},
+    )
+    with patch("google.genai.Client", side_effect=client):
+        response = await adapter.chat([Message(role=MessageRole.USER, content="hi")])
+
+    assert response.content == "ok"
+    assert requests[0].url.path == "/v1beta/models/gemini-4-neon:generateContent"
+    assert json.loads(requests[0].content)["generationConfig"]["thinkingConfig"] == {
+        "thinking_level": "XHIGH",
+        "include_thoughts": True,
+    }
+
+
 def part(**values):
     return SimpleNamespace(**values)
 

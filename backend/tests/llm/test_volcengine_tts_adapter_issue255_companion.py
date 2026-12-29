@@ -242,6 +242,52 @@ async def test_synthesize_rejects_incomplete_or_empty_streams(
 
 
 @pytest.mark.anyio
+async def test_seed_tts_3_uses_documented_voice_path_and_ndjson_response(monkeypatch):
+    captured = {}
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        captured["request"] = request
+        return httpx2.Response(
+            200,
+            content=(
+                b'{"event":"ready"}\n'
+                b'{"event":"audio","audio":"YQ=="}\n'
+                b'{"event":"audio","audio":"Yg=="}\n'
+                b'{"event":"final","is_final":true}\n'
+            ),
+        )
+
+    install_transport(monkeypatch, handler)
+    instance = adapter(
+        model_id="doubao-seed-tts-3.0",
+        base_url=None,
+        default_params={"voice_settings": {"pitch": 1}, "language_code": "zh"},
+    )
+    result = await instance.synthesize(
+        TTSRequest(
+            text="Hello",
+            voice="voice/3",
+            format="ogg_opus",
+            instructions="Speak softly",
+            speed=1.2,
+        )
+    )
+    request = captured["request"]
+    assert request.url.raw_path == b"/api/v3/text-to-speech/voice%2F3/streaming"
+    assert request.url.host == "voice.cn-beijing.volces.com"
+    assert request.headers["x-api-key"] == "test-key"
+    assert "x-api-resource-id" not in request.headers
+    assert json.loads(request.content) == {
+        "text": "Hello",
+        "model_id": "doubao-seed-tts-3.0",
+        "voice_settings": {"instructions": ["Speak softly"], "speed": 1.2, "pitch": 1},
+        "output_format": {"format": "ogg_opus", "sample_rate": 48000},
+        "language_code": "zh",
+    }
+    assert result.audio.base64 == "YWI="
+
+
+@pytest.mark.anyio
 @pytest.mark.parametrize(
     ("transport_error", "message"),
     [

@@ -32,7 +32,15 @@ CACHE_PREFIX = "admin:observability:v1"
 HEALTH_SNAPSHOT_KEY = f"{CACHE_PREFIX}:system:health:snapshots"
 VALID_TIME_RANGES = {"7d", "30d", "90d", "all"}
 VALID_GRANULARITIES = {"hour", "day"}
-WORKER_QUEUES = ("default", "knowledge", "workflow", "agent", "sandbox")
+WORKER_QUEUES = (
+    "default",
+    "knowledge",
+    "workflow",
+    "agent",
+    "sandbox",
+    "bot_coordinator",
+    "bot_callback",
+)
 WORKER_QUEUE_SCAN_BATCH_SIZE = 500
 WORKER_QUEUE_SCAN_LIMIT = 5_000
 
@@ -1230,11 +1238,10 @@ async def _pending_task_rows(
         {"task": task, "queue": queue, "pending": pending}
         for (task, queue), pending in counts.items()
     ]
-    queued_tasks = {task for task, _queue in counts}
     rows.extend(
         {"task": task, "queue": queue, "pending": 0}
         for task, queue in catalog
-        if task not in queued_tasks
+        if (task, queue) not in counts
     )
     return sorted(rows, key=lambda row: (-row["pending"], row["task"], row["queue"]))
 

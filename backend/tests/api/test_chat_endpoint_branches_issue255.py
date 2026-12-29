@@ -289,7 +289,7 @@ async def test_post_run_answer_forwards_explicit_skip(monkeypatch):
     agent_id = uuid4()
     run_id = uuid4()
     original = SimpleNamespace(status=AgentRunStatus.WAITING)
-    resumed = SimpleNamespace(worker_payload={})
+    resumed = SimpleNamespace(id=run_id, worker_payload={})
     submit = AsyncMock(return_value=resumed)
     current_user = SimpleNamespace(id=uuid4())
     monkeypatch.setattr(
@@ -440,7 +440,7 @@ async def test_post_run_answer_enqueue_failure_skips_events_after_lost_transitio
     run_id = uuid4()
     current_user = SimpleNamespace(id=uuid4())
     original = SimpleNamespace(status=AgentRunStatus.WAITING)
-    resumed = SimpleNamespace(worker_payload={})
+    resumed = SimpleNamespace(id=run_id, worker_payload={})
     stream_factory = MagicMock()
     monkeypatch.setattr(chat.deps, "check_api_key_agent_access", AsyncMock())
     monkeypatch.setattr(chat, "_load_owned_run", AsyncMock(return_value=original))

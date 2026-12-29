@@ -152,8 +152,11 @@ async def list_all_conversations(
             }
         )
 
-    # Start with accessible agents filter
-    query = Conversation.filter(agent_id__in=accessible_agent_ids)
+    # Start with accessible agents filter (exclude hidden L2 Bot workers)
+    query = Conversation.filter(
+        agent_id__in=accessible_agent_ids,
+        is_internal_worker=False,
+    )
 
     # Member/Viewer can only see their own conversations
     if not has_dashboard_access:
@@ -272,8 +275,8 @@ async def get_conversation_stats(
             }
         )
 
-    # Get conversations for accessible agents
-    query = Conversation.filter(agent_id__in=agent_ids)
+    # Get conversations for accessible agents (exclude hidden L2 Bot workers)
+    query = Conversation.filter(agent_id__in=agent_ids, is_internal_worker=False)
 
     # Member/Viewer can only see their own conversations
     if not has_dashboard_access:
@@ -288,10 +291,14 @@ async def get_conversation_stats(
 
     # Get conversations by agent (top 10) - also apply user filter for non-admins
     if has_dashboard_access:
-        agent_stats_query = Conversation.filter(agent_id__in=agent_ids)
+        agent_stats_query = Conversation.filter(
+            agent_id__in=agent_ids, is_internal_worker=False
+        )
     else:
         agent_stats_query = Conversation.filter(
-            agent_id__in=agent_ids, user_id=current_user.id
+            agent_id__in=agent_ids,
+            user_id=current_user.id,
+            is_internal_worker=False,
         )
 
     agent_stats = (
@@ -388,8 +395,11 @@ async def get_conversation_trends(
         )
 
     # Get all conversations in the period for accessible agents
+    # (exclude hidden L2 Bot workers)
     conv_query = Conversation.filter(
-        created_at__gte=start_time_utc, agent_id__in=agent_ids
+        created_at__gte=start_time_utc,
+        agent_id__in=agent_ids,
+        is_internal_worker=False,
     )
     # Member/Viewer can only see their own conversations
     if not has_dashboard_access:
@@ -561,7 +571,9 @@ async def delete_conversation_admin(
     - Super Admin/Admin: Can delete any conversation in accessible teams
     - Member/Viewer: Can only delete their own conversations
     """
-    conversation = await Conversation.filter(id=conversation_id).first()
+    conversation = await Conversation.filter(
+        id=conversation_id, is_internal_worker=False
+    ).first()
 
     if not conversation:
         raise BusinessError(
@@ -624,8 +636,8 @@ async def batch_delete_conversations(
     - Super Admin/Admin: Can delete any conversation in accessible teams
     - Member/Viewer: Can only delete their own conversations
     """
-    # Get conversations to delete
-    conversations = await Conversation.filter(id__in=ids)
+    # Get conversations to delete (exclude hidden L2 Bot workers)
+    conversations = await Conversation.filter(id__in=ids, is_internal_worker=False)
 
     if not conversations:
         raise BusinessError(
@@ -685,8 +697,10 @@ async def batch_delete_conversations(
             message_count=F("message_count") - updates["msg_count"],
         )
 
-    # Delete conversations
-    deleted_count = await Conversation.filter(id__in=ids).delete()
+    # Delete conversations (exclude hidden L2 Bot workers)
+    deleted_count = await Conversation.filter(
+        id__in=ids, is_internal_worker=False
+    ).delete()
 
     return success(
         data={

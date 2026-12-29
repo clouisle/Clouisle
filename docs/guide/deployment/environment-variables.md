@@ -629,7 +629,7 @@ API_INTERNAL_BASE_URL=http://api:8000
 UPLOAD_STORAGE_MODE=remote
 ```
 
-In the supplied Compose/K8s deployments the `worker` and `sandbox-worker` services set `remote` — they have **no** uploads volume mount.
+In the supplied Compose/K8s deployments the `worker`, `bot-worker`, and `sandbox-worker` services set `remote` — they have **no** uploads volume mount.
 
 ## Retrieval Configuration
 

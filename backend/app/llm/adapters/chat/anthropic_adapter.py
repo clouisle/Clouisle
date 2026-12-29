@@ -41,6 +41,7 @@ _IMAGE_MEDIA_TYPES = {
 }
 _THINKING_DISPLAY_VALUES = {"summarized", "omitted"}
 _OUTPUT_EFFORTS = {"low", "medium", "high", "xhigh", "max"}
+_ANTHROPIC_API_VERSION = "2026-10-21"
 # Anthropic content blocks that may be replayed verbatim on an assistant turn.
 # Foreign parts (for example Gemini ``function_call`` parts after a model
 # switch) are not in this set and must be rebuilt from normalized fields.
@@ -621,13 +622,18 @@ class AnthropicAdapter(BaseChatAdapter):
     def _client(self, headers: dict[str, str] | None = None) -> Any:
         from anthropic import AsyncAnthropic
 
+        client_headers = headers if headers is not None else build_llm_client_headers()
         return AsyncAnthropic(
             api_key=self.api_key,
             base_url=self.base_url,
             timeout=self.http_timeout,
-            default_headers=headers
-            if headers is not None
-            else build_llm_client_headers(),
+            default_headers={**client_headers, "anthropic-version": self._api_version},
+        )
+
+    @property
+    def _api_version(self) -> str:
+        return str(
+            self.get_effective_param("anthropic_version") or _ANTHROPIC_API_VERSION
         )
 
     @staticmethod
@@ -692,6 +698,26 @@ class AnthropicAdapter(BaseChatAdapter):
         self, kwargs: dict[str, Any], max_tokens: int
     ) -> tuple[dict[str, Any] | None, str | None]:
         thinking = self.get_effective_thinking(**kwargs)
+        version = self._model_version(self.model_id)
+        model = self.model_id.lower()
+        adaptive_only = version is not None and version >= (4, 7)
+        adaptive_required = (
+            (
+                model.startswith(("claude-fable-", "claude-mythos-"))
+                and version is not None
+                and version >= (5, 0)
+            )
+            or (
+                model.startswith("claude-opus-")
+                and version is not None
+                and version >= (5, 5)
+            )
+            or (
+                model.startswith("claude-sonnet-")
+                and version is not None
+                and version >= (5, 6)
+            )
+        )
         if thinking is None:
             effort = kwargs.get("reasoning_effort")
             if effort is None:
@@ -733,11 +759,21 @@ class AnthropicAdapter(BaseChatAdapter):
         effort = self._validate_effort(effort)
 
         if mode == "disabled":
+            if model.startswith("claude-sonnet-5-5") or model.startswith(
+                "claude-sonnet-5.5"
+            ):
+                return {"type": "between_tools"}, None
+            if adaptive_required:
+                return {"type": "adaptive", "display": "omitted"}, "low"
             return {"type": "disabled"}, None
 
-        version = self._model_version(self.model_id)
+        # Saved legacy toggles used enabled/budget_tokens for all models. Keep
+        # those configurations usable on releases that require adaptive mode.
+        if mode == "enabled" and adaptive_only and "thinking" not in kwargs:
+            mode = "adaptive"
+            budget = None
         if mode == "enabled":
-            if version is not None and version >= (4, 7):
+            if adaptive_only:
                 raise InvalidRequestError(
                     message=(
                         "Claude 4.7 and later reject manual extended thinking "
@@ -765,13 +801,19 @@ class AnthropicAdapter(BaseChatAdapter):
                     )
                 )
             config = {"type": "adaptive"}
+        elif mode == "between_tools":
+            if effort in {"xhigh", "max"}:
+                raise InvalidRequestError(
+                    message="Claude between_tools thinking requires low, medium, or high effort"
+                )
+            config = {"type": "between_tools"}
         else:
             raise InvalidRequestError(
                 message=f"Unsupported Anthropic thinking type: {mode}"
             )
 
         display_value = self._validate_display(display)
-        if display_value is not None:
+        if display_value is not None and mode != "between_tools":
             config["display"] = display_value
         return config, effort
 
@@ -833,9 +875,13 @@ class AnthropicAdapter(BaseChatAdapter):
         thinking_type = (
             thinking_config.get("type") if thinking_config is not None else None
         )
+        version = self._model_version(self.model_id)
+        thinking_active = thinking_type in {"enabled", "adaptive", "between_tools"}
+        if thinking_type is None and version is not None and version >= (5, 0):
+            thinking_active = True
         system_prompt, anthropic_messages = self._convert_messages(
             messages,
-            thinking_active=thinking_type in {"enabled", "adaptive"},
+            thinking_active=thinking_active,
         )
         anthropic_tools = self.convert_tools(tools)
         system_prompt, anthropic_messages, anthropic_tools = (
@@ -854,17 +900,23 @@ class AnthropicAdapter(BaseChatAdapter):
         if anthropic_tools:
             request_params["tools"] = anthropic_tools
 
-        # Anthropic rejects sampling parameters whenever extended/adaptive
-        # thinking is active (temperature always; top_p for adaptive). Older
-        # models still accept ``top_p`` in [0.95, 1] with ``type: enabled``.
-        if thinking_type not in {"enabled", "adaptive"}:
-            if self.temperature is not None:
-                request_params["temperature"] = self.temperature
-            if self.top_p is not None:
-                request_params["top_p"] = self.top_p
-        elif thinking_type == "enabled" and self.top_p is not None:
-            version = self._model_version(self.model_id)
-            if version is not None and version < (4, 6):
+        # Only the legacy API accepts sampling. Claude rejects requests with
+        # both temperature and top_p, even when their values are defaults.
+        sampling_supported = self._api_version < _ANTHROPIC_API_VERSION and (
+            version is None or version < (4, 7)
+        )
+        if sampling_supported:
+            if not thinking_active:
+                if self.temperature is not None:
+                    request_params["temperature"] = self.temperature
+                elif self.top_p is not None:
+                    request_params["top_p"] = self.top_p
+            elif (
+                thinking_type == "enabled"
+                and self.top_p is not None
+                and version is not None
+                and version < (4, 6)
+            ):
                 request_params["top_p"] = min(1.0, max(0.95, self.top_p))
         if thinking_config is not None:
             request_params["thinking"] = thinking_config
@@ -894,7 +946,10 @@ class AnthropicAdapter(BaseChatAdapter):
         if output_config is not None:
             request_params["output_config"] = output_config
 
-        request_params["extra_body"] = self.get_passthrough_body() or None
+        extra_body = self.get_passthrough_body()
+        if not sampling_supported:
+            extra_body.pop("top_k", None)
+        request_params["extra_body"] = extra_body or None
         return request_params
 
     @staticmethod

@@ -30,6 +30,25 @@ from app.llm.types import (
 
 from .base import BaseChatAdapter
 
+_THINKING_LEVELS = frozenset({"minimal", "low", "medium", "high", "xhigh"})
+_MODEL_THINKING_LEVELS = (
+    (("gemini-3-pro",), {"low", "high"}),
+    (
+        ("gemini-3.1-pro", "gemini-3.8-flash", "gemini-4-carbon"),
+        {"low", "medium", "high"},
+    ),
+    (("gemini-4-neon", "gemini-4-hydrogen"), {"low", "medium", "high", "xhigh"}),
+    (
+        (
+            "gemini-3-flash",
+            "gemini-3.1-flash-lite",
+            "gemini-3.5-flash-lite",
+            "gemini-3.6-flash",
+        ),
+        {"minimal", "low", "medium", "high"},
+    ),
+)
+
 
 # Gemini 的 finish reason 是显式枚举，不能靠子串猜测：
 # MALFORMED_FUNCTION_CALL / UNEXPECTED_TOOL_CALL 都包含 "FUNCTION"，旧实现
@@ -694,14 +713,94 @@ class GeminiAdapter(BaseChatAdapter):
         http_options: dict[str, Any] = {
             "headers": headers if headers is not None else build_llm_client_headers()
         }
+        api_version = self.get_effective_param("api_version")
         if self.base_url:
-            # google-genai 使用 http_options 设置自定义端点
-            http_options["base_url"] = self.base_url
+            base_url = self.base_url.rstrip("/")
+            if base_url.endswith(("/v1", "/v1beta", "/v1alpha")):
+                base_url, endpoint_version = base_url.rsplit("/", 1)
+                api_version = api_version or endpoint_version
+            http_options["base_url"] = base_url
+        if api_version:
+            http_options["api_version"] = api_version
         client_kwargs: dict[str, Any] = {
             "api_key": self.api_key,
             "http_options": http_options,
         }
         return genai.Client(**client_kwargs)
+
+    def _thinking_config(self, kwargs: dict[str, Any]) -> dict[str, Any] | None:
+        thinking = self.get_effective_thinking(**kwargs)
+        options = thinking if isinstance(thinking, dict) else {}
+        level = (
+            kwargs.get("thinking_level")
+            or options.get("level")
+            or options.get("thinking_level")
+            or options.get("effort")
+            or options.get("reasoning_effort")
+            or self.get_effective_param("thinking_level")
+            or self.get_effective_param("reasoning_effort", **kwargs)
+        )
+        if thinking is None and level is None:
+            return None
+
+        enabled = thinking is not False and options.get("enabled") is not False
+        enabled = enabled and options.get("type") != "disabled"
+        model = self.model_id.lower().removeprefix("models/")
+        use_levels = model.startswith(
+            (
+                "gemini-3",
+                "gemini-4",
+                "gemini-helium",
+                "gemini-nano-banana",
+                "gemini-robotics",
+            )
+        )
+        result: dict[str, Any]
+        if use_levels:
+            supported_levels = next(
+                (
+                    levels
+                    for prefixes, levels in _MODEL_THINKING_LEVELS
+                    if model.startswith(prefixes)
+                ),
+                _THINKING_LEVELS,
+            )
+            if not enabled:
+                # Gemini 3 and later cannot switch thinking off. Pick the
+                # lowest supported level and keep summaries out of the response.
+                supports_minimal = model.startswith(
+                    (
+                        "gemini-3-flash",
+                        "gemini-3.1-flash-lite",
+                        "gemini-3.5-flash",
+                        "gemini-3.6-flash",
+                        "gemini-helium",
+                        "gemini-nano-banana",
+                        "gemini-robotics",
+                    )
+                )
+                level = "minimal" if supports_minimal else "low"
+            result = {
+                "include_thoughts": enabled and options.get("include_thoughts", True)
+            }
+            if level is not None:
+                level = str(level).strip().lower()
+                if level not in supported_levels:
+                    raise InvalidRequestError(
+                        message=f"Unsupported Gemini thinking level for {self.model_id}: {level}"
+                    )
+                result["thinking_level"] = level.upper()
+            return result
+
+        budget = options.get("budget_tokens", options.get("budget"))
+        if not enabled:
+            budget = 128 if model.startswith("gemini-2.5-pro") else 0
+        elif budget is None:
+            budget = 8192
+        result = {"thinking_budget": int(budget)}
+        if "include_thoughts" in options:
+            result["include_thoughts"] = enabled and bool(options["include_thoughts"])
+        return result
 
     def _generation_config(self, kwargs: dict[str, Any]) -> dict[str, Any]:
         generation_config: dict[str, Any] = {}
@@ -711,15 +810,9 @@ class GeminiAdapter(BaseChatAdapter):
             generation_config["top_p"] = self.top_p
         if self.max_tokens is not None:
             generation_config["max_output_tokens"] = self.max_tokens
-        # Gemini 2.0 Flash Thinking 需要设置 thinking_config
-        thinking = self.get_effective_thinking()
+        thinking = self._thinking_config(kwargs)
         if thinking is not None:
-            if self.thinking_enabled:
-                generation_config["thinking_config"] = {
-                    "thinking_budget": self.thinking_budget or 8192
-                }
-            else:
-                generation_config["thinking_config"] = {"thinking_budget": 0}
+            generation_config["thinking_config"] = thinking
 
         # Gemini uses response_json_schema for raw JSON Schema so unions such
         # as oneOf are passed through exactly as the caller declared them.

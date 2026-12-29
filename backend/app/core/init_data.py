@@ -1,4 +1,5 @@
 import asyncio
+import json
 import logging
 from contextlib import asynccontextmanager
 from typing import Any
@@ -65,8 +66,9 @@ async def migrate_model_input_modalities() -> None:
 
 
 async def init_model_endpoint_allowlist() -> None:
-    """Seed the endpoint allowlist once from defaults and existing models."""
+    """Seed endpoint origins and update an untouched revision-24 allowlist."""
     from app.core.model_endpoint_policy import (
+        CURRENT_PROVIDER_ORIGINS,
         DEFAULT_MODEL_ENDPOINT_ALLOWLIST,
         MODEL_ENDPOINT_ALLOWLIST_MAX_ENTRIES,
         MODEL_ENDPOINT_ALLOWLIST_SETTING,
@@ -78,6 +80,30 @@ async def init_model_endpoint_allowlist() -> None:
 
     existing = await SiteSetting.filter(key=MODEL_ENDPOINT_ALLOWLIST_SETTING).first()
     if existing:
+        if existing.value_type == "json":
+            previous_default = [
+                origin
+                for origin in DEFAULT_MODEL_ENDPOINT_ALLOWLIST
+                if origin not in CURRENT_PROVIDER_ORIGINS
+            ]
+            try:
+                stored = json.loads(existing.value)
+            except (TypeError, ValueError):
+                stored = None
+            if (
+                isinstance(stored, list)
+                and stored[: len(previous_default)] == previous_default
+            ):
+                merged = list(DEFAULT_MODEL_ENDPOINT_ALLOWLIST)
+                for origin in stored[len(previous_default) :]:
+                    if origin not in merged:
+                        merged.append(origin)
+                merged = merged[:MODEL_ENDPOINT_ALLOWLIST_MAX_ENTRIES]
+                if merged != stored:
+                    # Match the old value so a concurrent administrator edit wins.
+                    await SiteSetting.filter(
+                        id=existing.id, value=existing.value
+                    ).update(value=json.dumps(merged))
         return
 
     allowlist = list(DEFAULT_MODEL_ENDPOINT_ALLOWLIST)
@@ -2149,6 +2175,28 @@ async def init_colsland_bot_fields() -> None:
         """,
     )
     logger.info("Colsland bot agent fields initialization complete")
+
+
+async def enable_colsland_bot_memory_and_attachments() -> None:
+    """Turn on long-term memory and attachment uploads for existing Colsland Bots.
+
+    Idempotent across restarts and concurrent startups. Only touches managed
+    personal Bot rows (``is_colsland_bot = TRUE``).
+    """
+    conn = Tortoise.get_connection("default")
+    dialect = getattr(getattr(conn, "capabilities", None), "dialect", "")
+    sql = """
+        UPDATE agents
+        SET enable_memory = TRUE,
+            enable_attachments = TRUE
+        WHERE is_colsland_bot = TRUE
+          AND (enable_memory = FALSE OR enable_attachments = FALSE)
+    """
+    if dialect == "postgres":
+        await execute_startup_migration_query(conn, sql)
+    else:
+        await conn.execute_query(sql)
+    logger.info("Colsland bot memory and attachment backfill complete")
 
 
 async def init_colsland_mention_event_fields() -> None:
