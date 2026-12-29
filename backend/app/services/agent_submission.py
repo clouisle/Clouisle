@@ -66,9 +66,20 @@ class RunSubmission:
         """Publish the committed run exactly once per call."""
         if self.dispatched:
             return
-        queue = self.payload.get("celery_queue")
-        await _publish(self.run, self.payload, queue=queue)
+        await _publish(self.run, self.payload)
         self.dispatched = True
+
+
+def _resolve_payload_queue(
+    payload: dict[str, Any],
+    *,
+    queue: str | None = None,
+) -> str | None:
+    """Resolve the effective Celery queue from an explicit override or payload."""
+    if queue:
+        return queue
+    raw_queue = payload.get("celery_queue")
+    return str(raw_queue) if isinstance(raw_queue, str) and raw_queue else None
 
 
 async def _publish(
@@ -80,8 +91,9 @@ async def _publish(
     from app.tasks.agent import run_agent_task
 
     apply_kwargs: dict[str, Any] = {"args": (payload,), "task_id": str(run.id)}
-    if queue:
-        apply_kwargs["queue"] = queue
+    effective_queue = _resolve_payload_queue(payload, queue=queue)
+    if effective_queue:
+        apply_kwargs["queue"] = effective_queue
     task_result = run_agent_task.apply_async(**apply_kwargs)
     task_id = getattr(task_result, "id", None)
     if task_id:
@@ -90,7 +102,7 @@ async def _publish(
 
 
 async def dispatch_run(payload: dict[str, Any], run: AgentRun) -> None:
-    """Publish one already-committed payload to the agent queue.
+    """Publish one already-committed payload to its configured agent queue.
 
     Callers re-check ``run.status == QUEUED`` before calling this: the worker
     claims queued runs with a conditional update and a per-conversation lock,

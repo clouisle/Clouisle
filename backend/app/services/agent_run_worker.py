@@ -1307,7 +1307,7 @@ async def _build_tool_discovery_state(
             prior_runs = (
                 await AgentRun.filter(conversation_id=UUID(str(conversation_id)))
                 .exclude(id=UUID(str(run_id)))
-                .order_by("-created_at")
+                .order_by("-submitted_at")
                 .limit(5)
             )
             for prior in prior_runs:

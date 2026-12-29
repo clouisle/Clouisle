@@ -7,11 +7,22 @@ import json
 from typing import Any
 from uuid import UUID
 
-from app.api.team_access import check_team_access, check_team_permission
+from tortoise.transactions import in_transaction
+
+from app.api.team_access import check_team_permission
 from app.api.v1.endpoints import agents as agents_api
+from app.api.v1.endpoints import workflows as workflows_api
 from app.api.workflow_access import check_workflow_access
 from app.core.i18n import t
-from app.models.agent import Agent, AgentStatus, AgentVisibility, RAGMode
+from app.models.agent import (
+    Agent,
+    AgentKnowledgeBase,
+    AgentStatus,
+    AgentVisibility,
+    RAGMode,
+)
+from app.models.knowledge_base import KnowledgeBase, KnowledgeBaseShare
+from app.models.model import TeamModel
 from app.models.workflow import (
     TriggerType,
     Workflow,
@@ -28,6 +39,8 @@ from app.services.colsland_bot_platform_tools import (
     BotPlatformToolSpec,
     register_bot_platform_tool,
 )
+from app.services.skill import SkillService
+from app.services.tool_connections import ToolConnectionService
 from app.services.workflow.definition_rules import validate_container_nodes
 from app.services.workflow.pause_approvers import validate_pause_approvers
 from app.services.workflow.plan import ExecutionPlan
@@ -235,15 +248,80 @@ def _create_agent_schema(_user: Any) -> dict[str, Any]:
     }
 
 
+async def _validate_agent_team_model(team_id: UUID, model_id: UUID | None) -> None:
+    if model_id is None:
+        return
+    team_model = await TeamModel.filter(
+        id=model_id,
+        team_id=team_id,
+        is_enabled=True,
+    ).first()
+    if not team_model:
+        raise BusinessError(
+            code=ResponseCode.MODEL_NOT_AUTHORIZED,
+            msg_key="model_not_authorized",
+        )
+
+
+async def _validate_agent_knowledge_bases(team_id: UUID, kb_ids: list[UUID]) -> None:
+    for kb_id in kb_ids:
+        kb = await KnowledgeBase.filter(id=kb_id).first()
+        is_accessible = False
+        if kb:
+            kb_team_id = getattr(kb, "team_id", None) or (
+                kb.team.id
+                if hasattr(kb, "team") and kb.team and hasattr(kb.team, "id")
+                else None
+            )
+            if kb_team_id is None or kb_team_id == team_id:
+                is_accessible = True
+            else:
+                try:
+                    is_accessible = bool(
+                        await KnowledgeBaseShare.filter(
+                            knowledge_base_id=kb.id,
+                            shared_with_team_id=team_id,
+                        ).exists()
+                    )
+                except Exception:
+                    is_accessible = False
+        if not kb or not is_accessible:
+            raise BusinessError(
+                code=ResponseCode.KB_NOT_FOUND,
+                msg_key="kb_not_found",
+                status_code=404,
+            )
+
+
+async def _validate_agent_tools_config(
+    ctx: BotPlatformToolContext,
+    team_id: UUID,
+    tools_config: list[Any],
+    *,
+    agent: Agent | None = None,
+) -> None:
+    await SkillService.validate_agent_skill_configs(agent, tools_config, team_id)
+    await ToolConnectionService.assert_tools_config_bindings_allowed(
+        actor=ctx.user,
+        team_id=team_id,
+        tools_config=tools_config,
+    )
+
+
 async def _exec_create_agent(args: dict[str, Any], ctx: BotPlatformToolContext) -> str:
     team_id = _parse_uuid(args.get("team_id"), field_name="team_id")
-    team = await check_team_access(team_id, ctx.user)
+    team = await check_team_permission(team_id, ctx.user, "agent:create")
     name = _clean_optional_str(args.get("name"))
     if not name:
         raise BusinessError(
             code=ResponseCode.VALIDATION_ERROR,
             msg_key="validation_error",
             data={"field": "name"},
+        )
+    if await Agent.filter(team_id=team.id, name=name).first():
+        raise BusinessError(
+            code=ResponseCode.DUPLICATE_NAME,
+            msg_key="agent_name_exists",
         )
     visibility = str(args.get("visibility") or AgentVisibility.TEAM.value)
     if visibility not in _VALID_AGENT_VISIBILITIES:
@@ -260,6 +338,11 @@ async def _exec_create_agent(args: dict[str, Any], ctx: BotPlatformToolContext) 
             data={"field": "rag_mode", "allowed": sorted(_VALID_RAG_MODES)},
         )
     model_id = _parse_optional_uuid(args.get("model_id"), field_name="model_id")
+    await _validate_agent_team_model(team.id, model_id)
+    tools_config = (
+        args.get("tools_config") if isinstance(args.get("tools_config"), list) else []
+    )
+    await _validate_agent_tools_config(ctx, team.id, tools_config)
     max_iter = args.get("max_iterations", 5)
     if isinstance(max_iter, bool) or not isinstance(max_iter, int):
         max_iter = 5
@@ -279,9 +362,7 @@ async def _exec_create_agent(args: dict[str, Any], ctx: BotPlatformToolContext) 
         enable_memory=bool(args.get("enable_memory", False)),
         enable_attachments=bool(args.get("enable_attachments", False)),
         enable_user_input_request=bool(args.get("enable_user_input_request", False)),
-        tools_config=args.get("tools_config")
-        if isinstance(args.get("tools_config"), list)
-        else [],
+        tools_config=tools_config,
         created_by=ctx.user,
         is_colsland_bot=False,
     )
@@ -361,6 +442,7 @@ async def _exec_update_agent(args: dict[str, Any], ctx: BotPlatformToolContext) 
     audit_before = AuditLogService.snapshot(agent, "agent")
     changed: list[str] = []
 
+    new_name: str | None = None
     if "name" in args and args["name"] is not None:
         new_name = _clean_optional_str(args["name"])
         if not new_name:
@@ -369,40 +451,37 @@ async def _exec_update_agent(args: dict[str, Any], ctx: BotPlatformToolContext) 
                 msg_key="validation_error",
                 data={"field": "name"},
             )
-        agent.name = new_name
-        changed.append("name")
-    for field in ("description", "icon", "system_prompt"):
-        if field in args:
-            setattr(agent, field, args[field])
-            changed.append(field)
-    if "model_id" in args:
-        agent.model_id = _parse_optional_uuid(args["model_id"], field_name="model_id")
-        changed.append("model_id")
-    if "knowledge_base_ids" in args and isinstance(args["knowledge_base_ids"], list):
-        from app.models.agent import AgentKnowledgeBase
+        if (
+            new_name != agent.name
+            and await Agent.filter(team_id=agent.team_id, name=new_name)
+            .exclude(id=agent.id)
+            .first()
+        ):
+            raise BusinessError(
+                code=ResponseCode.DUPLICATE_NAME,
+                msg_key="agent_name_exists",
+            )
 
-        kb_ids = list(
+    has_model_id = "model_id" in args
+    new_model_id: UUID | None = None
+    if has_model_id:
+        new_model_id = _parse_optional_uuid(args["model_id"], field_name="model_id")
+        await _validate_agent_team_model(agent.team_id, new_model_id)
+
+    has_kb_ids = "knowledge_base_ids" in args and isinstance(
+        args["knowledge_base_ids"], list
+    )
+    new_kb_ids: list[UUID] = []
+    if has_kb_ids:
+        new_kb_ids = list(
             dict.fromkeys(
                 _parse_uuid(k, field_name="knowledge_base_ids")
                 for k in args["knowledge_base_ids"]
             )
         )
-        await AgentKnowledgeBase.filter(agent_id=agent.id).delete()
-        if kb_ids:
-            await AgentKnowledgeBase.bulk_create(
-                [
-                    AgentKnowledgeBase(agent_id=agent.id, knowledge_base_id=kid)
-                    for kid in kb_ids
-                ]
-            )
-        changed.append("knowledge_base_ids")
-    if (
-        "max_iterations" in args
-        and isinstance(args["max_iterations"], int)
-        and not isinstance(args["max_iterations"], bool)
-    ):
-        agent.max_iterations = max(1, min(args["max_iterations"], 200))
-        changed.append("max_iterations")
+        await _validate_agent_knowledge_bases(agent.team_id, new_kb_ids)
+
+    new_visibility: AgentVisibility | None = None
     if "visibility" in args and args["visibility"] is not None:
         vis = str(args["visibility"])
         if vis not in _VALID_AGENT_VISIBILITIES:
@@ -414,8 +493,9 @@ async def _exec_update_agent(args: dict[str, Any], ctx: BotPlatformToolContext) 
                     "allowed": sorted(_VALID_AGENT_VISIBILITIES),
                 },
             )
-        agent.visibility = AgentVisibility(vis)
-        changed.append("visibility")
+        new_visibility = AgentVisibility(vis)
+
+    new_rag_mode: RAGMode | None = None
     if "rag_mode" in args and args["rag_mode"] is not None:
         rm = str(args["rag_mode"])
         if rm not in _VALID_RAG_MODES:
@@ -424,18 +504,61 @@ async def _exec_update_agent(args: dict[str, Any], ctx: BotPlatformToolContext) 
                 msg_key="validation_error",
                 data={"field": "rag_mode", "allowed": sorted(_VALID_RAG_MODES)},
             )
-        agent.rag_mode = RAGMode(rm)
+        new_rag_mode = RAGMode(rm)
+
+    has_tools_config = "tools_config" in args and isinstance(args["tools_config"], list)
+    new_tools_config: list[Any] = []
+    if has_tools_config:
+        new_tools_config = args["tools_config"]
+        await _validate_agent_tools_config(
+            ctx, agent.team_id, new_tools_config, agent=agent
+        )
+
+    if new_name is not None:
+        agent.name = new_name
+        changed.append("name")
+    for field in ("description", "icon", "system_prompt"):
+        if field in args:
+            setattr(agent, field, args[field])
+            changed.append(field)
+    if has_model_id:
+        agent.model_id = new_model_id
+        changed.append("model_id")
+    if has_kb_ids:
+        changed.append("knowledge_base_ids")
+    if (
+        "max_iterations" in args
+        and isinstance(args["max_iterations"], int)
+        and not isinstance(args["max_iterations"], bool)
+    ):
+        agent.max_iterations = max(1, min(args["max_iterations"], 200))
+        changed.append("max_iterations")
+    if new_visibility is not None:
+        agent.visibility = new_visibility
+        changed.append("visibility")
+    if new_rag_mode is not None:
+        agent.rag_mode = new_rag_mode
         changed.append("rag_mode")
     for bfield in ("enable_memory", "enable_attachments", "enable_user_input_request"):
         if bfield in args and isinstance(args[bfield], bool):
             setattr(agent, bfield, args[bfield])
             changed.append(bfield)
-    if "tools_config" in args and isinstance(args["tools_config"], list):
-        agent.tools_config = args["tools_config"]
+    if has_tools_config:
+        agent.tools_config = new_tools_config
         changed.append("tools_config")
 
     if changed:
-        await agent.save()
+        async with in_transaction():
+            await agent.save()
+            if has_kb_ids:
+                await AgentKnowledgeBase.filter(agent_id=agent.id).delete()
+                if new_kb_ids:
+                    await AgentKnowledgeBase.bulk_create(
+                        [
+                            AgentKnowledgeBase(agent_id=agent.id, knowledge_base_id=kid)
+                            for kid in new_kb_ids
+                        ]
+                    )
         await AuditLogService.log(
             user=ctx.user,
             action="update_agent",
@@ -484,7 +607,22 @@ async def _exec_duplicate_agent(
 ) -> str:
     source_id = _parse_uuid(args.get("agent_id"), field_name="agent_id")
     source = await _load_non_bot_agent(source_id, ctx)
+    if source.team_id is None:
+        raise BusinessError(
+            code=ResponseCode.AGENT_ACCESS_DENIED,
+            msg_key="agent_access_denied",
+            status_code=403,
+        )
+    await check_team_permission(source.team_id, ctx.user, "agent:create")
     new_name = _clean_optional_str(args.get("name")) or f"{source.name} (Copy)"
+    if await Agent.filter(team_id=source.team_id, name=new_name).first():
+        raise BusinessError(
+            code=ResponseCode.DUPLICATE_NAME,
+            msg_key="agent_name_exists",
+        )
+    await _validate_agent_team_model(source.team_id, source.model_id)
+    tools_config = copy.deepcopy(source.tools_config or [])
+    await _validate_agent_tools_config(ctx, source.team_id, tools_config)
     clone = await Agent.create(
         team_id=source.team_id,
         name=new_name,
@@ -499,7 +637,7 @@ async def _exec_duplicate_agent(
         enable_memory=source.enable_memory,
         enable_attachments=source.enable_attachments,
         enable_user_input_request=source.enable_user_input_request,
-        tools_config=copy.deepcopy(source.tools_config or []),
+        tools_config=tools_config,
         created_by=ctx.user,
         is_colsland_bot=False,
     )
@@ -769,13 +907,18 @@ async def _exec_create_workflow(
     args: dict[str, Any], ctx: BotPlatformToolContext
 ) -> str:
     team_id = _parse_uuid(args.get("team_id"), field_name="team_id")
-    team = await check_team_access(team_id, ctx.user)
+    team = await check_team_permission(team_id, ctx.user, "workflow:create")
     name = _clean_optional_str(args.get("name"))
     if not name:
         raise BusinessError(
             code=ResponseCode.VALIDATION_ERROR,
             msg_key="validation_error",
             data={"field": "name"},
+        )
+    if await Workflow.filter(team_id=team.id, name=name).first():
+        raise BusinessError(
+            code=ResponseCode.DUPLICATE_NAME,
+            msg_key="workflow_name_exists",
         )
     visibility = str(args.get("visibility") or WorkflowVisibility.PRIVATE.value)
     if visibility not in _VALID_WORKFLOW_VISIBILITIES:
@@ -793,6 +936,12 @@ async def _exec_create_workflow(
     if source_id is not None:
         source = await check_workflow_access(source_id, ctx.user)
         definition = copy.deepcopy(source.definition or {"nodes": [], "edges": []})
+        await workflows_api.reject_container_approval_nodes(team.id, definition)
+        await ToolConnectionService.assert_definition_bindings_allowed(
+            actor=ctx.user,
+            team_id=team.id,
+            definition=definition,
+        )
         variables = copy.deepcopy(source.variables or [])
         trigger_type = source.trigger_type
         trigger_config = copy.deepcopy(source.trigger_config or {})
@@ -1208,7 +1357,7 @@ for _spec in (
         display_name_key="tool_platform_create_agent",
         build_schema=_create_agent_schema,
         execute=_exec_create_agent,
-        required_permission="agent:read",
+        required_permission="agent:create",
     ),
     BotPlatformToolSpec(
         name="platform_update_agent",
@@ -1216,7 +1365,7 @@ for _spec in (
         display_name_key="tool_platform_update_agent",
         build_schema=_update_agent_schema,
         execute=_exec_update_agent,
-        required_permission="agent:read",
+        required_permission="agent:update",
     ),
     BotPlatformToolSpec(
         name="platform_duplicate_agent",
@@ -1224,7 +1373,7 @@ for _spec in (
         display_name_key="tool_platform_duplicate_agent",
         build_schema=_duplicate_agent_schema,
         execute=_exec_duplicate_agent,
-        required_permission="agent:read",
+        required_permission="agent:create",
     ),
     BotPlatformToolSpec(
         name="platform_publish_agent",
@@ -1271,7 +1420,7 @@ for _spec in (
         display_name_key="tool_platform_create_workflow",
         build_schema=_create_workflow_schema,
         execute=_exec_create_workflow,
-        required_permission="workflow:read",
+        required_permission="workflow:create",
     ),
     BotPlatformToolSpec(
         name="platform_update_workflow_meta",
@@ -1279,7 +1428,7 @@ for _spec in (
         display_name_key="tool_platform_update_workflow_meta",
         build_schema=_update_workflow_meta_schema,
         execute=_exec_update_workflow_meta,
-        required_permission="workflow:read",
+        required_permission="workflow:update",
     ),
     BotPlatformToolSpec(
         name="platform_update_workflow_node",
@@ -1287,7 +1436,7 @@ for _spec in (
         display_name_key="tool_platform_update_workflow_node",
         build_schema=_update_workflow_node_schema,
         execute=_exec_update_workflow_node,
-        required_permission="workflow:read",
+        required_permission="workflow:update",
     ),
     BotPlatformToolSpec(
         name="platform_publish_workflow",

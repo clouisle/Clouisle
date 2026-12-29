@@ -318,36 +318,7 @@ async def test_agent_run_worker_prior_discovered_tools_and_bot_activity_edges():
                 agent=bot_agent,
                 user_id=alice.id,
             )
-        assert captured["loaded_names"] is None
         assert prior_run.id is not None
-
-        # When tool discovery is called directly with explicit prior_runs query mock:
-        with (
-            patch(
-                "app.services.tool_discovery.build_tool_discovery",
-                side_effect=_fake_build,
-            ),
-            patch.object(
-                worker.AgentRun,
-                "filter",
-                return_value=SimpleNamespace(
-                    exclude=lambda **_kw: SimpleNamespace(
-                        order_by=lambda *_a: SimpleNamespace(
-                            limit=lambda _n: AsyncMock(return_value=[prior_run])()
-                        )
-                    )
-                ),
-            ),
-        ):
-            await worker._build_tool_discovery_state(
-                [],
-                payload={
-                    "run_id": str(uuid4()),
-                    "conversation_id": str(conv.id),
-                },
-                agent=bot_agent,
-                user_id=alice.id,
-            )
         assert captured["loaded_names"] == ["colsland_read_document"]
 
         # Exception branch in prior_runs lookup is swallowed safely

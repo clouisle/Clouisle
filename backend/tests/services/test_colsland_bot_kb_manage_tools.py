@@ -378,7 +378,7 @@ async def test_kb_lifecycle_share_documents_and_approvals():
             patch(
                 "app.services.colsland_bot_kb_manage_tools.kb_api._dispatch_document_task",
                 new=AsyncMock(return_value=None),
-            ),
+            ) as mock_dispatch_add,
             patch(
                 "app.services.colsland_bot_kb_manage_tools.validate_external_http_url",
                 return_value="https://example.com/doc",
@@ -401,6 +401,10 @@ async def test_kb_lifecycle_share_documents_and_approvals():
             assert md_doc["success"] is True
             assert md_doc["task_dispatched"] is True
             assert md_doc["doc_type"] == DocumentType.MD.value
+            assert (
+                mock_dispatch_add.call_args.kwargs["status"]
+                == DocumentStatus.PROCESSING.value
+            )
 
             url_doc = json.loads(
                 await execute_colsland_bot_platform_tool(
@@ -449,7 +453,7 @@ async def test_kb_lifecycle_share_documents_and_approvals():
         with patch(
             "app.services.colsland_bot_kb_manage_tools.kb_api._dispatch_document_task",
             new=AsyncMock(return_value=None),
-        ):
+        ) as mock_dispatch_reindex:
             reindexed_pending = json.loads(
                 await execute_colsland_bot_platform_tool(
                     "platform_reindex_kb_document",
@@ -459,6 +463,10 @@ async def test_kb_lifecycle_share_documents_and_approvals():
                 )
             )
             assert reindexed_pending["success"] is True
+            assert (
+                mock_dispatch_reindex.call_args.kwargs["status"]
+                == DocumentStatus.PROCESSING.value
+            )
 
             await Document.filter(id=url_doc["id"]).update(
                 status=DocumentStatus.COMPLETED.value
@@ -486,6 +494,18 @@ async def test_kb_lifecycle_share_documents_and_approvals():
         with (
             patch(
                 "app.services.colsland_bot_kb_manage_tools.VectorStore.delete_document_vectors",
+                new=AsyncMock(return_value=None),
+            ),
+            patch(
+                "app.services.colsland_bot_kb_manage_tools.VectorStore.delete_kb_vectors",
+                new=AsyncMock(return_value=0),
+            ),
+            patch(
+                "app.services.colsland_bot_kb_manage_tools.delete_lexical_document",
+                new=AsyncMock(return_value=None),
+            ),
+            patch(
+                "app.services.colsland_bot_kb_manage_tools.document_processor.delete_media_assets",
                 new=AsyncMock(return_value=None),
             ),
             patch(
@@ -631,5 +651,418 @@ async def test_kb_lifecycle_share_documents_and_approvals():
             )["total"]
             == 0
         )
+    finally:
+        await Tortoise.close_connections()
+
+
+@pytest.mark.anyio
+async def test_group_c1_kb_manage_regressions():
+    await _init_db()
+    try:
+        from app.models.feishu_knowledge import FeishuKnowledgeSource
+
+        admin = await _create_user(
+            "kb_c1_admin",
+            permissions=("team:read", "kb:read", "kb:delete"),
+        )
+        member_owner = await _create_user(
+            "kb_c1_member_owner",
+            permissions=("team:read", "kb:read", "kb:delete"),
+        )
+        consumer = await _create_user(
+            "kb_c1_consumer",
+            permissions=("team:read", "kb:read"),
+        )
+        _, admin_bot = await ensure_colsland_bot(admin)
+        _, mo_bot = await ensure_colsland_bot(member_owner)
+        _, consumer_bot = await ensure_colsland_bot(consumer)
+
+        owner_team = await Team.create(
+            id=uuid4(), name="KB Owner Team", description="", owner=admin
+        )
+        consumer_team = await Team.create(
+            id=uuid4(), name="KB Consumer Team", description="", owner=consumer
+        )
+        await TeamMember.create(id=uuid4(), team=owner_team, user=admin, role="owner")
+        await TeamMember.create(
+            id=uuid4(), team=owner_team, user=member_owner, role="member"
+        )
+        await TeamMember.create(
+            id=uuid4(), team=consumer_team, user=consumer, role="owner"
+        )
+
+        kb = await KnowledgeBase.create(
+            id=uuid4(),
+            team=owner_team,
+            created_by=member_owner,
+            name="Shared C1 KB",
+            visibility=KnowledgeBaseVisibility.TEAM,
+            document_count=1,
+            total_chunks=2,
+            total_tokens=20,
+        )
+        await KnowledgeBaseShare.create(
+            id=uuid4(),
+            knowledge_base=kb,
+            shared_with_team=consumer_team,
+            permission="read_only",
+            shared_by=admin,
+        )
+
+        # Finding 10: shared-consumer team cannot inspect owner-internal KB details/shares
+        get_denied = json.loads(
+            await execute_colsland_bot_platform_tool(
+                "platform_get_kb",
+                {"kb_id": str(kb.id)},
+                agent=consumer_bot,
+                user=consumer,
+            )
+        )
+        assert "error" in get_denied
+
+        # Finding 11: non-admin creator cannot delete KB (allow_owner_write=False)
+        del_denied = json.loads(
+            await execute_colsland_bot_platform_tool(
+                "platform_delete_kb",
+                {"kb_id": str(kb.id)},
+                agent=mo_bot,
+                user=member_owner,
+            )
+        )
+        assert "error" in del_denied
+
+        # Finding 11: KB with Feishu sync source cannot be deleted
+        await FeishuKnowledgeSource.create(
+            id=uuid4(),
+            knowledge_base=kb,
+            space_id="space_1",
+            name="Wiki",
+        )
+        feishu_denied = json.loads(
+            await execute_colsland_bot_platform_tool(
+                "platform_delete_kb",
+                {"kb_id": str(kb.id)},
+                agent=admin_bot,
+                user=admin,
+            )
+        )
+        assert "error" in feishu_denied
+        await FeishuKnowledgeSource.filter(knowledge_base_id=kb.id).delete()
+
+        # Finding 13: delete_kb_document revokes Celery task, cleans pointer media & wechat
+        pointer_id = uuid4()
+        doc = await Document.create(
+            id=uuid4(),
+            knowledge_base=kb,
+            name="pending.md",
+            doc_type=DocumentType.MD.value,
+            status=DocumentStatus.PENDING.value,
+            chunk_count=2,
+            token_count=20,
+            metadata={
+                "task_id": "task-123",
+                "media_storage_document_id": str(pointer_id),
+                "source": "wechat",
+            },
+        )
+        with (
+            patch("app.core.celery.celery_app.control.revoke") as mock_revoke,
+            patch(
+                "app.services.colsland_bot_kb_manage_tools.VectorStore.delete_document_vectors",
+                new=AsyncMock(return_value=None),
+            ),
+            patch(
+                "app.services.colsland_bot_kb_manage_tools.document_processor.delete_media_assets",
+                new=AsyncMock(return_value=None),
+            ) as mock_del_media,
+            patch(
+                "app.services.wechat_cleanup.delete_collection_originals",
+                new=AsyncMock(return_value=None),
+            ) as mock_del_wechat,
+        ):
+            res = await _approve_and_resume(
+                "platform_delete_kb_document",
+                {"kb_id": str(kb.id), "doc_id": str(doc.id)},
+                agent=admin_bot,
+                user=admin,
+                call_id="c1-del-doc-full",
+            )
+            assert res["success"] is True
+            mock_revoke.assert_called_once_with("task-123", terminate=True)
+            assert mock_del_media.await_count == 2
+            mock_del_wechat.assert_awaited_once()
+        refreshed_kb = await KnowledgeBase.get(id=kb.id)
+        assert refreshed_kb.document_count == 0
+        assert refreshed_kb.total_chunks == 0
+        assert refreshed_kb.total_tokens == 0
+    finally:
+        await Tortoise.close_connections()
+
+
+@pytest.mark.anyio
+async def test_kb_manage_error_cleanup_and_edge_branches():
+    await _init_db()
+    try:
+        from app.models.feishu_knowledge import FeishuKnowledgeSource
+        from app.models.wechat_knowledge import (
+            WeChatKnowledgeBinding,
+            WeChatKnowledgeItem,
+            WeChatKnowledgeReceipt,
+        )
+        from app.schemas.response import BusinessError, ResponseCode
+        from app.services import colsland_bot_kb_manage_tools as kb_tools
+        from app.services.colsland_bot_platform_tools import BotPlatformToolContext
+
+        admin = await _create_user(
+            "kb_err_admin",
+            permissions=("team:read", "kb:read", "kb:create", "kb:update", "kb:delete"),
+        )
+        _, admin_bot = await ensure_colsland_bot(admin)
+
+        team_a = await Team.create(
+            id=uuid4(), name="KB Err A", description="", owner=admin
+        )
+        team_b = await Team.create(
+            id=uuid4(), name="KB Err B", description="", owner=admin
+        )
+        await TeamMember.create(id=uuid4(), team=team_a, user=admin, role="owner")
+        await TeamMember.create(id=uuid4(), team=team_b, user=admin, role="owner")
+
+        admin_ctx = BotPlatformToolContext(user=admin, agent=admin_bot)
+
+        # Invalid non-empty optional UUID in create_kb.
+        bad_emb = json.loads(
+            await execute_colsland_bot_platform_tool(
+                "platform_create_kb",
+                {
+                    "team_id": str(team_a.id),
+                    "name": "Bad Emb KB",
+                    "embedding_model_id": "not-a-uuid",
+                },
+                agent=admin_bot,
+                user=admin,
+            )
+        )
+        assert "error" in bad_emb
+
+        # Missing KB returns 404 from platform_get_kb.
+        missing_kb = json.loads(
+            await execute_colsland_bot_platform_tool(
+                "platform_get_kb",
+                {"kb_id": str(uuid4())},
+                agent=admin_bot,
+                user=admin,
+            )
+        )
+        assert "error" in missing_kb
+
+        kb = await KnowledgeBase.create(
+            id=uuid4(),
+            team=team_a,
+            created_by=admin,
+            name="Cleanup KB",
+            visibility=KnowledgeBaseVisibility.TEAM,
+            document_count=3,
+            total_chunks=0,
+            total_tokens=0,
+        )
+        pointer_id = uuid4()
+        doc_wechat = await Document.create(
+            id=uuid4(),
+            knowledge_base=kb,
+            name="wechat.md",
+            doc_type=DocumentType.MD.value,
+            status=DocumentStatus.COMPLETED.value,
+            file_path="uploads/wechat.md",
+            metadata={"media_storage_document_id": str(pointer_id)},
+        )
+        doc_bad_ptr = await Document.create(
+            id=uuid4(),
+            knowledge_base=kb,
+            name="bad_ptr.md",
+            doc_type=DocumentType.MD.value,
+            status=DocumentStatus.COMPLETED.value,
+            file_path="uploads/bad_ptr.md",
+            metadata={"media_storage_document_id": "not-a-uuid"},
+        )
+        doc_fail_media = await Document.create(
+            id=uuid4(),
+            knowledge_base=kb,
+            name="fail_media.md",
+            doc_type=DocumentType.MD.value,
+            status=DocumentStatus.ERROR.value,
+            file_path="uploads/fail_media.md",
+        )
+
+        # platform_get_kb tallies document status counts across existing docs.
+        kb_detail = json.loads(
+            await execute_colsland_bot_platform_tool(
+                "platform_get_kb",
+                {"kb_id": str(kb.id)},
+                agent=admin_bot,
+                user=admin,
+            )
+        )
+        assert kb_detail["document_status_counts"][DocumentStatus.COMPLETED.value] == 2
+        assert kb_detail["document_status_counts"][DocumentStatus.ERROR.value] == 1
+
+        # platform_list_kb_documents clamps integer limit/offset.
+        listed_docs = json.loads(
+            await execute_colsland_bot_platform_tool(
+                "platform_list_kb_documents",
+                {"kb_id": str(kb.id), "limit": 2, "offset": 0},
+                agent=admin_bot,
+                user=admin,
+            )
+        )
+        assert listed_docs["limit"] == 2
+        assert len(listed_docs["items"]) == 2
+        assert listed_docs["has_more"] is True
+
+        # _exec_share_kb TOCTOU guards: duplicate share & missing unshare.
+        with pytest.raises(BusinessError) as exc_unshare:
+            await kb_tools._exec_share_kb(
+                {
+                    "kb_id": str(kb.id),
+                    "target_team_id": str(team_b.id),
+                    "action": "unshare",
+                },
+                admin_ctx,
+            )
+        assert exc_unshare.value.code == ResponseCode.NOT_FOUND
+
+        await KnowledgeBaseShare.create(
+            id=uuid4(),
+            knowledge_base=kb,
+            shared_with_team=team_b,
+            permission="read_only",
+            shared_by=admin,
+        )
+        with pytest.raises(BusinessError) as exc_dup_share:
+            await kb_tools._exec_share_kb(
+                {
+                    "kb_id": str(kb.id),
+                    "target_team_id": str(team_b.id),
+                    "action": "share",
+                },
+                admin_ctx,
+            )
+        assert exc_dup_share.value.code == ResponseCode.DUPLICATE_NAME
+
+        # _exec_delete_kb_document tolerates Celery revoke errors & invalid media pointer.
+        pending_doc = await Document.create(
+            id=uuid4(),
+            knowledge_base=kb,
+            name="revoke_fail.md",
+            doc_type=DocumentType.MD.value,
+            status=DocumentStatus.PENDING.value,
+            metadata={
+                "task_id": "task-revoke-err",
+                "media_storage_document_id": "not-a-uuid",
+            },
+        )
+        with (
+            patch(
+                "app.core.celery.celery_app.control.revoke",
+                side_effect=RuntimeError("broker unreachable"),
+            ) as mock_revoke,
+            patch(
+                "app.services.colsland_bot_kb_manage_tools.VectorStore.delete_document_vectors",
+                new=AsyncMock(return_value=None),
+            ),
+            patch(
+                "app.services.colsland_bot_kb_manage_tools.document_processor.delete_media_assets",
+                new=AsyncMock(return_value=None),
+            ) as mock_del_doc_media,
+        ):
+            del_pending = json.loads(
+                await kb_tools._exec_delete_kb_document(
+                    {"kb_id": str(kb.id), "doc_id": str(pending_doc.id)},
+                    admin_ctx,
+                )
+            )
+            assert del_pending["success"] is True
+            mock_revoke.assert_called_once_with("task-revoke-err", terminate=True)
+            mock_del_doc_media.assert_awaited_once_with(kb.id, pending_doc.id)
+
+        # _exec_delete_kb TOCTOU guard: rejects when Feishu sync source exists.
+        await FeishuKnowledgeSource.create(
+            id=uuid4(),
+            knowledge_base=kb,
+            space_id="space_exec_guard",
+            name="Wiki Guard",
+        )
+        with pytest.raises(BusinessError) as exc_feishu:
+            await kb_tools._exec_delete_kb({"kb_id": str(kb.id)}, admin_ctx)
+        assert exc_feishu.value.code == ResponseCode.BAD_REQUEST
+        await FeishuKnowledgeSource.filter(knowledge_base_id=kb.id).delete()
+
+        # _exec_delete_kb cleans WeChat originals, pointer media, files, and survives errors.
+        binding = await WeChatKnowledgeBinding.create(
+            id=uuid4(),
+            user=admin,
+            wechat_user_id="wx-user-1",
+            bot_id="wx-bot-1",
+            token="tok",
+            base_url="https://ilinkai.weixin.qq.com",
+        )
+        receipt = await WeChatKnowledgeReceipt.create(
+            id=uuid4(),
+            binding=binding,
+            user=admin,
+            knowledge_base=kb,
+            message_id="msg-1",
+            payload="{}",
+        )
+        await WeChatKnowledgeItem.create(
+            id=uuid4(),
+            receipt=receipt,
+            item_index=0,
+            document=doc_wechat,
+            status="completed",
+        )
+
+        async def _delete_media_side_effect(_kb_id, target_doc_id):
+            if target_doc_id == doc_fail_media.id:
+                raise RuntimeError("media delete failed")
+
+        with (
+            patch(
+                "app.services.wechat_cleanup.delete_collection_originals",
+                new=AsyncMock(return_value=None),
+            ) as mock_del_orig,
+            patch(
+                "app.services.colsland_bot_kb_manage_tools.VectorStore.delete_kb_vectors",
+                new=AsyncMock(side_effect=RuntimeError("qdrant down")),
+            ),
+            patch(
+                "app.services.colsland_bot_kb_manage_tools.delete_lexical_document",
+                new=AsyncMock(side_effect=RuntimeError("lexical down")),
+            ),
+            patch(
+                "app.services.colsland_bot_kb_manage_tools.document_processor.delete_media_assets",
+                new=AsyncMock(side_effect=_delete_media_side_effect),
+            ) as mock_del_media,
+            patch(
+                "app.services.colsland_bot_kb_manage_tools.document_processor.delete_file",
+                new=AsyncMock(return_value=None),
+            ) as mock_del_file,
+        ):
+            deleted_kb = json.loads(
+                await kb_tools._exec_delete_kb({"kb_id": str(kb.id)}, admin_ctx)
+            )
+            assert deleted_kb["success"] is True
+            assert deleted_kb["deleted_documents"] == 3
+            mock_del_orig.assert_awaited_once()
+            # Media cleanup called for doc_wechat + its pointer_id + doc_bad_ptr + doc_fail_media.
+            called_ids = [call.args[1] for call in mock_del_media.await_args_list]
+            assert doc_wechat.id in called_ids
+            assert pointer_id in called_ids
+            assert doc_bad_ptr.id in called_ids
+            assert doc_fail_media.id in called_ids
+            deleted_paths = [call.args[0] for call in mock_del_file.await_args_list]
+            assert "uploads/wechat.md" in deleted_paths
+            assert "uploads/bad_ptr.md" in deleted_paths
+        assert await KnowledgeBase.get_or_none(id=kb.id) is None
     finally:
         await Tortoise.close_connections()

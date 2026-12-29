@@ -440,3 +440,50 @@ def test_resume_workflow_task_preserves_a_run_changed_during_failure():
     failure_query.update.assert_awaited_once()
     run.save.assert_not_awaited()
     summary.assert_not_awaited()
+
+
+def test_run_workflow_task_syncs_bot_activity_on_failure():
+    orchestrator = MagicMock()
+    orchestrator.run_with_run_id = AsyncMock(side_effect=RuntimeError("boom"))
+    run = SimpleNamespace(
+        id=UUID(RUN_ID),
+        workflow_id=UUID(WORKFLOW_ID),
+        status=RunStatus.RUNNING,
+        error_message=None,
+        finished_at=None,
+        save=AsyncMock(),
+    )
+    sync_terminal = AsyncMock()
+
+    with (
+        patch("app.services.workflow.WorkflowOrchestrator", return_value=orchestrator),
+        patch("app.tasks.workflow.WorkflowRun") as workflow_run,
+        patch("app.tasks.workflow.Workflow") as workflow_cls,
+        patch(
+            "app.services.workflow.orchestrator._persist_observability_summary",
+            new=AsyncMock(),
+        ),
+        patch(
+            "app.tasks.workflow.translate_public_workflow_error",
+            return_value="safe boom",
+        ),
+        patch(
+            "app.services.bot_activity.sync_bot_activity_terminal",
+            new=sync_terminal,
+        ),
+    ):
+        workflow_run.filter.return_value.first = AsyncMock(return_value=run)
+        workflow_cls.filter.return_value.first = AsyncMock(return_value=None)
+        result = run_workflow_task.run(
+            RUN_ID,
+            WORKFLOW_ID,
+            {"question": "hello"},
+            USER_ID,
+            TEAM_ID,
+            False,
+        )
+
+    assert result == {"status": "error", "message": "safe boom"}
+    sync_terminal.assert_awaited_once()
+    assert sync_terminal.await_args.args == (UUID(RUN_ID),)
+    assert sync_terminal.await_args.kwargs["error_message"] == "safe boom"

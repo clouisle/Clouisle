@@ -301,3 +301,91 @@ async def test_bot_activities_detail_worker_messages_steer_and_sse_stream():
             assert output2.count("event: snapshot") >= 2
     finally:
         await Tortoise.close_connections()
+
+
+@pytest.mark.anyio
+async def test_bot_activities_active_count_and_latest_40_worker_messages():
+    from datetime import datetime, timedelta, timezone
+
+    from app.api.v1.colsland.endpoints import bot as bot_endpoint
+
+    await _init_db()
+    try:
+        alice = await _create_user("alice_hist")
+        _bot, bot_agent = await ensure_colsland_bot(alice)
+        conv = await Conversation.create(
+            id=uuid4(),
+            agent_id=bot_agent.id,
+            user_id=alice.id,
+            title="Primary",
+            is_internal_worker=False,
+        )
+        worker_conv = await Conversation.create(
+            id=uuid4(),
+            agent_id=bot_agent.id,
+            user_id=alice.id,
+            title="Worker",
+            is_internal_worker=True,
+        )
+        base_time = datetime(2026, 1, 1, 0, 0, tzinfo=timezone.utc)
+        # Active activity is OLDER than 5 newer terminal activities.
+        active = await BotActivity.create(
+            id=uuid4(),
+            user_id=alice.id,
+            bot_conversation_id=conv.id,
+            worker_conversation_id=worker_conv.id,
+            target_type=BotActivityTargetType.DEFAULT_WORKER,
+            target_id=bot_agent.id,
+            status=BotActivityStatus.RUNNING,
+            kind=BotActivityKind.TASK,
+            title="Long running",
+            created_at=base_time,
+        )
+        await BotActivity.filter(id=active.id).update(created_at=base_time)
+        for idx in range(5):
+            row = await BotActivity.create(
+                id=uuid4(),
+                user_id=alice.id,
+                bot_conversation_id=conv.id,
+                target_type=BotActivityTargetType.DEFAULT_WORKER,
+                target_id=bot_agent.id,
+                status=BotActivityStatus.COMPLETED,
+                kind=BotActivityKind.TASK,
+                title=f"Done {idx}",
+            )
+            await BotActivity.filter(id=row.id).update(
+                created_at=base_time + timedelta(minutes=idx + 1)
+            )
+
+        listed = await bot_endpoint.list_my_bot_activities(
+            conversation_id=conv.id,
+            limit=2,
+            current_user=alice,
+        )
+        assert listed["data"].active_count == 1
+        assert listed["data"].items[0].id == active.id
+        # 1 active + 2 bounded history rows
+        assert len(listed["data"].items) == 3
+
+        # 45 worker messages -> detail returns latest 40 in chronological order
+        for idx in range(45):
+            msg = await Message.create(
+                id=uuid4(),
+                conversation_id=worker_conv.id,
+                role=MessageRole.ASSISTANT,
+                content=f"msg-{idx}",
+                is_active=True,
+            )
+            await Message.filter(id=msg.id).update(
+                created_at=base_time + timedelta(seconds=idx)
+            )
+        detail = await bot_endpoint.get_my_bot_activity_detail(
+            activity_id=active.id,
+            current_user=alice,
+        )
+        contents = [m["content"] for m in detail["data"].worker_messages]
+        assert len(contents) == 40
+        assert contents[0] == "msg-5"
+        assert contents[-1] == "msg-44"
+    finally:
+        await Tortoise.close_connections()

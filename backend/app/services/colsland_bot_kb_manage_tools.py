@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 from typing import Any
 from uuid import UUID
 
@@ -14,6 +15,7 @@ from app.core.network_security import (
     get_ssrf_allowed_targets,
     validate_external_http_url,
 )
+from app.models.feishu_knowledge import FeishuKnowledgeSource
 from app.models.knowledge_base import (
     Document,
     DocumentStatus,
@@ -34,7 +36,10 @@ from app.services.colsland_bot_platform_tools import (
     register_bot_platform_tool,
 )
 from app.services.document_processor import document_processor
+from app.services.lexical_store import delete_document as delete_lexical_document
 from app.services.vector_store import VectorStore
+
+logger = logging.getLogger(__name__)
 
 GROUP_KB = "KnowledgeBase"
 _VALID_VISIBILITIES = frozenset(v.value for v in KnowledgeBaseVisibility)
@@ -169,6 +174,14 @@ def _get_kb_schema(_user: Any) -> dict[str, Any]:
 
 async def _exec_get_kb(args: dict[str, Any], ctx: BotPlatformToolContext) -> str:
     kb_id = _parse_uuid(args.get("kb_id"), field_name="kb_id")
+    kb_row = await KnowledgeBase.filter(id=kb_id).first()
+    if kb_row is None:
+        raise BusinessError(
+            code=ResponseCode.KB_NOT_FOUND,
+            msg_key="kb_not_found",
+            status_code=404,
+        )
+    await kb_api.check_team_access(kb_row.team_id, ctx.user)
     kb = await kb_api.check_kb_access(kb_id, ctx.user)
     shares = await KnowledgeBaseShare.filter(knowledge_base_id=kb.id).prefetch_related(
         "shared_with_team"
@@ -470,7 +483,14 @@ async def _prepare_delete_kb_approval(
     args: dict[str, Any], ctx: BotPlatformToolContext
 ) -> BotPlatformApprovalPlan:
     kb_id = _parse_uuid(args.get("kb_id"), field_name="kb_id")
-    kb = await kb_api.check_kb_access(kb_id, ctx.user, require_write=True)
+    kb = await kb_api.check_kb_access(
+        kb_id, ctx.user, require_write=True, allow_owner_write=False
+    )
+    if await FeishuKnowledgeSource.filter(knowledge_base_id=kb.id).exists():
+        raise BusinessError(
+            code=ResponseCode.BAD_REQUEST,
+            msg_key="feishu_kb_has_sync_sources",
+        )
     return BotPlatformApprovalPlan(
         team_id=kb.team_id,
         preview={
@@ -484,35 +504,82 @@ async def _prepare_delete_kb_approval(
 
 async def _exec_delete_kb(args: dict[str, Any], ctx: BotPlatformToolContext) -> str:
     kb_id = _parse_uuid(args.get("kb_id"), field_name="kb_id")
-    kb = await kb_api.check_kb_access(kb_id, ctx.user, require_write=True)
+    kb = await kb_api.check_kb_access(
+        kb_id, ctx.user, require_write=True, allow_owner_write=False
+    )
+    if await FeishuKnowledgeSource.filter(knowledge_base_id=kb.id).exists():
+        raise BusinessError(
+            code=ResponseCode.BAD_REQUEST,
+            msg_key="feishu_kb_has_sync_sources",
+        )
+    kb_name = kb.name
+    kb_team_id = kb.team_id
+    deleted_chunks = kb.total_chunks
     audit_before = AuditLogService.snapshot(kb, "knowledge_base")
-    docs = await Document.filter(knowledge_base_id=kb.id)
+
+    from app.models.wechat_knowledge import WeChatKnowledgeItem
+    from app.services.wechat_cleanup import delete_collection_originals
+
+    collected_ids = (
+        await WeChatKnowledgeItem.filter(receipt__knowledge_base_id=kb.id)
+        .exclude(document_id=None)
+        .values_list("document_id", flat=True)
+    )
+    if collected_ids:
+        for collected in await Document.filter(
+            id__in=collected_ids, knowledge_base_id=kb.id
+        ):
+            await delete_collection_originals(collected)
+            if collected.file_path:
+                await document_processor.delete_file(collected.file_path)
+
+    docs = await Document.filter(knowledge_base_id=kb.id).all()
     vector_store = VectorStore()
+    try:
+        await vector_store.delete_kb_vectors(kb.id)
+    except Exception:
+        logger.exception("Failed to delete Qdrant vectors for knowledge base %s", kb.id)
     for doc in docs:
-        await vector_store.delete_document_vectors(doc.id)
-        if doc.file_path:
-            await document_processor.delete_file(doc.file_path)
+        try:
+            await delete_lexical_document(doc.id, kb_team_id)
+        except Exception:
+            logger.exception("Failed to delete lexical rows for document %s", doc.id)
+        try:
+            await document_processor.delete_media_assets(kb.id, doc.id)
+            pointer = (doc.metadata or {}).get("media_storage_document_id")
+            if pointer:
+                try:
+                    pointer_id = UUID(str(pointer))
+                except (ValueError, TypeError):
+                    pointer_id = None
+                if pointer_id and pointer_id != doc.id:
+                    await document_processor.delete_media_assets(kb.id, pointer_id)
+            if doc.file_path:
+                await document_processor.delete_file(doc.file_path)
+        except Exception:
+            logger.exception("Failed to delete stored files for document %s", doc.id)
+
     deleted_docs = len(docs)
     payload = {
         "success": True,
-        "kb_id": str(kb.id),
-        "name": kb.name,
+        "kb_id": str(kb_id),
+        "name": kb_name,
         "deleted_documents": deleted_docs,
-        "deleted_chunks": kb.total_chunks,
+        "deleted_chunks": deleted_chunks,
     }
+    await kb.delete()
     await AuditLogService.log(
         user=ctx.user,
         action="delete_knowledge_base",
         resource_type="knowledge_base",
-        resource_id=kb.id,
-        resource_name=kb.name,
+        resource_id=kb_id,
+        resource_name=kb_name,
         operation="delete",
         status="success",
         request=None,
         changes=AuditLogService.build_changes(audit_before, {}),
         metadata={"deleted_documents": deleted_docs, "source": "colsland_bot"},
     )
-    await kb.delete()
     return json.dumps(payload, ensure_ascii=False)
 
 
@@ -921,7 +988,12 @@ async def _exec_add_kb_document(
     if auto_process:
         from app.tasks.knowledge_base import process_document_task
 
-        await kb_api._dispatch_document_task(doc, process_document_task, str(doc.id))
+        await kb_api._dispatch_document_task(
+            doc,
+            process_document_task,
+            str(doc.id),
+            status=DocumentStatus.PROCESSING.value,
+        )
         task_dispatched = True
 
     await AuditLogService.log(
@@ -1035,7 +1107,12 @@ async def _exec_reindex_kb_document(
     else:
         from app.tasks.knowledge_base import process_document_task
 
-        await kb_api._dispatch_document_task(doc, process_document_task, str(doc.id))
+        await kb_api._dispatch_document_task(
+            doc,
+            process_document_task,
+            str(doc.id),
+            status=DocumentStatus.PROCESSING.value,
+        )
 
     await AuditLogService.log(
         user=ctx.user,
@@ -1127,36 +1204,69 @@ async def _exec_delete_kb_document(
     args: dict[str, Any], ctx: BotPlatformToolContext
 ) -> str:
     kb, doc = await _load_deletable_kb_doc(args, ctx)
+    doc_id = doc.id
+    doc_name = doc.name
+    doc_chunks = doc.chunk_count
+    doc_tokens = doc.token_count
     audit_before = AuditLogService.snapshot(doc, "document")
+
+    if doc.status in [DocumentStatus.PENDING.value, DocumentStatus.PROCESSING.value]:
+        task_id = (doc.metadata or {}).get("task_id")
+        if task_id:
+            try:
+                from app.core.celery import celery_app
+
+                celery_app.control.revoke(task_id, terminate=True)
+                logger.info("Revoked Celery task %s for document %s", task_id, doc_id)
+            except Exception as exc:
+                logger.warning("Failed to revoke Celery task %s: %s", task_id, exc)
+
     vector_store = VectorStore()
-    await vector_store.delete_document_vectors(doc.id)
+    await vector_store.delete_document_vectors(doc_id)
+
+    await document_processor.delete_media_assets(kb.id, doc_id)
+    media_pointer = (doc.metadata or {}).get("media_storage_document_id")
+    if media_pointer:
+        try:
+            pointer_id = UUID(str(media_pointer))
+        except (ValueError, TypeError):
+            pointer_id = None
+        if pointer_id and pointer_id != doc_id:
+            await document_processor.delete_media_assets(kb.id, pointer_id)
+
     if doc.file_path:
         await document_processor.delete_file(doc.file_path)
 
+    if (doc.metadata or {}).get("source") == "wechat":
+        from app.services.wechat_cleanup import delete_collection_originals
+
+        await delete_collection_originals(doc)
+
+    await doc.delete()
+
     kb.document_count = max(0, kb.document_count - 1)
-    kb.total_chunks = max(0, kb.total_chunks - doc.chunk_count)
-    kb.total_tokens = max(0, kb.total_tokens - doc.token_count)
+    kb.total_chunks = max(0, kb.total_chunks - doc_chunks)
+    kb.total_tokens = max(0, kb.total_tokens - doc_tokens)
     await kb.save(update_fields=["document_count", "total_chunks", "total_tokens"])
 
     payload = {
         "success": True,
         "kb_id": str(kb.id),
-        "doc_id": str(doc.id),
-        "name": doc.name,
+        "doc_id": str(doc_id),
+        "name": doc_name,
     }
     await AuditLogService.log(
         user=ctx.user,
         action="delete_document",
         resource_type="document",
-        resource_id=doc.id,
-        resource_name=doc.name,
+        resource_id=doc_id,
+        resource_name=doc_name,
         operation="delete",
         status="success",
         request=None,
         changes=AuditLogService.build_changes(audit_before, {}),
         metadata={"kb_id": str(kb.id), "source": "colsland_bot"},
     )
-    await doc.delete()
     return json.dumps(payload, ensure_ascii=False)
 
 

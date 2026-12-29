@@ -11,9 +11,28 @@ import logging
 
 from tortoise import Tortoise
 
-from app.core.init_data import execute_startup_migration_query
+from app.core.init_data import (
+    ensure_concurrent_index,
+    execute_startup_migration_query,
+)
 
 logger = logging.getLogger(__name__)
+
+
+async def _ensure_optional_index(
+    connection: object,
+    index_name: str,
+    create_statement: str,
+) -> None:
+    """Create a performance index concurrently without aborting startup."""
+    try:
+        await ensure_concurrent_index(connection, index_name, create_statement)
+    except Exception:
+        logger.warning(
+            "Could not ensure optional index %s during startup; continuing",
+            index_name,
+            exc_info=True,
+        )
 
 
 async def init_bot_activity_schema() -> None:
@@ -50,11 +69,6 @@ async def init_bot_activity_schema() -> None:
                     'ALTER TABLE messages ADD COLUMN "linked_activity_refs" TEXT'
                 )
                 logger.info("Added messages.linked_activity_refs")
-
-            await connection.execute_query(
-                "CREATE INDEX IF NOT EXISTS idx_messages_linked_activity_id "
-                "ON messages (linked_activity_id)"
-            )
         return
 
     # PostgreSQL: check each table individually so this helper is safe both
@@ -76,10 +90,11 @@ async def init_bot_activity_schema() -> None:
                 ADD COLUMN IF NOT EXISTS is_internal_worker BOOLEAN NOT NULL DEFAULT FALSE
             """,
         )
-        await execute_startup_migration_query(
+        await _ensure_optional_index(
             connection,
+            "idx_conversations_internal_worker",
             """
-            CREATE INDEX IF NOT EXISTS idx_conversations_internal_worker
+            CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_conversations_internal_worker
                 ON conversations (is_internal_worker)
                 WHERE is_internal_worker = TRUE
             """,
@@ -107,16 +122,51 @@ async def init_bot_activity_schema() -> None:
                 ADD COLUMN IF NOT EXISTS linked_activity_refs JSONB
             """,
         )
+
+    if "bot_activities" in present_tables:
+        # Migrate legacy global UNIQUE(idempotency_key) to per-user scope
+        # UNIQUE(user_id, idempotency_key) without blocking concurrent pods.
         await execute_startup_migration_query(
             connection,
             """
-            CREATE INDEX IF NOT EXISTS idx_messages_linked_activity_id
-                ON messages (linked_activity_id)
-                WHERE linked_activity_id IS NOT NULL
+            DO $$
+            DECLARE
+                cname text;
+            BEGIN
+                FOR cname IN
+                    SELECT con.conname
+                    FROM pg_constraint con
+                    JOIN pg_class rel ON rel.oid = con.conrelid
+                    JOIN pg_namespace nsp ON nsp.oid = rel.relnamespace
+                    WHERE nsp.nspname = current_schema()
+                      AND rel.relname = 'bot_activities'
+                      AND con.contype = 'u'
+                      AND array_length(con.conkey, 1) = 1
+                      AND (
+                          SELECT att.attname
+                          FROM pg_attribute att
+                          WHERE att.attrelid = rel.oid
+                            AND att.attnum = con.conkey[1]
+                      ) = 'idempotency_key'
+                LOOP
+                    EXECUTE format(
+                        'ALTER TABLE bot_activities DROP CONSTRAINT IF EXISTS %I',
+                        cname
+                    );
+                END LOOP;
+            END $$;
             """,
         )
-
-    if "bot_activities" in present_tables:
+        await _ensure_optional_index(
+            connection,
+            "uq_bot_activities_user_idempotency_key",
+            """
+            CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS
+                uq_bot_activities_user_idempotency_key
+                ON bot_activities (user_id, idempotency_key)
+                WHERE idempotency_key IS NOT NULL
+            """,
+        )
         await connection.execute_script(
             """
             CREATE OR REPLACE FUNCTION clouisle_bot_activity_notify()

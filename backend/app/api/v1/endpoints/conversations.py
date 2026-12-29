@@ -367,9 +367,11 @@ async def get_conversation_trends(
             }
         )
 
-    # Get all conversations in the period for accessible agents
+    # Get all conversations in the period for accessible agents (exclude hidden L2 Bot workers)
     conv_query = Conversation.filter(
-        created_at__gte=start_time_utc, agent_id__in=agent_ids
+        created_at__gte=start_time_utc,
+        agent_id__in=agent_ids,
+        is_internal_worker=False,
     )
     # Member/Viewer can only see their own conversations
     if not has_dashboard_access:

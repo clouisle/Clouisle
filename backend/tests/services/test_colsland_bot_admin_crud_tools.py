@@ -657,3 +657,138 @@ async def test_admin_users_and_roles_crud():
         assert other_admin_bot is not None
     finally:
         await Tortoise.close_connections()
+
+
+@pytest.mark.anyio
+async def test_group_c1_admin_crud_regressions():
+    await _init_db()
+    try:
+        from app.models.user import TeamMember
+        from app.schemas.response import ResponseCode
+        from app.services.colsland_bot_admin_crud_tools import _load_deletable_user
+        from app.services.colsland_bot_platform_tools import BotPlatformToolContext
+
+        admin = await _create_user("c1_admin", is_superuser=True)
+        _, admin_bot = await ensure_colsland_bot(admin)
+        await Team.create(id=uuid4(), name="C1 Admin Team", description="", owner=admin)
+
+        # Finding 2: superuser delete guard uses CANNOT_DELETE_SUPERUSER / cannot_delete_superuser
+        other_su = await _create_user("c1_other_su", is_superuser=True)
+        ctx = BotPlatformToolContext(agent=admin_bot, user=admin)
+        with pytest.raises(Exception) as exc_info:
+            await _load_deletable_user({"user_id": str(other_su.id)}, ctx)
+        assert exc_info.value.code == ResponseCode.CANNOT_DELETE_SUPERUSER
+        assert exc_info.value.msg_key == "cannot_delete_superuser"
+
+        # Finding 2: delete_user invokes delete_user_colsland_bot
+        victim = await _create_user("c1_victim")
+        with patch(
+            "app.services.colsland_bot.delete_user_colsland_bot",
+            new=AsyncMock(return_value=None),
+        ) as mock_del_bot:
+            res = await _approve_and_resume(
+                "admin_delete_user",
+                {"user_id": str(victim.id)},
+                agent=admin_bot,
+                user=admin,
+                call_id="c1-del-victim",
+            )
+            assert res["success"] is True
+            mock_del_bot.assert_awaited_once_with(victim.id)
+
+        # Finding 1: admin_update_user refuses removing team:manage from team owner/admin
+        tm_role = await Role.create(
+            id=uuid4(), name="role_with_tm", description="has team:manage"
+        )
+        tm_perm, _ = await Permission.get_or_create(
+            code="team:manage",
+            defaults={"id": uuid4(), "scope": "team", "description": "team:manage"},
+        )
+        await tm_role.permissions.add(tm_perm)
+        plain_role = await Role.create(
+            id=uuid4(), name="role_no_tm", description="no team:manage"
+        )
+        kb_perm, _ = await Permission.get_or_create(
+            code="kb:read",
+            defaults={"id": uuid4(), "scope": "kb", "description": "kb:read"},
+        )
+        await plain_role.permissions.add(kb_perm)
+
+        team_owner = await _create_user("c1_team_owner")
+        await team_owner.roles.add(tm_role)
+        team = await Team.create(
+            id=uuid4(), name="C1 Team", description="", owner=team_owner
+        )
+        await TeamMember.create(id=uuid4(), team=team, user=team_owner, role="owner")
+        blocked_upd = json.loads(
+            await execute_colsland_bot_platform_tool(
+                "admin_update_user",
+                {"user_id": str(team_owner.id), "role_names": ["role_no_tm"]},
+                agent=admin_bot,
+                user=admin,
+            )
+        )
+        assert "error" in blocked_upd
+        refreshed_owner = await User.get(id=team_owner.id).prefetch_related("roles")
+        assert [r.name for r in refreshed_owner.roles] == ["role_with_tm"]
+
+        # Succeeds when replacement role still has team:manage
+        ok_upd = await _approve_and_resume(
+            "admin_update_user",
+            {"user_id": str(team_owner.id), "role_names": ["role_with_tm"]},
+            agent=admin_bot,
+            user=admin,
+            call_id="c1-upd-owner-ok",
+        )
+        assert ok_upd["success"] is True
+
+        # Finding 3: admin_update_role validates ALL permission codes before mutating role
+        role_edit = await Role.create(
+            id=uuid4(), name="C1RoleOrig", description="orig desc"
+        )
+        await role_edit.permissions.add(kb_perm)
+        identity = RuntimeToolIdentity(
+            run_kind="agent",
+            run_id=uuid4(),
+            tool_call_id="c1-role-bad-perm",
+            entrypoint="agent_chat",
+            interactive=True,
+        )
+        with tool_identity_scope(identity):
+            paused = await execute_colsland_bot_platform_tool(
+                "admin_update_role",
+                {
+                    "role_id": str(role_edit.id),
+                    "name": "C1RoleMutated",
+                    "description": "mutated",
+                    "permissions": ["kb:read", "does:not:exist"],
+                },
+                agent=admin_bot,
+                user=admin,
+            )
+        assert isinstance(paused, ToolInteractionRequest)
+        exec_id = paused.arguments["execution_id"]
+        req_row = await ToolApprovalRequest.filter(
+            execution_id=exec_id, status=ApprovalRequestStatus.PENDING
+        ).first()
+        assert req_row is not None
+        await tool_approvals.decide_approval(
+            req_row.id,
+            admin,
+            decision=ApprovalVote.APPROVE,
+            reason="ok",
+            idempotency_key="approve-c1-role-bad-perm",
+        )
+        with tool_identity_scope(identity):
+            bad_role_upd = json.loads(
+                await execute_colsland_bot_platform_tool(
+                    "admin_update_role", {}, agent=admin_bot, user=admin
+                )
+            )
+        assert "error" in bad_role_upd
+        role_after = await Role.get(id=role_edit.id).prefetch_related("permissions")
+        assert role_after.name == "C1RoleOrig"
+        assert role_after.description == "orig desc"
+        assert [p.code for p in role_after.permissions] == ["kb:read"]
+    finally:
+        await Tortoise.close_connections()

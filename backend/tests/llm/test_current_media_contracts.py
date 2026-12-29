@@ -75,7 +75,33 @@ async def test_minimax_h3_uses_v2_task_and_direct_video_url():
     create, query = minimax.client.request.await_args_list
     assert create.args == ("POST", "/v2/video_generation")
     assert create.kwargs["json"]["content"] == [{"type": "text", "text": "Motion"}]
+    assert create.kwargs["json"]["resolution"] == "768P"
     assert query.args == ("GET", "/v2/query/video_generation/h3-1")
+
+
+def test_minimax_h3_resolution_default_and_generate_audio_key():
+    adapter = MiniMaxVideoAdapter(config("MiniMax-H3"))
+    default_payload = adapter._build_payload(
+        VideoGenerationRequest(
+            prompt="Ocean",
+            duration=5,
+            extra_params={"audio": True, "generate_audio": False},
+        )
+    )
+    assert default_payload["resolution"] == "768P"
+    assert default_payload["generate_audio"] is False
+    assert "audio" not in default_payload
+
+    override_payload = adapter._build_payload(
+        VideoGenerationRequest(
+            prompt="Ocean",
+            duration=5,
+            start_image=ImageContent(url="https://example.test/start.png"),
+            extra_params={"resolution": "2K"},
+        )
+    )
+    assert override_payload["resolution"] == "2K"
+    assert override_payload["ratio"] == "adaptive"
 
 
 @pytest.mark.anyio

@@ -116,7 +116,7 @@ const MODEL_CATEGORIES = {
 
 const PROVIDERS_BY_MODEL_TYPE: Record<string, string[]> = {
   chat: ['openai', 'openai_responses', 'anthropic', 'google', 'xai', 'azure_openai', 'deepseek', 'moonshot', 'zhipu', 'qwen', 'baichuan', 'minimax', 'volcengine', 'siliconflow', 'mistral', 'ollama', 'custom'],
-  embedding: ['openai', 'google', 'xai', 'azure_openai', 'zhipu', 'qwen', 'baichuan', 'volcengine', 'siliconflow', 'mistral', 'ollama', 'custom'],
+  embedding: ['openai', 'openai_responses', 'google', 'xai', 'azure_openai', 'deepseek', 'moonshot', 'zhipu', 'qwen', 'baichuan', 'minimax', 'volcengine', 'siliconflow', 'mistral', 'ollama', 'custom'],
   rerank: ['openai', 'anthropic', 'google', 'xai', 'azure_openai', 'deepseek', 'moonshot', 'zhipu', 'qwen', 'baichuan', 'minimax', 'volcengine', 'siliconflow', 'ollama', 'custom'],
   decision: ['typesafe'],
   ocr: ['qwen', 'custom', 'mistral'],
@@ -361,6 +361,22 @@ function parseImageSize(size: string | null | undefined): { width: number; heigh
   }
 }
 
+function isOpenAICustomImageSize(size: string): boolean {
+  if (!/^[1-9][0-9]{0,3}x[1-9][0-9]{0,3}$/.test(size)) return false
+  const [width, height] = size.split('x').map((part) => parseInt(part, 10))
+  const minDim = Math.min(width, height)
+  const maxDim = Math.max(width, height)
+  const area = width * height
+  return (
+    width % 16 === 0
+    && height % 16 === 0
+    && maxDim <= 3840
+    && maxDim <= 3 * minDim
+    && area >= 655_360
+    && area <= 8_294_400
+  )
+}
+
 // 分隔线组件 - 移到组件外部避免重新创建
 function SectionTitle({ children }: { children: React.ReactNode }) {
   return (
@@ -542,6 +558,7 @@ export function ModelDialog({
       'outputPrice',
       'apiVersion',
       'deploymentName',
+      'defaultImageSize',
     ]),
     [errors]
   )
@@ -796,6 +813,29 @@ export function ModelDialog({
   }, [open, resetForm])
   
   // 测试模型配置
+  const isOpenAIResponsesImageProvider = provider === 'openai_responses'
+  const isOpenAIImageProvider = ['openai', 'openai_responses', 'azure_openai', 'custom', 'siliconflow'].includes(provider)
+  const supportsCustomOpenAIImageSize = isOpenAIImageProvider && /^gpt-image-2(?:\.|$)/i.test(modelId.trim())
+  const validateCustomImageSize = () => {
+    const trimmed = defaultImageSize.trim()
+    if (getModelCategory(modelType) === 'image' && supportsCustomOpenAIImageSize && trimmed && !isOpenAICustomImageSize(trimmed)) {
+      return t('invalidCustomImageSize')
+    }
+    return null
+  }
+  const validateReasoningEffort = () => {
+    if (isChatOnly(modelType) && reasoningEffort && !reasoningEffortOptions.includes(reasoningEffort)) {
+      return t('reasoningEffortUnsupported')
+    }
+    return null
+  }
+  const syncReasoningEffortForModel = (nextModelId: string, nextLevels?: unknown) => {
+    const nextOptions = getReasoningEffortOptions(provider, nextModelId, nextLevels)
+    if (reasoningEffort && !nextOptions.includes(reasoningEffort)) {
+      setReasoningEffort('')
+    }
+    setErrors((prev) => clearValidationError(prev, 'reasoningEffort'))
+  }
   const handleTestConnection = async () => {
     const newErrors: Record<string, string> = {}
     if (!provider) newErrors.provider = t('providerRequired')
@@ -808,6 +848,10 @@ export function ModelDialog({
     ) {
       newErrors.apiKey = t('apiKeyRequired')
     }
+    const customImageSizeError = validateCustomImageSize()
+    if (customImageSizeError) newErrors.defaultImageSize = customImageSizeError
+    const reasoningEffortError = validateReasoningEffort()
+    if (reasoningEffortError) newErrors.reasoningEffort = reasoningEffortError
 
     if (Object.keys(newErrors).length > 0) {
       setErrors((prev) => ({ ...prev, ...newErrors }))
@@ -852,12 +896,13 @@ export function ModelDialog({
       if (presencePenalty) defaultParams.presence_penalty = parseFloat(presencePenalty)
       if (maxTokens) defaultParams.max_tokens = parseInt(maxTokens)
       if (category === 'image') {
-        const parsedImageSize = parseImageSize(defaultImageSize)
+        const trimmedImageSize = defaultImageSize.trim()
+        const parsedImageSize = parseImageSize(trimmedImageSize)
         if (parsedImageSize) {
           defaultParams.default_width = parsedImageSize.width
           defaultParams.default_height = parsedImageSize.height
-        } else if (provider === 'volcengine' && defaultImageSize) {
-          defaultParams.size = defaultImageSize
+        } else if (provider === 'volcengine' && trimmedImageSize) {
+          defaultParams.size = trimmedImageSize
         }
         if (defaultImageStyle) defaultParams.style = defaultImageStyle
         if (defaultImageQuality) defaultParams.quality = defaultImageQuality
@@ -944,7 +989,12 @@ export function ModelDialog({
     const previousModelId = modelId.trim()
     setSelectedDiscoveredModel(value)
     setModelId(discoveredModel.id)
-    setErrors((prev) => clearValidationError(prev, 'modelId'))
+    syncReasoningEffortForModel(
+      discoveredModel.id,
+      discoveredModel.capabilities?.reasoning_effort_levels
+        ?? model?.capabilities?.reasoning_effort_levels,
+    )
+    setErrors((prev) => clearValidationError(clearValidationError(prev, 'modelId'), 'defaultImageSize'))
     if (!name.trim() || name.trim() === previousModelId) {
       setName(discoveredModel.name)
       setErrors((prev) => clearValidationError(prev, 'name'))
@@ -968,8 +1018,13 @@ export function ModelDialog({
 
   const handleModelIdInputChange = (value: string) => {
     setModelId(value)
+    const nextLevels = selectedDiscoveredModel === value
+      ? discoveredModelsById.get(value)?.capabilities?.reasoning_effort_levels
+        ?? model?.capabilities?.reasoning_effort_levels
+      : model?.capabilities?.reasoning_effort_levels
     if (selectedDiscoveredModel !== value) setSelectedDiscoveredModel('')
-    setErrors((prev) => clearValidationError(prev, 'modelId'))
+    syncReasoningEffortForModel(value, nextLevels)
+    setErrors((prev) => clearValidationError(clearValidationError(prev, 'modelId'), 'defaultImageSize'))
   }
 
   const filterDiscoveredModel = React.useCallback(
@@ -1035,7 +1090,9 @@ export function ModelDialog({
     setThinkingEnabled(false)
     setThinkingConfigured(false)
     setThinkingBudget('')
-    setErrors((prev) => clearValidationError(prev, 'provider'))
+    setErrors((prev) =>
+      clearValidationError(clearValidationError(clearValidationError(prev, 'provider'), 'reasoningEffort'), 'defaultImageSize')
+    )
     setTestResult(null)
     setDiscoveredModels([])
     setSelectedDiscoveredModel('')
@@ -1054,6 +1111,7 @@ export function ModelDialog({
       || (value === 'luma' && ['text_to_image', 'text_to_video'].includes(modelType))
       || (value === 'minimax' && modelType === 'text_to_video')
       || (value === 'qwen' && modelType === 'text_to_video')
+      || (value === 'pika' && modelType === 'text_to_video')
     if (!baseUrl || baseUrl === previousDefault) {
       const providerInfo = providers.find(p => p.code === value)
       setBaseUrl(usesModelSpecificEndpoint ? '' : providerInfo?.base_url || '')
@@ -1127,6 +1185,10 @@ export function ModelDialog({
     if (extraBodyResult.error) newErrors.extraBody = extraBodyResult.error
     if (defaultParamsExtensionResult.error) newErrors.defaultParamsExtension = defaultParamsExtensionResult.error
     if (configExtensionResult.error) newErrors.configExtension = configExtensionResult.error
+    const customImageSizeError = validateCustomImageSize()
+    if (customImageSizeError) newErrors.defaultImageSize = customImageSizeError
+    const reasoningEffortError = validateReasoningEffort()
+    if (reasoningEffortError) newErrors.reasoningEffort = reasoningEffortError
 
     if (Object.keys(newErrors).length > 0) {
       setErrors(newErrors)
@@ -1148,12 +1210,13 @@ export function ModelDialog({
         if (presencePenalty) defaultParams.presence_penalty = parseFloat(presencePenalty)
         if (maxTokens) defaultParams.max_tokens = parseInt(maxTokens)
       } else if (category === 'image') {
-        const parsedImageSize = parseImageSize(defaultImageSize)
+        const trimmedImageSize = defaultImageSize.trim()
+        const parsedImageSize = parseImageSize(trimmedImageSize)
         if (parsedImageSize) {
           defaultParams.default_width = parsedImageSize.width
           defaultParams.default_height = parsedImageSize.height
-        } else if (provider === 'volcengine' && defaultImageSize) {
-          defaultParams.size = defaultImageSize
+        } else if (provider === 'volcengine' && trimmedImageSize) {
+          defaultParams.size = trimmedImageSize
         }
         if (defaultImageStyle) defaultParams.style = defaultImageStyle
         if (defaultImageQuality) defaultParams.quality = defaultImageQuality
@@ -1272,9 +1335,6 @@ export function ModelDialog({
   const tabCount = 1 + (showParamsTab ? 1 : 0) + (showAdvancedTab ? 1 : 0)
   const showTabs = tabCount > 1
   const showExtraBody = isChatOnly(modelType)
-  const isOpenAIResponsesImageProvider = provider === 'openai_responses'
-  const isOpenAIImageProvider = ['openai', 'openai_responses', 'azure_openai', 'custom', 'siliconflow'].includes(provider)
-  const supportsCustomOpenAIImageSize = isOpenAIImageProvider && /^gpt-image-2(?:\.|$)/i.test(modelId.trim())
   const isGoogleImageProvider = provider === 'google'
   const isStabilityImageProvider = provider === 'stability'
   const isRunwayOrLumaImageProvider = ['runway', 'luma'].includes(provider)
@@ -1752,7 +1812,19 @@ export function ModelDialog({
             <div className="space-y-2">
               <Label htmlFor={supportsCustomOpenAIImageSize ? 'defaultImageSize' : undefined}>{t('defaultImageSize')}</Label>
               {supportsCustomOpenAIImageSize ? (
-                <Input id="defaultImageSize" value={defaultImageSize} placeholder="1536x1024" onChange={(event) => setDefaultImageSize(event.target.value)} />
+                <>
+                  <Input
+                    id="defaultImageSize"
+                    value={defaultImageSize}
+                    placeholder="1536x1024"
+                    aria-invalid={!!errors.defaultImageSize}
+                    onChange={(event) => {
+                      setDefaultImageSize(event.target.value)
+                      setErrors((prev) => clearValidationError(prev, 'defaultImageSize'))
+                    }}
+                  />
+                  <FieldError>{errors.defaultImageSize}</FieldError>
+                </>
               ) : <Select value={defaultImageSize} onValueChange={(v) => v && setDefaultImageSize(v)}>
                 <SelectTrigger>
                   <SelectValue>{defaultImageSize || t('selectSize')}</SelectValue>
@@ -2228,7 +2300,11 @@ export function ModelDialog({
               {showReasoningEffort && (
                 <div className="space-y-2">
                   <Label>{getReasoningEffortLabel(provider)}</Label>
-                  <Select value={reasoningEffort || 'default'} onValueChange={(v) => v && setReasoningEffort(v === 'default' ? '' : v)}>
+                  <Select value={reasoningEffort || 'default'} onValueChange={(v) => {
+                    if (!v) return
+                    setReasoningEffort(v === 'default' ? '' : v)
+                    setErrors((prev) => clearValidationError(prev, 'reasoningEffort'))
+                  }}>
                     <SelectTrigger>
                       <SelectValue>{effortLabel(reasoningEffort)}</SelectValue>
                     </SelectTrigger>
@@ -2239,6 +2315,7 @@ export function ModelDialog({
                       ))}
                     </SelectContent>
                   </Select>
+                  <FieldError>{errors.reasoningEffort}</FieldError>
                   <p className="text-xs text-muted-foreground">{getReasoningEffortHint(provider)}</p>
                 </div>
               )}

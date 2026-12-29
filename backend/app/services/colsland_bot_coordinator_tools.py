@@ -359,20 +359,24 @@ async def execute_coordinator_tool(
             )
 
         if tool_name == COORDINATOR_CAPABILITIES_TOOL:
-            keyword = str(args.get("query") or "").strip().lower()
-            team_ids = await TeamMember.filter(user_id=user.id).values_list(
-                "team_id", flat=True
-            )
+            keyword = str(args.get("query") or "").strip()
+            is_superuser = bool(getattr(user, "is_superuser", False))
+            team_ids: list[Any] = []
+            if not is_superuser:
+                team_ids = list(
+                    await TeamMember.filter(user_id=user.id).values_list(
+                        "team_id", flat=True
+                    )
+                )
             agents_list: list[dict[str, Any]] = []
             workflows_list: list[dict[str, Any]] = []
-            if team_ids:
+            if is_superuser or team_ids:
                 agent_query = Agent.filter(
-                    team_id__in=team_ids,
                     is_colsland_bot=False,
                     status=AgentStatus.PUBLISHED,
                 )
-                if not getattr(user, "is_superuser", False):
-                    agent_query = agent_query.filter(
+                if not is_superuser:
+                    agent_query = agent_query.filter(team_id__in=team_ids).filter(
                         Q(
                             visibility__in=[
                                 AgentVisibility.TEAM,
@@ -385,43 +389,39 @@ async def execute_coordinator_tool(
                             visibility=AgentVisibility.PRIVATE,
                         )
                     )
-                agents = await agent_query.limit(30)
-                for ag in agents:
-                    if (
-                        keyword
-                        and keyword not in (ag.name or "").lower()
-                        and keyword not in (ag.description or "").lower()
-                    ):
-                        continue
-                    agents_list.append(
-                        {
-                            "id": str(ag.id),
-                            "name": ag.name,
-                            "description": (ag.description or "")[:160],
-                        }
+                if keyword:
+                    agent_query = agent_query.filter(
+                        Q(name__icontains=keyword) | Q(description__icontains=keyword)
                     )
-                wf_query = Workflow.filter(
-                    team_id__in=team_ids,
-                    status=WorkflowStatus.PUBLISHED,
-                )
+                agents = await agent_query.order_by("name", "id").limit(30)
+                agents_list = [
+                    {
+                        "id": str(ag.id),
+                        "name": ag.name,
+                        "description": (ag.description or "")[:160],
+                    }
+                    for ag in agents
+                ]
+
+                wf_query = Workflow.filter(status=WorkflowStatus.PUBLISHED)
+                if not is_superuser:
+                    wf_query = wf_query.filter(team_id__in=team_ids)
                 wf_vis_filter = await workflow_read_visibility_filter(user)
                 if wf_vis_filter is not None:
                     wf_query = wf_query.filter(wf_vis_filter)
-                workflows = await wf_query.limit(30)
-                for wf in workflows:
-                    if (
-                        keyword
-                        and keyword not in (wf.name or "").lower()
-                        and keyword not in (wf.description or "").lower()
-                    ):
-                        continue
-                    workflows_list.append(
-                        {
-                            "id": str(wf.id),
-                            "name": wf.name,
-                            "description": (wf.description or "")[:160],
-                        }
+                if keyword:
+                    wf_query = wf_query.filter(
+                        Q(name__icontains=keyword) | Q(description__icontains=keyword)
                     )
+                workflows = await wf_query.order_by("name", "id").limit(30)
+                workflows_list = [
+                    {
+                        "id": str(wf.id),
+                        "name": wf.name,
+                        "description": (wf.description or "")[:160],
+                    }
+                    for wf in workflows
+                ]
             return json.dumps(
                 {
                     "agents": agents_list,

@@ -969,6 +969,7 @@ async def _build_messages_with_file_content(
         user_locale=user_locale,
     )
 
+    activity_ledger = ""
     if bool(getattr(agent, "is_colsland_bot", False)) and not bool(
         getattr(conversation, "is_internal_worker", False)
     ):
@@ -977,8 +978,9 @@ async def _build_messages_with_file_content(
             build_coordinator_system_instruction,
         )
 
-        # Keep static Coordinator instructions ahead of the dynamic ledger so
-        # provider prefix prompt caching hits across turns.
+        # Keep static Coordinator instructions in the system prompt for prefix
+        # prompt caching; untrusted dynamic activity data is injected below as
+        # a delimited user-context message instead of system instructions.
         system_prompt_content = (
             f"{system_prompt_content}\n\n"
             f"{build_coordinator_system_instruction(user_locale)}"
@@ -987,9 +989,9 @@ async def _build_messages_with_file_content(
         conv_id = getattr(conversation, "id", None)
         if conv_user_id is not None and conv_id is not None:
             try:
-                ledger = await build_active_activities_ledger(conv_user_id, conv_id)
-                if ledger:
-                    system_prompt_content = f"{system_prompt_content}\n\n{ledger}"
+                activity_ledger = await build_active_activities_ledger(
+                    conv_user_id, conv_id
+                )
             except Exception:
                 logger.debug(
                     "Failed to build active activities ledger for conversation %s",
@@ -1006,6 +1008,17 @@ async def _build_messages_with_file_content(
         ),
         meta=meta,
     )
+    if activity_ledger:
+        _append_message(
+            messages,
+            protected_indexes,
+            Message(
+                role=MessageRole.USER,
+                content=activity_ledger,
+            ),
+            meta=meta,
+            source_role="activity_ledger",
+        )
     if context_summary_text:
         _append_message(
             messages,

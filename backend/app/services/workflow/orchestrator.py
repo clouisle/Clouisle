@@ -779,6 +779,28 @@ class WorkflowOrchestrator:
         # Update workflow statistics
         workflow = await Workflow.filter(id=run.workflow_id).first()
         await _persist_observability_summary(run, workflow, "completed")
+        try:
+            import json
+
+            from app.models.bot_activity import BotActivityStatus
+            from app.services.bot_activity import sync_bot_activity_terminal
+
+            output_text = (
+                json.dumps(outputs, ensure_ascii=False, default=str)
+                if isinstance(outputs, (dict, list))
+                else (str(outputs) if outputs is not None else None)
+            )
+            await sync_bot_activity_terminal(
+                run.id,
+                status=BotActivityStatus.COMPLETED,
+                result_summary=output_text,
+            )
+        except Exception:
+            logger.warning(
+                "Failed to sync BotActivity completion for workflow run %s",
+                run.id,
+                exc_info=True,
+            )
         if workflow:
             # Calculate total tokens from run
             total_tokens = 0
@@ -889,6 +911,21 @@ class WorkflowOrchestrator:
         # Update workflow statistics
         workflow = await Workflow.filter(id=run.workflow_id).first()
         await _persist_observability_summary(run, workflow, "failed")
+        try:
+            from app.models.bot_activity import BotActivityStatus
+            from app.services.bot_activity import sync_bot_activity_terminal
+
+            await sync_bot_activity_terminal(
+                run.id,
+                status=BotActivityStatus.FAILED,
+                error_message=error,
+            )
+        except Exception:
+            logger.warning(
+                "Failed to sync BotActivity failure for workflow run %s",
+                run.id,
+                exc_info=True,
+            )
         if workflow:
             # Calculate total tokens from run (even if failed, tokens were consumed)
             total_tokens = 0
@@ -1598,6 +1635,21 @@ class WorkflowOrchestrator:
         run.finished_at = datetime.now(timezone.utc)
         await run.save()
         await _persist_observability_summary(run, None, "cancelled")
+        try:
+            from app.models.bot_activity import BotActivityStatus
+            from app.services.bot_activity import sync_bot_activity_terminal
+
+            await sync_bot_activity_terminal(
+                run.id,
+                status=BotActivityStatus.CANCELLED,
+                enqueue_callback=False,
+            )
+        except Exception:
+            logger.warning(
+                "Failed to sync BotActivity cancellation for workflow run %s",
+                run.id,
+                exc_info=True,
+            )
 
         # Close out any pending pause requests so the approval trail is not
         # left mid-flight (submit already 409s on non-WAITING runs).

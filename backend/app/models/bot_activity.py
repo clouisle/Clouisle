@@ -157,8 +157,7 @@ class BotActivity(models.Model):
     idempotency_key = fields.CharField(
         max_length=128,
         null=True,
-        unique=True,
-        description="Unique key preventing duplicate dispatch",
+        description="Per-user unique key preventing duplicate dispatch",
     )
 
     callback_status = fields.CharEnumField(
@@ -177,6 +176,7 @@ class BotActivity(models.Model):
 
     class Meta:
         table = "bot_activities"
+        unique_together = (("user", "idempotency_key"),)
         indexes = (
             ("user_id", "bot_conversation_id", "created_at"),
             ("bot_conversation_id", "status"),

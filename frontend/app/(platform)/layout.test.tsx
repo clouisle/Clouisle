@@ -53,7 +53,7 @@ test("hides the header and locks scrolling in a workflow editor", () => {
   const html = renderToStaticMarkup(<PlatformLayout>editor</PlatformLayout>);
 
   expect(html).not.toContain('data-testid="platform-header"');
-  expect(html).not.toContain('data-testid="message-center-launcher"');
+  expect(html).toContain('data-testid="message-center-launcher"');
   expect(html).toContain("relative overflow-hidden");
   expect(html).toContain('data-tour="welcome"');
 });

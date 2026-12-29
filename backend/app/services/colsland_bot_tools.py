@@ -157,7 +157,6 @@ async def resolve_colsland_bot_stored_tools(
             .filter(
                 Q(visibility=ToolVisibility.TEAM.value)
                 | Q(visibility=ToolVisibility.PRIVATE.value, created_by_id=user.id)
-                | Q(visibility=ToolVisibility.PRIVATE.value, created_by_id__isnull=True)
             )
             .prefetch_related("team", "created_by")
             .order_by("-updated_at")

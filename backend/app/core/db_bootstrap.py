@@ -225,11 +225,6 @@ async def run_bootstrap_steps() -> None:
         requires=("agents",),
     )
     await required(
-        "Colsland bot memory and attachments backfill",
-        enable_colsland_bot_memory_and_attachments,
-        requires=("agents",),
-    )
-    await required(
         "agent powered_by_text migration",
         init_agent_powered_by_text,
         requires=("agents",),
@@ -348,6 +343,11 @@ async def run_bootstrap_steps() -> None:
     await required(
         "Agent memory fields migration",
         init_agent_memory_fields,
+        requires=("agents",),
+    )
+    await required(
+        "Colsland bot memory and attachments backfill",
+        enable_colsland_bot_memory_and_attachments,
         requires=("agents",),
     )
     await required(

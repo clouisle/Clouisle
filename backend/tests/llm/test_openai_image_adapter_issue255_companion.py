@@ -283,22 +283,61 @@ async def test_new_gpt_image_requests_use_custom_dimensions_and_native_edits(pro
             )
         )
     call = client.post.await_args
-    assert call.kwargs["json"]["size"] == "1536x864"
-    assert call.kwargs["json"]["quality"] == "xhigh"
-    assert call.kwargs["json"]["complexity"] == "medium"
-    assert call.kwargs["json"]["images"] == [
-        {"image_url": "data:image/png;base64,aQ=="}
-    ]
-    assert "input_fidelity" not in call.kwargs["json"]
+    assert "json" not in call.kwargs
+    assert "Content-Type" not in call.kwargs["headers"]
+    assert call.kwargs["data"]["size"] == "1536x864"
+    assert call.kwargs["data"]["quality"] == "xhigh"
+    assert call.kwargs["data"]["complexity"] == "medium"
+    assert "input_fidelity" not in call.kwargs["data"]
+    assert call.kwargs["files"] == [("image", ("image-0.png", b"i", "image/png"))]
     if provider == "azure_openai":
         assert call.args == ("https://example.openai.azure.com/openai/v1/images/edits",)
         assert call.kwargs["headers"]["api-key"] == "test-key"
-        assert call.kwargs["json"]["model"] == "image-production"
+        assert call.kwargs["data"]["model"] == "image-production"
     else:
         assert call.args == ("https://api.openai.com/v1/images/edits",)
         assert call.kwargs["headers"]["Authorization"] == "Bearer test-key"
-        assert call.kwargs["json"]["model"] == model_config.model_id
+        assert call.kwargs["data"]["model"] == model_config.model_id
     assert result.images[0].image.format == "webp"
+
+
+@pytest.mark.anyio
+async def test_gpt_image_edits_send_image_array_multipart_and_remote_url_json():
+    instance = adapter("gpt-image-2.6-sunburst")
+    client = AsyncMock()
+    client.__aenter__.return_value = client
+    client.post.return_value = httpx2.Response(
+        200, json={"data": [{"b64_json": "aW1hZ2U="}]}
+    )
+    with patch("app.llm.adapters.image.openai.httpx2.AsyncClient", return_value=client):
+        await instance.generate(
+            ImageGenerationRequest(
+                prompt="Blend both",
+                images=[
+                    ImageContent(base64="aQ==", format="png"),
+                    ImageContent(base64="ag==", format="jpeg"),
+                ],
+            )
+        )
+    multi_call = client.post.await_args
+    assert "Content-Type" not in multi_call.kwargs["headers"]
+    assert multi_call.kwargs["files"] == [
+        ("image[]", ("image-0.png", b"i", "image/png")),
+        ("image[]", ("image-1.jpeg", b"j", "image/jpeg")),
+    ]
+
+    with patch("app.llm.adapters.image.openai.httpx2.AsyncClient", return_value=client):
+        await instance.generate(
+            ImageGenerationRequest(
+                prompt="Edit remote",
+                images=[ImageContent(url="https://example.com/source.png")],
+            )
+        )
+    url_call = client.post.await_args
+    assert url_call.kwargs["headers"]["Content-Type"] == "application/json"
+    assert url_call.kwargs["json"]["images"] == [
+        {"image_url": "https://example.com/source.png"}
+    ]
 
 
 def test_responses_image_model_uses_new_quality_and_respects_actual_output_format():

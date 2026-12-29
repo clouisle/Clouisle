@@ -4,12 +4,16 @@ from unittest.mock import AsyncMock, patch
 from uuid import uuid4
 
 import pytest
-from pycrdt import Doc, XmlElement, XmlFragment
+from pycrdt import Doc, XmlElement, XmlFragment, XmlText
 
 from app.collab.bus import UPDATE_PREFIX, channel_for
 from app.collab.mentions import DOCUMENT_FRAGMENT
+from app.collab.schema import AGENT_MENTION_TAG
 from app.schemas.response import BusinessError
 from app.services.colsland_bot_doc_edit import (
+    _apply_json_find_replace,
+    _apply_yjs_attrs,
+    _yjs_inline_text_chunks,
     apply_operations_to_json,
     apply_operations_to_yjs,
     broadcast_yjs_update,
@@ -681,3 +685,507 @@ def test_media_and_table_blocks_json_and_yjs_round_trip():
     assert y_meta[e_ids[2]] == {"language": "python"}
     assert y_meta[e_ids[3]]["caption"] == "Cap"
     assert y_meta[e_ids[4]] == {"header_row": False}
+
+
+def test_inline_nodes_and_attrs_preserved_on_yjs_and_json_updates():
+    from pycrdt import XmlText
+
+    from app.services.colsland_bot_doc_edit import (
+        BlockSpec,
+        _yjs_attrs_for_spec,
+    )
+
+    # _yjs_attrs_for_spec populates default styling attrs for text blocks.
+    assert _yjs_attrs_for_spec(BlockSpec(type="paragraph", text="hi")) == {
+        "textColor": "default",
+        "backgroundColor": "default",
+        "textAlignment": "left",
+    }
+
+    # --- JSON path: preserve inline nodes (link, mention, agentMention, mathInline) & props ---
+    json_blocks = [
+        {
+            "id": "j1",
+            "type": "paragraph",
+            "props": {
+                "textColor": "red",
+                "backgroundColor": "yellow",
+                "textAlignment": "center",
+                "customProp": "keep",
+            },
+            "content": [
+                {"type": "text", "text": "See ", "styles": {"bold": True}},
+                {
+                    "type": "link",
+                    "href": "https://example.com/docs",
+                    "content": [{"type": "text", "text": "old docs", "styles": {}}],
+                },
+                {"type": "text", "text": " with ", "styles": {}},
+                {
+                    "type": "mention",
+                    "props": {"userId": "u1", "label": "Alice"},
+                },
+                {"type": "text", "text": " and ", "styles": {}},
+                {
+                    "type": "agentMention",
+                    "props": {"agentName": "Bot"},
+                },
+                {"type": "text", "text": " for ", "styles": {}},
+                {
+                    "type": "mathInline",
+                    "props": {"latex": "x^2"},
+                },
+                {"type": "text", "text": " (old)", "styles": {}},
+            ],
+            "children": [],
+        },
+        {
+            "id": "j-embed",
+            "type": "embed",
+            "props": {
+                "url": "https://example.com",
+                "title": "Old",
+                "previewWidth": 640,
+                "previewHeight": 480,
+                "previewCentered": True,
+            },
+            "children": [],
+        },
+    ]
+
+    # Metadata/type-only update preserves content and merges props.
+    j_meta_upd, _ = apply_operations_to_json(
+        json_blocks,
+        [
+            {"op": "update_block", "block_id": "j1", "type": "heading", "level": 2},
+            {"op": "update_block", "block_id": "j-embed", "title": "New"},
+        ],
+    )
+    assert j_meta_upd[0]["type"] == "heading"
+    assert j_meta_upd[0]["props"]["level"] == 2
+    assert j_meta_upd[0]["props"]["textColor"] == "red"
+    assert j_meta_upd[0]["props"]["backgroundColor"] == "yellow"
+    assert j_meta_upd[0]["props"]["textAlignment"] == "center"
+    assert j_meta_upd[0]["props"]["customProp"] == "keep"
+    assert len(j_meta_upd[0]["content"]) == 9
+    assert j_meta_upd[0]["content"][1]["href"] == "https://example.com/docs"
+    assert j_meta_upd[0]["content"][3]["type"] == "mention"
+    assert j_meta_upd[0]["content"][5]["type"] == "agentMention"
+    assert j_meta_upd[0]["content"][7]["type"] == "mathInline"
+    assert j_meta_upd[1]["props"]["previewWidth"] == 640
+    assert j_meta_upd[1]["props"]["previewCentered"] is True
+    assert j_meta_upd[1]["props"]["title"] == "New"
+
+    # Partial find/replace edits inside link & text while preserving mention/math/styles.
+    j_replaced, _ = apply_operations_to_json(
+        json_blocks,
+        [
+            {
+                "op": "update_block",
+                "block_id": "j1",
+                "find": "old",
+                "replace": "new",
+                "replace_all_matches": True,
+            }
+        ],
+    )
+    content = j_replaced[0]["content"]
+    assert content[0]["styles"] == {"bold": True}
+    assert content[1]["type"] == "link"
+    assert content[1]["href"] == "https://example.com/docs"
+    assert content[1]["content"][0]["text"] == "new docs"
+    assert content[3]["type"] == "mention"
+    assert content[5]["type"] == "agentMention"
+    assert content[7]["type"] == "mathInline"
+    assert content[8]["text"] == " (new)"
+
+    # Mention/mathInline tokens are searchable in JSON find/replace.
+    with pytest.raises(BusinessError):
+        apply_operations_to_json(
+            json_blocks,
+            [
+                {
+                    "op": "update_block",
+                    "block_id": "j1",
+                    "find": "@Nobody",
+                    "replace": "X",
+                }
+            ],
+        )
+    j_math_replaced, _ = apply_operations_to_json(
+        json_blocks,
+        [
+            {
+                "op": "update_block",
+                "block_id": "j1",
+                "find": "$x^2$",
+                "replace": "y",
+            }
+        ],
+    )
+    assert any(item.get("type") == "mention" for item in j_math_replaced[0]["content"])
+    assert any(item.get("type") == "link" for item in j_math_replaced[0]["content"])
+    assert any(item.get("text") == "y" for item in j_math_replaced[0]["content"])
+
+    # --- Yjs path: preserve inline nodes, marks, attrs, and UTF-8 emoji/CJK offsets ---
+    doc = Doc()
+    root = doc.get(DOCUMENT_FRAGMENT, type=XmlFragment)
+    with doc.transaction():
+        group = XmlElement("blockGroup")
+        root.children.append(group)
+        container = XmlElement("blockContainer", attributes={"id": "y1"})
+        group.children.append(container)
+        p_el = XmlElement(
+            "paragraph",
+            attributes={
+                "textColor": "blue",
+                "textAlignment": "right",
+                "customAttr": "keep",
+            },
+        )
+        container.children.append(p_el)
+        t_lead = XmlText()
+        p_el.children.append(t_lead)
+        t_lead.insert(0, "你好 😀 old ", {"bold": True})
+        link_el = XmlElement("link", attributes={"href": "https://example.com/y"})
+        p_el.children.append(link_el)
+        link_el.children.append(XmlText("guide"))
+        p_el.children.append(XmlText(" "))
+        mention_el = XmlElement(
+            "mention",
+            attributes={"mentionId": "m1", "label": "Alice", "userId": "u1"},
+        )
+        p_el.children.append(mention_el)
+        p_el.children.append(XmlText(" "))
+        math_el = XmlElement("mathInline", attributes={"latex": "a+b"})
+        p_el.children.append(math_el)
+        p_el.children.append(XmlText(" old"))
+    seeded = doc.get_update()
+
+    # 1. Metadata/type-only update (paragraph -> heading level 2) preserves all inline nodes & attrs.
+    delta_meta, _, _ = apply_operations_to_yjs(
+        seeded,
+        [{"op": "update_block", "block_id": "y1", "type": "heading", "level": 2}],
+    )
+    d_meta = Doc()
+    d_meta.apply_update(seeded)
+    d_meta.apply_update(delta_meta)
+    h_el = (
+        d_meta.get(DOCUMENT_FRAGMENT, type=XmlFragment)
+        .children[0]
+        .children[0]
+        .children[0]
+    )
+    assert h_el.tag == "heading"
+    assert h_el.attributes["level"] == "2"
+    assert h_el.attributes["textColor"] == "blue"
+    assert h_el.attributes["textAlignment"] == "right"
+    assert h_el.attributes["customAttr"] == "keep"
+    child_tags = [c.tag for c in h_el.children if isinstance(c, XmlElement)]
+    assert child_tags == ["link", "mention", "mathInline"]
+    assert h_el.children[0].diff() == [("你好 😀 old ", {"bold": True})]
+
+    # 2. In-place find/replace with CJK + emoji preserves bold mark, link, mention, mathInline & attrs.
+    delta_find, _, _ = apply_operations_to_yjs(
+        seeded,
+        [
+            {
+                "op": "update_block",
+                "block_id": "y1",
+                "find": "old",
+                "replace": "new",
+                "replace_all_matches": True,
+            }
+        ],
+    )
+    d_find = Doc()
+    d_find.apply_update(seeded)
+    d_find.apply_update(delta_find)
+    p_after = (
+        d_find.get(DOCUMENT_FRAGMENT, type=XmlFragment)
+        .children[0]
+        .children[0]
+        .children[0]
+    )
+    assert p_after.tag == "paragraph"
+    assert p_after.attributes["textColor"] == "blue"
+    assert p_after.attributes["textAlignment"] == "right"
+    assert p_after.attributes["customAttr"] == "keep"
+    assert p_after.children[0].diff() == [("你好 😀 new ", {"bold": True})]
+    assert [c.tag for c in p_after.children if isinstance(c, XmlElement)] == [
+        "link",
+        "mention",
+        "mathInline",
+    ]
+    assert str(p_after.children[1].children[0]) == "guide"
+    assert p_after.children[1].attributes["href"] == "https://example.com/y"
+    assert p_after.children[3].attributes["label"] == "Alice"
+    assert p_after.children[5].attributes["latex"] == "a+b"
+    assert str(p_after.children[6]) == " new"
+
+
+def test_json_find_replace_inline_variants_and_cross_family_props():
+    initial = [
+        {
+            "id": "s1",
+            "type": "paragraph",
+            "props": {},
+            "content": "foo bar foo baz",
+            "children": [],
+        },
+        {
+            "id": "m1",
+            "type": "paragraph",
+            "props": {},
+            "content": [
+                {"type": "text", "text": "drop", "styles": {}},
+                "keep_me",
+                "erase",
+                {"type": "link", "href": "https://example.com", "content": "old_link"},
+                {"type": "mention", "props": {"label": "Bob"}},
+            ],
+            "children": [],
+        },
+        {
+            "id": "e1",
+            "type": "embed",
+            "props": {"url": "https://example.com/embed", "title": "Deck"},
+            "content": None,
+            "children": [],
+        },
+    ]
+
+    updated, count = apply_operations_to_json(
+        initial,
+        [
+            {"op": "update_block", "block_id": "s1", "find": "foo", "replace": "qux"},
+            {
+                "op": "update_block",
+                "block_id": "s1",
+                "find": "o",
+                "replace": "O",
+                "replace_all_matches": True,
+            },
+            {
+                "op": "update_block",
+                "block_id": "m1",
+                "find": "drop",
+                "replace": None,
+            },
+            {
+                "op": "update_block",
+                "block_id": "m1",
+                "find": "keep_me",
+                "replace": "kept",
+            },
+            {
+                "op": "update_block",
+                "block_id": "m1",
+                "find": "erase",
+                "replace": "",
+            },
+            {
+                "op": "update_block",
+                "block_id": "m1",
+                "find": "old_link",
+                "replace": "new_link",
+            },
+            {
+                "op": "update_block",
+                "block_id": "m1",
+                "find": "@Bob",
+                "replace": None,
+            },
+            {
+                "op": "update_block",
+                "block_id": "e1",
+                "type": "paragraph",
+                "text": "Converted from embed",
+            },
+        ],
+    )
+    assert count == 8
+
+    by_id = {b["id"]: b for b in updated}
+    assert by_id["s1"]["content"] == "qux bar fOO baz"
+    assert by_id["m1"]["content"] == [
+        "kept",
+        {"type": "link", "href": "https://example.com", "content": "new_link"},
+    ]
+    assert by_id["e1"]["type"] == "paragraph"
+    assert by_id["e1"]["props"] == {
+        "textColor": "default",
+        "backgroundColor": "default",
+        "textAlignment": "left",
+    }
+    assert by_id["e1"]["content"] == [
+        {"type": "text", "text": "Converted from embed", "styles": {}}
+    ]
+
+    # Non-list content falls back to a text node (or empty list when replacement is empty).
+    assert _apply_json_find_replace(None, "x", "filled", replace_all=False) == [
+        {"type": "text", "text": "filled", "styles": {}}
+    ]
+    assert _apply_json_find_replace(None, "x", "", replace_all=False) == []
+
+
+def test_yjs_inline_agent_mention_embed_atomic_replace_and_metadata_walk():
+    doc = Doc()
+    with doc.transaction():
+        root = doc.get(DOCUMENT_FRAGMENT, type=XmlFragment)
+        group = XmlElement("blockGroup")
+        root.children.append(group)
+        # Stray non-element node inside blockGroup should be ignored by metadata walker.
+        group.children.append(XmlText("stray"))
+
+        # Block 1: rich inline content (embedded object, agent mention, unknown tag, link, mention).
+        c1 = XmlElement("blockContainer", attributes={"id": "rich"})
+        group.children.append(c1)
+        p1 = XmlElement("paragraph", attributes={"textColor": "default"})
+        c1.children.append(p1)
+        t_embed = XmlText()
+        p1.children.append(t_embed)
+        t_embed.insert(0, "pre ")
+        t_embed.insert_embed(4, {"custom": 1}, {"mark": True})
+        t_embed.insert(5, " post ")
+        p1.children.append(
+            XmlElement(
+                AGENT_MENTION_TAG,
+                attributes={"agentId": "a1", "label": "HelperBot"},
+            )
+        )
+        p1.children.append(XmlText(" "))
+        p1.children.append(XmlElement("customInlineTag"))
+        link_el = XmlElement("link", attributes={"href": "https://example.com"})
+        p1.children.append(link_el)
+        link_el.children.append(XmlText("gone"))
+        p1.children.append(XmlText(" "))
+        p1.children.append(
+            XmlElement(
+                AGENT_MENTION_TAG,
+                attributes={"agentId": "a2", "agentName": "SecondBot"},
+            )
+        )
+
+        # Nested child block inside c1 to exercise nested blockGroup traversal.
+        nested_group = XmlElement("blockGroup")
+        c1.children.append(nested_group)
+        c_nested = XmlElement("blockContainer", attributes={"id": "nested_check"})
+        nested_group.children.append(c_nested)
+        c_nested.children.append(
+            XmlElement("checkListItem", attributes={"checked": "true"})
+        )
+        c_nested.children[0].children.append(XmlText("Done task"))
+
+        # Block 2: embed block for cross-family conversion to paragraph.
+        c2 = XmlElement("blockContainer", attributes={"id": "emb"})
+        group.children.append(c2)
+        c2.children.append(
+            XmlElement("embed", attributes={"url": "https://example.com", "title": "T"})
+        )
+
+        # Verify _apply_yjs_attrs removes stale keys not in merged mapping.
+        p1.attributes["staleKey"] = "remove-me"
+        _apply_yjs_attrs(p1, {"textColor": "default"})
+        assert "staleKey" not in p1.attributes
+
+    seeded = doc.get_update()
+
+    # Metadata extraction ignores stray XmlText and finds nested checkListItem.
+    meta = extract_block_metadata_from_yjs(seeded)
+    assert meta["nested_check"] == {"checked": True}
+    assert meta["emb"] == {"url": "https://example.com", "title": "T"}
+
+    # Fallback in _yjs_inline_text_chunks for text-like objects without callable diff.
+    class _PlainText:
+        diff = None
+
+        def __str__(self) -> str:
+            return "fallback"
+
+    assert _yjs_inline_text_chunks(_PlainText()) == [("fallback", None)]  # type: ignore[arg-type]
+
+    # Apply:
+    # 1. Replace @HelperBot with plain text (atomic replace with insert_text).
+    # 2. Delete "gone" inside link with replace=None (emptied link removed).
+    # 3. Delete @SecondBot with empty replacement (atomic delete without insert).
+    # 4. Change "rich" paragraph -> heading level 3 (restores embed chunk inside XmlText).
+    # 5. Update nested checkListItem text without specifying checked (keeps checked=true).
+    # 6. Convert embed -> paragraph (cross-family _merge_yjs_attrs returns defaults).
+    delta, _, applied = apply_operations_to_yjs(
+        seeded,
+        [
+            {
+                "op": "update_block",
+                "block_id": "rich",
+                "find": "@HelperBot",
+                "replace": "ReplacedBot",
+            },
+            {
+                "op": "update_block",
+                "block_id": "rich",
+                "find": "gone",
+                "replace": None,
+            },
+            {
+                "op": "update_block",
+                "block_id": "rich",
+                "find": "@SecondBot",
+                "replace": "",
+            },
+            {
+                "op": "update_block",
+                "block_id": "rich",
+                "type": "heading",
+                "level": 3,
+            },
+            {
+                "op": "update_block",
+                "block_id": "nested_check",
+                "text": "Still done",
+            },
+            {
+                "op": "update_block",
+                "block_id": "emb",
+                "type": "paragraph",
+                "text": "Plain now",
+            },
+        ],
+    )
+    assert applied == 6
+
+    after = Doc()
+    after.apply_update(seeded)
+    after.apply_update(delta)
+    after_state = after.get_update()
+
+    after_meta = extract_block_metadata_from_yjs(after_state)
+    assert after_meta["nested_check"] == {"checked": True}
+    assert "emb" not in after_meta
+
+    root_after = after.get(DOCUMENT_FRAGMENT, type=XmlFragment)
+    rich_container = root_after.children[0].children[1]
+    rich_el = rich_container.children[0]
+    assert rich_el.tag == "heading"
+    assert rich_el.attributes["level"] == "3"
+    # Link wrapper was emptied and removed; embedded dict object survived restore.
+    rich_tags = [c.tag for c in rich_el.children if isinstance(c, XmlElement)]
+    assert "link" not in rich_tags
+    assert AGENT_MENTION_TAG not in rich_tags
+    assert "customInlineTag" in rich_tags
+    assert any(
+        chunk == {"custom": 1}
+        for c in rich_el.children
+        if isinstance(c, XmlText)
+        for chunk, _ in c.diff()
+    )
+    assert any(
+        isinstance(chunk, str) and "ReplacedBot" in chunk
+        for c in rich_el.children
+        if isinstance(c, XmlText)
+        for chunk, _ in c.diff()
+    )
+    emb_el = root_after.children[0].children[2].children[0]
+    assert emb_el.tag == "paragraph"
+    assert "url" not in emb_el.attributes
+    assert str(emb_el.children[0]) == "Plain now"

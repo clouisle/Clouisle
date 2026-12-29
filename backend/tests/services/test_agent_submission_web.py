@@ -325,3 +325,32 @@ async def test_api_key_submission_binds_run_and_payload_identity(world):
     assert payload["tool_entrypoint"] == "api_key"
     assert payload["tool_entrypoint_id"] == str(key.id)
     assert world.published == []
+
+
+@pytest.mark.asyncio
+async def test_dispatch_run_forwards_payload_celery_queue(world, monkeypatch):
+    from app.tasks import agent as agent_tasks
+
+    submission = await agent_submission.submit_chat_run(
+        world.agent.id,
+        ChatRequest(message="route me"),
+        (world.user, None),
+        mode=AgentRunMode.SEND,
+        defer_dispatch=True,
+    )
+    submission.payload["celery_queue"] = "bot_coordinator"
+
+    apply_async = MagicMock(return_value=SimpleNamespace(id="task-q-1"))
+    monkeypatch.setattr(agent_tasks.run_agent_task, "apply_async", apply_async)
+    monkeypatch.undo()
+    # Re-apply only apply_async patch so the real _publish runs.
+    monkeypatch.setattr(agent_tasks.run_agent_task, "apply_async", apply_async)
+
+    await agent_submission.dispatch_run(submission.payload, submission.run)
+
+    apply_async.assert_called_once_with(
+        args=(submission.payload,),
+        task_id=str(submission.run.id),
+        queue="bot_coordinator",
+    )
+    assert submission.run.celery_task_id == "task-q-1"

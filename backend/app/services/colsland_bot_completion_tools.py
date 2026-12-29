@@ -534,7 +534,14 @@ async def _exec_list_kb_shares(
     kb_id = _parse_uuid(args.get("kb_id"), field_name="kb_id")
     limit = _clamp_int(args.get("limit"), default=50, minimum=1, maximum=100)
     offset = _clamp_int(args.get("offset"), default=0, minimum=0, maximum=100_000)
-    kb = await kb_api.check_kb_access(kb_id, ctx.user)
+    kb = await KnowledgeBase.filter(id=kb_id).first()
+    if kb is None:
+        raise BusinessError(
+            code=ResponseCode.KB_NOT_FOUND,
+            msg_key="kb_not_found",
+            status_code=404,
+        )
+    await check_team_access(kb.team_id, ctx.user)
     query = KnowledgeBaseShare.filter(knowledge_base_id=kb.id).prefetch_related(
         "shared_with_team"
     )

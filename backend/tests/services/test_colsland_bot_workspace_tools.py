@@ -2633,3 +2633,847 @@ async def test_project_lifecycle_create_update_and_delete_approval():
         assert "before" in (audit.changes or {})
     finally:
         await Tortoise.close_connections()
+
+
+@pytest.mark.anyio
+async def test_colsland_bot_history_cursor_json_concurrency_and_yjs_atomicity():
+    await _init_db()
+    try:
+        alice = await _create_user(
+            "alice_c2", permissions=("project:read", "project:update")
+        )
+        team = await Team.create(id=uuid4(), name="Team C2")
+        await TeamMember.create(id=uuid4(), team=team, user=alice, role="admin")
+        project = await Project.create(
+            id=uuid4(), team=team, name="C2 Proj", created_by=alice
+        )
+        await ProjectMember.create(
+            id=uuid4(), project=project, user=alice, role="owner"
+        )
+        _, alice_bot = await ensure_colsland_bot(alice)
+
+        # 1. History pagination returns sessions_data["next_before_id"] (not start_update_id).
+        doc = await ProjectDocument.create(
+            id=uuid4(),
+            project=project,
+            title="Doc C2",
+            content=[
+                {
+                    "id": "b1",
+                    "type": "paragraph",
+                    "props": {},
+                    "content": [{"type": "text", "text": "v0", "styles": {}}],
+                    "children": [],
+                }
+            ],
+            revision=0,
+            created_by=alice,
+            updated_by=alice,
+        )
+        fake_sessions_resp = {
+            "data": {
+                "items": [
+                    {
+                        "id": "s1",
+                        "author": {"username": "alice_c2"},
+                        "start_update_id": 10,
+                        "end_update_id": 25,
+                        "update_count": 3,
+                        "started_at": None,
+                        "ended_at": None,
+                        "status": "ended",
+                    }
+                ],
+                "has_more": True,
+                "next_before_id": 25,
+                "total_sessions": 2,
+                "latest_update_id": 30,
+            }
+        }
+        with (
+            patch(
+                "app.services.colsland_bot_workspace_tools.history_api.list_document_history_sessions",
+                new=AsyncMock(return_value=fake_sessions_resp),
+            ),
+            patch(
+                "app.services.colsland_bot_workspace_tools.history_api.list_version_markers",
+                new=AsyncMock(return_value={"data": []}),
+            ),
+        ):
+            hist = json.loads(
+                await chat_tools_api.execute_tool_call(
+                    "colsland_list_document_history",
+                    {"project_id": str(project.id), "document_id": str(doc.id)},
+                    agent=alice_bot,
+                    user=alice,
+                )
+            )
+        assert hist["has_more"] is True
+        assert hist["next_before_id"] == 25
+
+        # Fallback when next_before_id is absent uses end_update_id (not start_update_id).
+        fallback_resp = {
+            "data": {
+                "items": [
+                    {
+                        "id": "s1",
+                        "author": {"username": "alice_c2"},
+                        "start_update_id": 10,
+                        "end_update_id": 25,
+                        "update_count": 3,
+                        "started_at": None,
+                        "ended_at": None,
+                        "status": "ended",
+                    }
+                ],
+                "has_more": True,
+                "total_sessions": 2,
+                "latest_update_id": 30,
+            }
+        }
+        with (
+            patch(
+                "app.services.colsland_bot_workspace_tools.history_api.list_document_history_sessions",
+                new=AsyncMock(return_value=fallback_resp),
+            ),
+            patch(
+                "app.services.colsland_bot_workspace_tools.history_api.list_version_markers",
+                new=AsyncMock(return_value={"data": []}),
+            ),
+        ):
+            hist_fb = json.loads(
+                await chat_tools_api.execute_tool_call(
+                    "colsland_list_document_history",
+                    {"project_id": str(project.id), "document_id": str(doc.id)},
+                    agent=alice_bot,
+                    user=alice,
+                )
+            )
+        assert hist_fb["next_before_id"] == 25
+
+        # 2. JSON-mode edit enforces expected_update_id / strict_version and increments revision.
+        edit_1 = json.loads(
+            await chat_tools_api.execute_tool_call(
+                "colsland_edit_document",
+                {
+                    "project_id": str(project.id),
+                    "document_id": str(doc.id),
+                    "expected_update_id": 0,
+                    "strict_version": True,
+                    "operations": [{"op": "append", "paragraphs": ["v1"]}],
+                },
+                agent=alice_bot,
+                user=alice,
+            )
+        )
+        assert edit_1["mode"] == "json"
+        assert edit_1["previous_update_id"] == 0
+        assert edit_1["latest_update_id"] == 1
+        assert (await ProjectDocument.get(id=doc.id)).revision == 1
+
+        stale_strict = json.loads(
+            await chat_tools_api.execute_tool_call(
+                "colsland_edit_document",
+                {
+                    "project_id": str(project.id),
+                    "document_id": str(doc.id),
+                    "expected_update_id": 0,
+                    "strict_version": True,
+                    "operations": [{"op": "append", "paragraphs": ["stale"]}],
+                },
+                agent=alice_bot,
+                user=alice,
+            )
+        )
+        assert "error" in stale_strict
+        assert stale_strict["expected_update_id"] == 0
+        assert stale_strict["current_update_id"] == 1
+        assert stale_strict["current_revision"] == 1
+        assert (await ProjectDocument.get(id=doc.id)).revision == 1
+
+        stale_warn = json.loads(
+            await chat_tools_api.execute_tool_call(
+                "colsland_edit_document",
+                {
+                    "project_id": str(project.id),
+                    "document_id": str(doc.id),
+                    "expected_update_id": 0,
+                    "strict_version": False,
+                    "operations": [{"op": "append", "paragraphs": ["merged"]}],
+                },
+                agent=alice_bot,
+                user=alice,
+            )
+        )
+        assert stale_warn["concurrent_changes"]["detected"] is True
+        assert stale_warn["latest_update_id"] == 2
+        assert (await ProjectDocument.get(id=doc.id)).revision == 2
+
+        # 3. Yjs edit rolls back append_update if media recording fails in the same transaction.
+        from app.collab.protocol import YUpdateSource
+        from app.collab.store import append_update
+        from app.models.colsland import ProjectDocumentYUpdate
+        from app.services.colsland_bot_doc_edit import apply_operations_to_yjs
+
+        init_delta, _, _ = apply_operations_to_yjs(
+            b"", [{"op": "append", "paragraphs": ["Live 0"]}]
+        )
+        await append_update(
+            doc.id,
+            init_delta,
+            source=YUpdateSource.LOCAL_TRANSACTION,
+            author_id=alice.id,
+        )
+        updates_before = await ProjectDocumentYUpdate.filter(document_id=doc.id).count()
+        asset = await Asset.create(
+            id=uuid4(),
+            storage_key="projects/c2.png",
+            original_filename="c2.png",
+            display_filename="c2.png",
+            content_type="image/png",
+            size=10,
+            checksum="deadbeef",
+            source=AssetSource.UPLOAD,
+            team_id=team.id,
+            created_by_id=alice.id,
+        )
+        await ProjectAsset.create(
+            id=uuid4(),
+            project_id=project.id,
+            asset_id=asset.id,
+            added_by_id=alice.id,
+        )
+
+        with (
+            patch(
+                "app.services.colsland_bot_workspace_tools._record_yjs_document_media",
+                new=AsyncMock(side_effect=RuntimeError("media db error")),
+            ),
+            patch(
+                "app.services.colsland_bot_workspace_tools.broadcast_yjs_update",
+                new=AsyncMock(return_value=True),
+            ) as mock_bcast,
+        ):
+            failed_edit = json.loads(
+                await chat_tools_api.execute_tool_call(
+                    "colsland_edit_document",
+                    {
+                        "project_id": str(project.id),
+                        "document_id": str(doc.id),
+                        "title": "Should Rollback",
+                        "operations": [
+                            {
+                                "op": "append",
+                                "blocks": [
+                                    {"type": "image", "asset_id": str(asset.id)}
+                                ],
+                            }
+                        ],
+                    },
+                    agent=alice_bot,
+                    user=alice,
+                )
+            )
+            assert "error" in failed_edit
+            mock_bcast.assert_not_awaited()
+
+        assert (
+            await ProjectDocumentYUpdate.filter(document_id=doc.id).count()
+            == updates_before
+        )
+        assert (await ProjectDocument.get(id=doc.id)).title == "Doc C2"
+
+        # 4. Audit log failure after commit does NOT report the committed Yjs edit as failed.
+        with (
+            patch(
+                "app.services.colsland_bot_workspace_tools.AuditLogService.log",
+                new=AsyncMock(side_effect=RuntimeError("audit down")),
+            ),
+            patch(
+                "app.services.colsland_bot_workspace_tools.broadcast_yjs_update",
+                new=AsyncMock(return_value=True),
+            ) as mock_bcast_ok,
+        ):
+            ok_edit = json.loads(
+                await chat_tools_api.execute_tool_call(
+                    "colsland_edit_document",
+                    {
+                        "project_id": str(project.id),
+                        "document_id": str(doc.id),
+                        "title": "Committed Despite Audit",
+                        "operations": [{"op": "append", "paragraphs": ["Live 1"]}],
+                    },
+                    agent=alice_bot,
+                    user=alice,
+                )
+            )
+        assert "error" not in ok_edit
+        assert ok_edit["mode"] == "yjs"
+        assert ok_edit["title"] == "Committed Despite Audit"
+        assert ok_edit["broadcasted"] is True
+        mock_bcast_ok.assert_awaited_once()
+        assert (await ProjectDocument.get(id=doc.id)).title == "Committed Despite Audit"
+        assert (
+            await ProjectDocumentYUpdate.filter(document_id=doc.id).count()
+            == updates_before + 1
+        )
+    finally:
+        await Tortoise.close_connections()
+
+
+@pytest.mark.anyio
+async def test_workspace_tools_missing_edge_branches():
+    from datetime import timedelta
+
+    from app.core.timezone import now_utc
+    from app.models.asset import AssetScopeType
+    from app.models.colsland import (
+        ProjectAgent,
+        ProjectDocumentMedia,
+    )
+    from app.services.colsland_bot_platform_tools import BotPlatformToolContext
+    from app.services.colsland_bot_workspace_tools import (
+        _exec_edit_document,
+        _exec_remove_project_agent,
+        _exec_remove_project_member,
+        _prepare_delete_todo_approval,
+        _prepare_remove_project_member_approval,
+        _record_yjs_document_media,
+    )
+
+    await _init_db()
+    try:
+        owner = await _create_user(
+            "edge_owner", permissions=("project:read", "project:update")
+        )
+        member = await _create_user("edge_member", permissions=("project:read",))
+        outsider = await _create_user("edge_outsider", permissions=("project:read",))
+        _, owner_bot = await ensure_colsland_bot(owner)
+        _, member_bot = await ensure_colsland_bot(member)
+
+        team = await Team.create(
+            id=uuid4(),
+            name="Edge Team",
+            slug="edge-team",
+            owner_id=owner.id,
+        )
+        await TeamMember.create(
+            id=uuid4(), team_id=team.id, user_id=owner.id, role="owner"
+        )
+        await TeamMember.create(
+            id=uuid4(), team_id=team.id, user_id=member.id, role="member"
+        )
+        project = await Project.create(
+            id=uuid4(),
+            name="Edge Project",
+            team_id=team.id,
+            created_by_id=owner.id,
+        )
+        await ProjectMember.create(
+            id=uuid4(),
+            project_id=project.id,
+            user_id=owner.id,
+            role="owner",
+            added_by_id=owner.id,
+        )
+
+        # 1. _record_yjs_document_media skips invalid UUIDs and deduplicates repeated asset_ids.
+        asset = await Asset.create(
+            id=uuid4(),
+            storage_key="projects/edge.png",
+            original_filename="edge.png",
+            display_filename="edge.png",
+            content_type="image/png",
+            size=10,
+            checksum="abc123",
+            source=AssetSource.UPLOAD,
+            team_id=team.id,
+            created_by_id=owner.id,
+        )
+        doc_live = await ProjectDocument.create(
+            id=uuid4(),
+            project_id=project.id,
+            title="Live Edge Doc",
+            content=[],
+            revision=0,
+            created_by_id=owner.id,
+        )
+        await _record_yjs_document_media(
+            doc_live.id,
+            project.id,
+            {
+                "bad": {"asset_id": "not-a-uuid"},
+                "first": {"asset_id": str(asset.id)},
+                "dup": {"asset_id": str(asset.id)},
+            },
+        )
+        assert (
+            await ProjectDocumentMedia.filter(
+                document_id=doc_live.id, asset_id=asset.id
+            ).count()
+            == 1
+        )
+
+        # 2. _prepare_delete_todo_approval:
+        #    - assignee (not creator) can read project todo but is denied delete
+        #    - when todo.team_id is None, team_id falls back to project.team_id
+        await ProjectMember.create(
+            id=uuid4(),
+            project_id=project.id,
+            user_id=outsider.id,
+            role="viewer",
+            added_by_id=owner.id,
+        )
+        proj_todo = await Todo.create(
+            id=uuid4(),
+            title="Assigned Task",
+            status="todo",
+            project_id=project.id,
+            team_id=None,
+            created_by_id=owner.id,
+            assignee_id=outsider.id,
+        )
+        owner_ctx = BotPlatformToolContext(user=owner, agent=owner_bot)
+        outsider_ctx = BotPlatformToolContext(user=outsider, agent=member_bot)
+        unassigned_ctx = BotPlatformToolContext(user=member, agent=member_bot)
+        with pytest.raises(BusinessError) as unreadable_exc:
+            await _prepare_delete_todo_approval(
+                {"todo_id": str(proj_todo.id)}, unassigned_ctx
+            )
+        assert unreadable_exc.value.status_code == 403
+
+        with pytest.raises(BusinessError) as exc_info:
+            await _prepare_delete_todo_approval(
+                {"todo_id": str(proj_todo.id)}, outsider_ctx
+            )
+        assert exc_info.value.status_code == 403
+
+        plan = await _prepare_delete_todo_approval(
+            {"todo_id": str(proj_todo.id)}, owner_ctx
+        )
+        assert plan.team_id == team.id
+
+        # 3. colsland_search_documents: early break at offset+limit+1 and re-raising non-NOT_READY errors.
+        for i in range(4):
+            await ProjectDocument.create(
+                id=uuid4(),
+                project_id=project.id,
+                title=f"Needle Doc {i}",
+                content=_make_doc_blocks([f"needle {i}"]),
+                revision=1,
+                created_by_id=owner.id,
+            )
+        search_res = json.loads(
+            await chat_tools_api.execute_tool_call(
+                "colsland_search_documents",
+                {
+                    "project_id": str(project.id),
+                    "query": "Needle Doc",
+                    "limit": 1,
+                    "offset": 0,
+                },
+                agent=owner_bot,
+                user=owner,
+            )
+        )
+        assert len(search_res["matches"]) == 1
+        assert search_res["has_more"] is True
+
+        no_title_doc = await ProjectDocument.create(
+            id=uuid4(),
+            project_id=project.id,
+            title="Unrelated Heading",
+            content=_make_doc_blocks(["body"]),
+            revision=1,
+            created_by_id=owner.id,
+        )
+        await ProjectDocument.filter(id__not=no_title_doc.id).delete()
+        with patch(
+            "app.services.colsland_bot_workspace_tools._load_document_blocks",
+            new=AsyncMock(
+                side_effect=BusinessError(
+                    code=ResponseCode.INTERNAL_ERROR,
+                    msg_key="internal_error",
+                    status_code=500,
+                )
+            ),
+        ):
+            err_search = json.loads(
+                await chat_tools_api.execute_tool_call(
+                    "colsland_search_documents",
+                    {"project_id": str(project.id), "query": "missing-in-title"},
+                    agent=owner_bot,
+                    user=owner,
+                )
+            )
+            assert "error" in err_search
+
+        # 4. colsland_edit_document: soft-deleted folder -> 404, Yjs update 0 rows -> 404,
+        #    JSON update 0 rows -> 409, title-only update 0 rows -> 404.
+        deleted_folder = await ProjectAssetFolder.create(
+            id=uuid4(),
+            project_id=project.id,
+            name="Deleted Folder",
+            deleted_at=now_utc(),
+            created_by_id=owner.id,
+        )
+        orphaned_doc = await ProjectDocument.create(
+            id=uuid4(),
+            project_id=project.id,
+            folder_id=deleted_folder.id,
+            title="Orphaned",
+            content=_make_doc_blocks(["hi"]),
+            revision=1,
+            created_by_id=owner.id,
+        )
+        with pytest.raises(BusinessError) as orphan_exc:
+            await _exec_edit_document(
+                {
+                    "project_id": str(project.id),
+                    "document_id": str(orphaned_doc.id),
+                    "title": "New Title",
+                },
+                owner_ctx,
+            )
+        assert orphan_exc.value.code == ResponseCode.PROJECT_DOCUMENT_NOT_FOUND
+
+        # Folder deleted between initial lookup and select_for_update lock -> 404 inside tx.
+        live_folder = await ProjectAssetFolder.create(
+            id=uuid4(),
+            project_id=project.id,
+            name="Racing Folder",
+            created_by_id=owner.id,
+        )
+        racing_doc = await ProjectDocument.create(
+            id=uuid4(),
+            project_id=project.id,
+            folder_id=live_folder.id,
+            title="Racing",
+            content=_make_doc_blocks(["hi"]),
+            revision=1,
+            created_by_id=owner.id,
+        )
+
+        class _FalseExistsQuery:
+            def using_db(self, _conn):
+                return self
+
+            async def exists(self):
+                return False
+
+        orig_folder_filter = ProjectAssetFolder.filter
+        with patch.object(ProjectAssetFolder, "filter") as mock_folder_filter:
+            mock_folder_filter.side_effect = lambda *a, **kw: (
+                _FalseExistsQuery()
+                if kw.get("id") == live_folder.id
+                else orig_folder_filter(*a, **kw)
+            )
+            with pytest.raises(BusinessError) as race_exc:
+                await _exec_edit_document(
+                    {
+                        "project_id": str(project.id),
+                        "document_id": str(racing_doc.id),
+                        "title": "New Title",
+                    },
+                    owner_ctx,
+                )
+            assert race_exc.value.code == ResponseCode.PROJECT_DOCUMENT_NOT_FOUND
+
+        # Yjs doc update returns 0 rows -> 404.
+        yjs_doc = await ProjectDocument.create(
+            id=uuid4(),
+            project_id=project.id,
+            title="Yjs Doc",
+            content=[],
+            revision=0,
+            created_by_id=owner.id,
+        )
+        from pycrdt import Doc, XmlElement, XmlFragment
+
+        ydoc = Doc()
+        with ydoc.transaction():
+            root = ydoc.get("document", type=XmlFragment)
+            root.children.append(XmlElement("blockGroup"))
+
+        class _ZeroUpdateQuery:
+            def using_db(self, _conn):
+                return self
+
+            async def update(self, **_kwargs):
+                return 0
+
+        orig_filter = ProjectDocument.filter
+        with (
+            patch(
+                "app.services.colsland_bot_workspace_tools.documents_api._document_has_authoritative_state",
+                new=AsyncMock(return_value=True),
+            ),
+            patch(
+                "app.services.colsland_bot_workspace_tools.build_state",
+                new=AsyncMock(return_value=(ydoc.get_update(), 1)),
+            ),
+            patch(
+                "app.services.colsland_bot_workspace_tools.append_update",
+                new=AsyncMock(return_value=None),
+            ),
+            patch.object(ProjectDocument, "filter") as mock_filter,
+        ):
+
+            def _yjs_filter(*args, **kwargs):
+                if list(kwargs.keys()) == ["id"] and kwargs["id"] == yjs_doc.id:
+                    return _ZeroUpdateQuery()
+                return orig_filter(*args, **kwargs)
+
+            mock_filter.side_effect = _yjs_filter
+            with pytest.raises(BusinessError) as yjs_zero_exc:
+                await _exec_edit_document(
+                    {
+                        "project_id": str(project.id),
+                        "document_id": str(yjs_doc.id),
+                        "operations": [{"op": "append", "paragraphs": ["p1"]}],
+                    },
+                    owner_ctx,
+                )
+            assert yjs_zero_exc.value.code == ResponseCode.PROJECT_DOCUMENT_NOT_FOUND
+
+            # Title-only update returns 0 rows -> 404.
+            with pytest.raises(BusinessError) as title_zero_exc:
+                await _exec_edit_document(
+                    {
+                        "project_id": str(project.id),
+                        "document_id": str(yjs_doc.id),
+                        "title": "Renamed",
+                    },
+                    owner_ctx,
+                )
+            assert title_zero_exc.value.code == ResponseCode.PROJECT_DOCUMENT_NOT_FOUND
+
+        # JSON optimistic-lock update returns 0 rows -> 409 conflict.
+        json_doc = await ProjectDocument.create(
+            id=uuid4(),
+            project_id=project.id,
+            title="Json Doc",
+            content=_make_doc_blocks(["one"]),
+            revision=1,
+            created_by_id=owner.id,
+        )
+        with (
+            patch(
+                "app.services.colsland_bot_workspace_tools.documents_api._document_has_authoritative_state",
+                new=AsyncMock(return_value=False),
+            ),
+            patch.object(
+                ProjectDocument,
+                "filter",
+                wraps=ProjectDocument.filter,
+            ) as mock_jfilter,
+        ):
+
+            def _json_filter(*args, **kwargs):
+                if set(kwargs.keys()) == {"id", "revision"}:
+                    return _ZeroUpdateQuery()
+                return orig_filter(*args, **kwargs)
+
+            mock_jfilter.side_effect = _json_filter
+            with pytest.raises(BusinessError) as json_conflict_exc:
+                await _exec_edit_document(
+                    {
+                        "project_id": str(project.id),
+                        "document_id": str(json_doc.id),
+                        "operations": [{"op": "append", "paragraphs": ["two"]}],
+                    },
+                    owner_ctx,
+                )
+            assert (
+                json_conflict_exc.value.code == ResponseCode.PROJECT_DOCUMENT_CONFLICT
+            )
+
+        # 5. colsland_create_document_version accepts explicit through_update_id.
+        fake_marker = {
+            "id": uuid4(),
+            "document_id": json_doc.id,
+            "name": "v1",
+            "through_update_id": 2,
+            "checkpoint_id": None,
+            "created_at": now_utc(),
+        }
+        with patch(
+            "app.services.colsland_bot_workspace_tools.history_api.create_version_marker",
+            new=AsyncMock(return_value={"data": fake_marker}),
+        ) as mock_marker:
+            ver_res = json.loads(
+                await chat_tools_api.execute_tool_call(
+                    "colsland_create_document_version",
+                    {
+                        "project_id": str(project.id),
+                        "document_id": str(json_doc.id),
+                        "name": "v1",
+                        "through_update_id": 2,
+                    },
+                    agent=owner_bot,
+                    user=owner,
+                )
+            )
+        assert ver_res["through_update_id"] == 2
+        assert mock_marker.await_args.kwargs["body"].through_update_id == 2
+
+        # 6. colsland_add_project_asset: workflow_run scope + sandbox export errors.
+        run_id = uuid4()
+        wf_ctx = BotPlatformToolContext(
+            user=owner,
+            agent=owner_bot,
+            workflow_run_id=str(run_id),
+            session_id="sess-edge",
+        )
+        from app.services.colsland_bot_workspace_tools import _exec_add_project_asset
+
+        # Invalid sandbox_path -> VALIDATION_ERROR.
+        with pytest.raises(BusinessError) as bad_path_exc:
+            await _exec_add_project_asset(
+                {"project_id": str(project.id), "sandbox_path": "../secret.png"},
+                wf_ctx,
+            )
+        assert bad_path_exc.value.code == ResponseCode.VALIDATION_ERROR
+
+        # Sandbox export failure -> 404.
+        with patch(
+            "app.services.sandbox.gateway.sandbox_gateway.submit_and_wait",
+            new=AsyncMock(
+                return_value=SimpleNamespace(success=False, error="boom", artifacts=[])
+            ),
+        ):
+            with pytest.raises(BusinessError) as fail_exp_exc:
+                await _exec_add_project_asset(
+                    {"project_id": str(project.id), "sandbox_path": "/workspace/a.png"},
+                    wf_ctx,
+                )
+            assert fail_exp_exc.value.status_code == 404
+
+        # Sandbox export success without asset_ref -> 404.
+        with patch(
+            "app.services.sandbox.gateway.sandbox_gateway.submit_and_wait",
+            new=AsyncMock(
+                return_value=SimpleNamespace(
+                    success=True,
+                    error=None,
+                    artifacts=[SimpleNamespace(asset_ref=None)],
+                )
+            ),
+        ):
+            with pytest.raises(BusinessError) as no_ref_exc:
+                await _exec_add_project_asset(
+                    {"project_id": str(project.id), "sandbox_path": "/workspace/b.png"},
+                    wf_ctx,
+                )
+            assert no_ref_exc.value.status_code == 404
+
+        # Workflow run scope passes AssetScopeType.WORKFLOW_RUN to asset resolver.
+        with (
+            patch(
+                "app.services.asset_access.resolve_authorized_asset_ref",
+                new=AsyncMock(
+                    side_effect=BusinessError(
+                        code=ResponseCode.NOT_FOUND,
+                        msg_key="not_found",
+                        status_code=404,
+                    )
+                ),
+            ) as mock_resolve,
+        ):
+            with pytest.raises(BusinessError):
+                await _exec_add_project_asset(
+                    {"project_id": str(project.id), "asset_ref": "abcd"},
+                    wf_ctx,
+                )
+            assert (
+                mock_resolve.await_args.kwargs["scope_type"]
+                == AssetScopeType.WORKFLOW_RUN
+            )
+            assert mock_resolve.await_args.kwargs["scope_id"] == run_id
+
+        # 7. colsland_update_project: future updated_at bumped + no expected_updated_at.
+        future_ts = now_utc() + timedelta(days=2)
+        await Project.filter(id=project.id).update(updated_at=future_ts)
+        upd_proj = json.loads(
+            await chat_tools_api.execute_tool_call(
+                "colsland_update_project",
+                {
+                    "project_id": str(project.id),
+                    "description": "Updated without lock",
+                },
+                agent=owner_bot,
+                user=owner,
+            )
+        )
+        assert upd_proj["success"] is True
+        assert upd_proj["changed"] == ["description"]
+        reloaded = await Project.get(id=project.id)
+        assert reloaded.updated_at > future_ts
+
+        # 8. Project member & agent lifecycle branches:
+        #    add_project_members (new member + audit), update_project_member_role (change + audit),
+        #    _prepare_remove_project_member_approval (404 + last owner guard),
+        #    _exec_remove_project_agent (404).
+        add_m = json.loads(
+            await chat_tools_api.execute_tool_call(
+                "colsland_add_project_members",
+                {
+                    "project_id": str(project.id),
+                    "user_ids": [str(member.id)],
+                    "role": "viewer",
+                },
+                agent=owner_bot,
+                user=owner,
+            )
+        )
+        assert add_m["added_user_ids"] == [str(member.id)]
+        assert await AuditLog.filter(action="add_project_members").count() == 1
+
+        upd_m = json.loads(
+            await chat_tools_api.execute_tool_call(
+                "colsland_update_project_member_role",
+                {
+                    "project_id": str(project.id),
+                    "user_id": str(member.id),
+                    "role": "editor",
+                },
+                agent=owner_bot,
+                user=owner,
+            )
+        )
+        assert upd_m["old_role"] == "viewer"
+        assert upd_m["role"] == "editor"
+        assert await AuditLog.filter(action="update_project_member").count() == 1
+
+        with pytest.raises(BusinessError) as missing_mem_exc:
+            await _prepare_remove_project_member_approval(
+                {"project_id": str(project.id), "user_id": str(uuid4())}, owner_ctx
+            )
+        assert missing_mem_exc.value.status_code == 404
+
+        with pytest.raises(BusinessError) as last_owner_exc:
+            await _prepare_remove_project_member_approval(
+                {"project_id": str(project.id), "user_id": str(owner.id)}, owner_ctx
+            )
+        assert last_owner_exc.value.code == ResponseCode.PROJECT_LAST_OWNER
+
+        with pytest.raises(BusinessError) as exec_missing_mem_exc:
+            await _exec_remove_project_member(
+                {"project_id": str(project.id), "user_id": str(uuid4())}, owner_ctx
+            )
+        assert exec_missing_mem_exc.value.status_code == 404
+
+        with pytest.raises(BusinessError) as exec_last_owner_exc:
+            await _exec_remove_project_member(
+                {"project_id": str(project.id), "user_id": str(owner.id)}, owner_ctx
+            )
+        assert exec_last_owner_exc.value.code == ResponseCode.PROJECT_LAST_OWNER
+
+        with pytest.raises(BusinessError) as missing_agent_exc:
+            await _exec_remove_project_agent(
+                {"project_id": str(project.id), "agent_id": str(uuid4())}, owner_ctx
+            )
+        assert missing_agent_exc.value.status_code == 404
+        assert await ProjectAgent.filter(project_id=project.id).count() == 0
+    finally:
+        await Tortoise.close_connections()

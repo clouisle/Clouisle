@@ -109,7 +109,11 @@ class OpenAIImageAdapter(BaseImageAdapter):
             ]
             if supports_openai_custom_image_size(self.model_id):
                 payload.pop("input_fidelity", None)
-            if self.provider == "azure_openai" and not deployment:
+            use_multipart = (self.provider == "azure_openai" and not deployment) or all(
+                image.startswith("data:image/") and ";base64," in image
+                for image in images
+            )
+            if use_multipart:
                 request_body = self._azure_legacy_edit_body(payload, images)
                 headers.pop("Content-Type")
             else:

@@ -7,12 +7,14 @@ import secrets
 from typing import Any
 from uuid import UUID
 
+from tortoise.transactions import in_transaction
+
 from app.api.v1.admin.endpoints import models as admin_models_api
 from app.api.v1.admin.endpoints.roles import _reject_wildcard_for_non_superuser
 from app.core import security
 from app.models.model import Model, TeamModel
 from app.models.site_setting import SiteSetting
-from app.models.user import Permission, Role, Team, User
+from app.models.user import Permission, Role, Team, TeamMember, User
 from app.schemas.model import (
     ModelCreate,
     ModelProvider,
@@ -988,6 +990,22 @@ async def _validate_update_user(
             _reject_wildcard_for_non_superuser(
                 [p.code for p in role.permissions], ctx.user
             )
+        has_team_manage_permission = any(
+            permission.code in {"team:manage", "*"}
+            for role in roles
+            for permission in role.permissions
+        )
+        is_team_administrator = await TeamMember.filter(
+            user=target,
+            role__in=["owner", "admin"],
+        ).exists()
+        if is_team_administrator and not has_team_manage_permission:
+            raise BusinessError(
+                code=ResponseCode.PERMISSION_DENIED,
+                msg_key="operation_not_permitted",
+                status_code=403,
+                permission="team:manage",
+            )
     return target, updates, roles
 
 
@@ -995,18 +1013,18 @@ async def _exec_update_user(args: dict[str, Any], ctx: BotPlatformToolContext) -
     target, updates, roles = await _validate_update_user(args, ctx)
     audit_before = AuditLogService.snapshot(target, "user")
     changed = list(updates.keys())
-    for field, val in updates.items():
-        setattr(target, field, val)
-    if changed:
-        await target.save()
-
     role_names_out: list[str] | None = None
-    if roles is not None:
-        await target.roles.clear()
-        for role in roles:
-            await target.roles.add(role)
-        role_names_out = [r.name for r in roles]
-        changed.append("roles")
+    async with in_transaction() as connection:
+        for field, val in updates.items():
+            setattr(target, field, val)
+        if changed:
+            await target.save(using_db=connection)
+        if roles is not None:
+            await target.roles.clear(using_db=connection)
+            if roles:
+                await target.roles.add(*roles, using_db=connection)
+            role_names_out = [r.name for r in roles]
+            changed.append("roles")
 
     await target.fetch_related("roles")
     await AuditLogService.log(
@@ -1073,8 +1091,8 @@ async def _load_deletable_user(
         )
     if target.is_superuser:
         raise BusinessError(
-            code=ResponseCode.CANNOT_DEACTIVATE_SUPERUSER,
-            msg_key="cannot_deactivate_superuser",
+            code=ResponseCode.CANNOT_DELETE_SUPERUSER,
+            msg_key="cannot_delete_superuser",
         )
     return target
 
@@ -1108,6 +1126,9 @@ async def _exec_delete_user(args: dict[str, Any], ctx: BotPlatformToolContext) -
         changes=AuditLogService.build_changes(audit_before, {}),
         metadata={"source": "colsland_bot"},
     )
+    from app.services.colsland_bot import delete_user_colsland_bot
+
+    await delete_user_colsland_bot(target.id)
     await target.delete()
     return json.dumps(payload, ensure_ascii=False)
 
@@ -1264,12 +1285,12 @@ async def _exec_update_role(args: dict[str, Any], ctx: BotPlatformToolContext) -
     if "description" in args:
         role.description = args["description"]
         changed.append("description")
-    if changed:
-        await role.save()
+
+    resolved_perms: list[Permission] | None = None
     if "permissions" in args and isinstance(args["permissions"], list):
         perms = [str(p) for p in args["permissions"]]
         _reject_wildcard_for_non_superuser(perms, ctx.user)
-        await role.permissions.clear()
+        resolved_perms = []
         for perm_code in perms:
             perm = await Permission.filter(code=perm_code).first()
             if perm is None:
@@ -1278,8 +1299,17 @@ async def _exec_update_role(args: dict[str, Any], ctx: BotPlatformToolContext) -
                     msg_key="permission_code_not_found",
                     perm_code=perm_code,
                 )
-            await role.permissions.add(perm)
+            resolved_perms.append(perm)
         changed.append("permissions")
+
+    async with in_transaction() as connection:
+        if any(field in changed for field in ("name", "description")):
+            await role.save(using_db=connection)
+        if resolved_perms is not None:
+            await role.permissions.clear(using_db=connection)
+            if resolved_perms:
+                await role.permissions.add(*resolved_perms, using_db=connection)
+
     await role.fetch_related("permissions")
     await AuditLogService.log(
         user=ctx.user,

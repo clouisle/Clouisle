@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import timedelta
 import json
+import logging
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -85,6 +86,7 @@ from app.services.document_agent import (
 )
 
 GROUP_COLSLAND = "Colsland"
+logger = logging.getLogger(__name__)
 _TODO_DESC_MAX_CHARS = 240
 _SNIPPET_MAX_CHARS = 180
 _MAX_SEARCH_PROJECTS = 10
@@ -371,6 +373,8 @@ async def _record_yjs_document_media(
     document_id: UUID,
     project_id: UUID,
     resolved_assets: dict[str, dict[str, Any]],
+    *,
+    using_db: Any = None,
 ) -> None:
     """Keep ProjectDocumentMedia usage tracking updated after Yjs media edits."""
     seen_ids: set[UUID] = set()
@@ -387,6 +391,7 @@ async def _record_yjs_document_media(
             project_id=project_id,
             asset_id=aid,
             defaults={"id": uuid4()},
+            using_db=using_db,
         )
 
 
@@ -1607,6 +1612,8 @@ async def _exec_edit_document(
     latest_update_id: int | None = None
     broadcasted = False
     concurrent_changes: dict[str, Any] | None = None
+    delta: bytes | None = None
+    resolved_assets: dict[str, dict[str, Any]] = {}
 
     if has_ops:
         assert isinstance(operations, list)
@@ -1614,87 +1621,209 @@ async def _exec_edit_document(
         resolved_assets = (
             await _resolve_project_media_assets(project_id, ref_ids) if ref_ids else {}
         )
-        if await documents_api._document_has_authoritative_state(document.id):
-            state, update_id = await build_state(document.id)
-            if update_id is None:
-                raise BusinessError(
-                    code=ResponseCode.PROJECT_DOCUMENT_NOT_READY,
-                    msg_key="project_document_not_ready",
-                    status_code=409,
+
+    async with in_transaction() as connection:
+        # Lock only the ProjectDocument row (avoid FOR UPDATE on LEFT JOIN in Postgres).
+        locked_doc = (
+            await ProjectDocument.filter(
+                id=document_id,
+                project_id=project_id,
+                deleted_at__isnull=True,
+            )
+            .using_db(connection)
+            .select_for_update()
+            .first()
+        )
+        locked_doc = documents_api._document_or_404(locked_doc)
+        if locked_doc.folder_id is not None:
+            folder_alive = (
+                await ProjectAssetFolder.filter(
+                    id=locked_doc.folder_id,
+                    deleted_at__isnull=True,
                 )
-            previous_update_id = update_id
-            total_blocks_before = len(blocks_from_yjs(state, include_agent_tasks=True))
-            if expected_update_id is not None and update_id > expected_update_id:
-                if strict_version:
+                .using_db(connection)
+                .exists()
+            )
+            if not folder_alive:
+                documents_api._document_or_404(None)
+        before_snap = {"title": locked_doc.title}
+        effective_title = new_title if new_title is not None else locked_doc.title
+
+        if has_ops:
+            assert isinstance(operations, list)
+            if await documents_api._document_has_authoritative_state(locked_doc.id):
+                state, update_id = await build_state(locked_doc.id)
+                if update_id is None:
+                    raise BusinessError(
+                        code=ResponseCode.PROJECT_DOCUMENT_NOT_READY,
+                        msg_key="project_document_not_ready",
+                        status_code=409,
+                    )
+                previous_update_id = update_id
+                total_blocks_before = len(
+                    blocks_from_yjs(state, include_agent_tasks=True)
+                )
+                if expected_update_id is not None and update_id > expected_update_id:
+                    if strict_version:
+                        raise BusinessError(
+                            code=ResponseCode.PROJECT_DOCUMENT_CONFLICT,
+                            msg_key="project_document_version_conflict",
+                            status_code=409,
+                            data={
+                                "expected_update_id": expected_update_id,
+                                "current_update_id": update_id,
+                                "total_blocks": total_blocks_before,
+                                "detail": "Document was modified concurrently; re-read before editing.",
+                            },
+                        )
+                    concurrent_changes = {
+                        "detected": True,
+                        "expected_update_id": expected_update_id,
+                        "previous_update_id": update_id,
+                        "warning": (
+                            "Document received concurrent edits since your last read. "
+                            "Your operations were applied safely to the latest state; "
+                            "re-read if you need to inspect other collaborators' changes."
+                        ),
+                    }
+                delta, total_blocks, applied_count = apply_operations_to_yjs(
+                    state, operations, resolved_assets=resolved_assets
+                )
+                await append_update(
+                    locked_doc.id,
+                    delta,
+                    source=YUpdateSource.LOCAL_TRANSACTION,
+                    author_id=ctx.user.id,
+                )
+                if resolved_assets:
+                    await _record_yjs_document_media(
+                        locked_doc.id,
+                        project_id,
+                        resolved_assets,
+                        using_db=connection,
+                    )
+                updated_rows = (
+                    await ProjectDocument.filter(id=locked_doc.id)
+                    .using_db(connection)
+                    .update(**update_fields)
+                )
+                if updated_rows == 0:
+                    raise BusinessError(
+                        code=ResponseCode.PROJECT_DOCUMENT_NOT_FOUND,
+                        msg_key="project_document_not_found",
+                        status_code=404,
+                    )
+                mode = "yjs"
+            else:
+                current_revision = int(locked_doc.revision or 0)
+                existing_json = locked_doc.content or []
+                total_blocks_before = len(existing_json)
+                if (
+                    expected_update_id is not None
+                    and current_revision > expected_update_id
+                ):
+                    if strict_version:
+                        raise BusinessError(
+                            code=ResponseCode.PROJECT_DOCUMENT_CONFLICT,
+                            msg_key="project_document_version_conflict",
+                            status_code=409,
+                            data={
+                                "expected_update_id": expected_update_id,
+                                "current_update_id": current_revision,
+                                "current_revision": current_revision,
+                                "total_blocks": total_blocks_before,
+                                "detail": "Document was modified concurrently; re-read before editing.",
+                            },
+                        )
+                    concurrent_changes = {
+                        "detected": True,
+                        "expected_update_id": expected_update_id,
+                        "previous_update_id": current_revision,
+                        "warning": (
+                            "Document received concurrent edits since your last read. "
+                            "Your operations were applied safely to the latest state; "
+                            "re-read if you need to inspect other collaborators' changes."
+                        ),
+                    }
+                new_content, applied_count = apply_operations_to_json(
+                    existing_json, operations, resolved_assets=resolved_assets
+                )
+                documents_api._validate_content_size(new_content)
+                previous_update_id = current_revision
+                latest_update_id = current_revision + 1
+                update_fields["content"] = new_content
+                update_fields["revision"] = latest_update_id
+                total_blocks = len(new_content)
+                updated_rows = (
+                    await ProjectDocument.filter(
+                        id=locked_doc.id,
+                        revision=current_revision,
+                    )
+                    .using_db(connection)
+                    .update(**update_fields)
+                )
+                if updated_rows == 0:
                     raise BusinessError(
                         code=ResponseCode.PROJECT_DOCUMENT_CONFLICT,
                         msg_key="project_document_version_conflict",
                         status_code=409,
                         data={
-                            "expected_update_id": expected_update_id,
-                            "current_update_id": update_id,
+                            "expected_update_id": (
+                                expected_update_id
+                                if expected_update_id is not None
+                                else current_revision
+                            ),
+                            "current_update_id": current_revision,
+                            "current_revision": current_revision,
                             "total_blocks": total_blocks_before,
                             "detail": "Document was modified concurrently; re-read before editing.",
                         },
                     )
-                concurrent_changes = {
-                    "detected": True,
-                    "expected_update_id": expected_update_id,
-                    "previous_update_id": update_id,
-                    "warning": (
-                        "Document received concurrent edits since your last read. "
-                        "Your operations were applied safely to the latest state; "
-                        "re-read if you need to inspect other collaborators' changes."
-                    ),
-                }
-            delta, total_blocks, applied_count = apply_operations_to_yjs(
-                state, operations, resolved_assets=resolved_assets
-            )
-            await append_update(
-                document.id,
-                delta,
-                source=YUpdateSource.LOCAL_TRANSACTION,
-                author_id=ctx.user.id,
-            )
-            if resolved_assets:
-                await _record_yjs_document_media(
-                    document.id, project_id, resolved_assets
-                )
-            _, latest_update_id = await build_state(document.id)
-            broadcasted = await broadcast_yjs_update(document.id, delta)
-            mode = "yjs"
+                await documents_api._sync_document_media(locked_doc, new_content)
+                mode = "json"
         else:
-            existing_json = document.content or []
-            total_blocks_before = len(existing_json)
-            new_content, applied_count = apply_operations_to_json(
-                existing_json, operations, resolved_assets=resolved_assets
+            updated_rows = (
+                await ProjectDocument.filter(id=locked_doc.id)
+                .using_db(connection)
+                .update(**update_fields)
             )
-            documents_api._validate_content_size(new_content)
-            update_fields["content"] = new_content
-            total_blocks = len(new_content)
-            mode = "json"
+            if updated_rows == 0:
+                raise BusinessError(
+                    code=ResponseCode.PROJECT_DOCUMENT_NOT_FOUND,
+                    msg_key="project_document_not_found",
+                    status_code=404,
+                )
 
-    await ProjectDocument.filter(id=document.id).update(**update_fields)
-    if mode == "json":
-        await documents_api._sync_document_media(document, update_fields["content"])
+    # Post-commit side effects: version lookup, live broadcast, and best-effort audit log.
+    if mode == "yjs" and delta is not None:
+        _, latest_update_id = await build_state(locked_doc.id)
+        broadcasted = await broadcast_yjs_update(locked_doc.id, delta)
+
     after_snap = {"title": effective_title}
-    await AuditLogService.log(
-        user=ctx.user,
-        action="update_project_document",
-        resource_type="project_document",
-        resource_id=document.id,
-        resource_name=effective_title,
-        operation="update",
-        status="success",
-        request=None,
-        changes=AuditLogService.build_changes(before_snap, after_snap),
-        metadata={
-            "project_id": str(access.project.id),
-            "mode": mode,
-            "operations_applied": applied_count,
-            "source": "colsland_bot",
-        },
-    )
+    try:
+        await AuditLogService.log(
+            user=ctx.user,
+            action="update_project_document",
+            resource_type="project_document",
+            resource_id=locked_doc.id,
+            resource_name=effective_title,
+            operation="update",
+            status="success",
+            request=None,
+            changes=AuditLogService.build_changes(before_snap, after_snap),
+            metadata={
+                "project_id": str(access.project.id),
+                "mode": mode,
+                "operations_applied": applied_count,
+                "source": "colsland_bot",
+            },
+        )
+    except Exception:
+        logger.warning(
+            "Failed to record audit log for committed document edit %s",
+            locked_doc.id,
+            exc_info=True,
+        )
     payload: dict[str, Any] = {
         "document_id": str(document.id),
         "project_id": str(access.project.id),
@@ -1911,7 +2040,13 @@ async def _exec_list_document_history(
         before_id is None and len(raw_sessions) < total_sessions
     )
     next_before_id = (
-        raw_sessions[-1].get("start_update_id") if has_more and raw_sessions else None
+        (
+            sessions_data.get("next_before_id")
+            if sessions_data.get("next_before_id") is not None
+            else (raw_sessions[-1].get("end_update_id") if raw_sessions else None)
+        )
+        if has_more
+        else None
     )
     return json.dumps(
         {

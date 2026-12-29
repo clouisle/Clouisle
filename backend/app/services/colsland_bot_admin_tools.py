@@ -998,6 +998,7 @@ async def _validate_site_settings_patch(
             )
         await site_settings_api._validate_setting_value(key, value, patch)
         rows[key] = setting
+    await site_settings_api._validate_storage_settings_update(patch)
     return patch, rows
 
 
@@ -1025,10 +1026,14 @@ async def _exec_update_site_settings(
         old_value = SiteSetting._convert_setting_value(
             setting.key, setting.value, setting.value_type
         )
-        setting.value = site_settings_api._setting_stored_str(
-            new_value, setting.value_type
+        await SiteSetting.set_value(
+            key=key,
+            value=new_value,
+            value_type=setting.value_type,
+            category=setting.category,
+            description=setting.description,
+            is_public=setting.is_public,
         )
-        await setting.save(update_fields=["value"])
         if key in site_settings_api.SENSITIVE_SETTING_KEYS:
             before[key] = "***"
             after[key] = "***"

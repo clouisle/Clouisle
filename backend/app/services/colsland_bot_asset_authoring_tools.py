@@ -7,15 +7,25 @@ import re
 from typing import Any
 from uuid import UUID
 
+from pydantic import ValidationError
 from tortoise.expressions import Q
 
 from app.api.deps import user_has_global_permission
-from app.api.team_access import check_team_access
+from app.api.team_access import check_team_access, check_team_permission
 from app.api.v1.endpoints import tools as tools_api
 from app.models.skill import Skill, SkillCategory, SkillSourceType
-from app.models.tool import CustomToolType, Tool, ToolCategory, ToolType, ToolVisibility
+from app.models.tool import (
+    CustomToolType,
+    Tool,
+    ToolCategory,
+    ToolShare,
+    ToolType,
+    ToolVisibility,
+)
 from app.models.user import TeamMember
 from app.schemas.response import BusinessError, ResponseCode
+from app.schemas.skill import SkillCreate
+from app.schemas.tool import CodeConfigSchema, HttpConfigSchema, ToolParameterSchema
 from app.services.audit_log import AuditLogService
 from app.services.colsland_bot_platform_tools import (
     BotPlatformApprovalPlan,
@@ -86,11 +96,56 @@ def _clean_optional_str(raw: Any) -> str | None:
     return stripped or None
 
 
+def _validate_tool_config(
+    schema_cls: Any, raw: Any, *, field_name: str
+) -> dict[str, Any]:
+    if not isinstance(raw, dict):
+        raise BusinessError(
+            code=ResponseCode.VALIDATION_ERROR,
+            msg_key="validation_error",
+            data={"field": field_name, "detail": "must be an object"},
+        )
+    if not raw:
+        return {}
+    try:
+        return schema_cls.model_validate(raw).model_dump(mode="json")
+    except ValidationError as exc:
+        raise BusinessError(
+            code=ResponseCode.VALIDATION_ERROR,
+            msg_key="validation_error",
+            data={"field": field_name, "detail": str(exc)},
+        ) from exc
+
+
+def _validate_tool_parameters(raw: Any) -> list[dict[str, Any]]:
+    if not isinstance(raw, list):
+        raise BusinessError(
+            code=ResponseCode.VALIDATION_ERROR,
+            msg_key="validation_error",
+            data={"field": "parameters", "detail": "must be an array"},
+        )
+    validated: list[dict[str, Any]] = []
+    for item in raw:
+        try:
+            validated.append(
+                ToolParameterSchema.model_validate(item).model_dump(mode="json")
+            )
+        except ValidationError as exc:
+            raise BusinessError(
+                code=ResponseCode.VALIDATION_ERROR,
+                msg_key="validation_error",
+                data={"field": "parameters", "detail": str(exc)},
+            ) from exc
+    return validated
+
+
 async def _load_editable_tool(
     tool_id: UUID,
     ctx: BotPlatformToolContext,
     *,
     require_custom: bool = False,
+    team_permission: str | None = None,
+    require_team_admin: bool = False,
 ) -> Tool:
     tool = await Tool.get_or_none(id=tool_id)
     if tool is None:
@@ -99,7 +154,18 @@ async def _load_editable_tool(
             msg_key="tool_not_found",
             status_code=404,
         )
-    await tools_api.check_tool_access(tool, ctx.user, require_write=True)
+    if require_team_admin:
+        if team_permission:
+            await check_team_permission(
+                tool.team_id, ctx.user, team_permission, require_team_admin=True
+            )
+        else:
+            await check_team_access(tool.team_id, ctx.user, require_admin=True)
+        await tools_api.check_tool_access(tool, ctx.user, require_write=True)
+    else:
+        await tools_api.check_tool_access(tool, ctx.user, require_write=True)
+        if team_permission:
+            await check_team_permission(tool.team_id, ctx.user, team_permission)
     if require_custom and _enum_str(tool.type) != ToolType.CUSTOM.value:
         raise BusinessError(
             code=ResponseCode.BAD_REQUEST,
@@ -260,6 +326,10 @@ async def _exec_list_tools_and_skills(
         tq = Tool.filter(type=ToolType.CUSTOM)
         if allowed_team_ids is not None:
             tq = tq.filter(team_id__in=allowed_team_ids)
+        if not getattr(ctx.user, "is_superuser", False):
+            tq = tq.filter(
+                Q(visibility=ToolVisibility.TEAM) | Q(created_by_id=ctx.user.id)
+            )
         if enabled_only:
             tq = tq.filter(is_enabled=True)
         if search:
@@ -499,13 +569,23 @@ async def _exec_create_custom_tool(
         )
 
     http_config = (
-        args.get("http_config") if isinstance(args.get("http_config"), dict) else {}
+        _validate_tool_config(
+            HttpConfigSchema, args["http_config"], field_name="http_config"
+        )
+        if args.get("http_config") is not None
+        else {}
     )
     code_config = (
-        args.get("code_config") if isinstance(args.get("code_config"), dict) else {}
+        _validate_tool_config(
+            CodeConfigSchema, args["code_config"], field_name="code_config"
+        )
+        if args.get("code_config") is not None
+        else {}
     )
     parameters = (
-        args.get("parameters") if isinstance(args.get("parameters"), list) else []
+        _validate_tool_parameters(args["parameters"])
+        if args.get("parameters") is not None
+        else []
     )
 
     enforce_tool_secret_contract(http_config=http_config)
@@ -594,7 +674,9 @@ async def _exec_update_custom_tool(
     args: dict[str, Any], ctx: BotPlatformToolContext
 ) -> str:
     tool_id = _parse_uuid(args.get("tool_id"), field_name="tool_id")
-    tool = await _load_editable_tool(tool_id, ctx, require_custom=True)
+    tool = await _load_editable_tool(
+        tool_id, ctx, require_custom=True, team_permission="tool:update"
+    )
     audit_before = AuditLogService.snapshot(tool, "tool")
     changed: list[str] = []
 
@@ -620,17 +702,28 @@ async def _exec_update_custom_tool(
                     "allowed": sorted(_VALID_TOOL_VISIBILITIES),
                 },
             )
-        tool.visibility = ToolVisibility(vis)
+        new_vis = ToolVisibility(vis)
+        if (
+            new_vis == ToolVisibility.PRIVATE
+            and tools_api._tool_visibility(tool) != ToolVisibility.PRIVATE
+        ):
+            await ToolShare.filter(tool_id=tool.id).delete()
+        tool.visibility = new_vis
         changed.append("visibility")
-    if "http_config" in args and isinstance(args["http_config"], dict):
-        enforce_tool_secret_contract(http_config=args["http_config"])
-        tool.http_config = args["http_config"]
+    if "http_config" in args and args["http_config"] is not None:
+        validated_http = _validate_tool_config(
+            HttpConfigSchema, args["http_config"], field_name="http_config"
+        )
+        enforce_tool_secret_contract(http_config=validated_http)
+        tool.http_config = validated_http
         changed.append("http_config")
-    if "code_config" in args and isinstance(args["code_config"], dict):
-        tool.code_config = args["code_config"]
+    if "code_config" in args and args["code_config"] is not None:
+        tool.code_config = _validate_tool_config(
+            CodeConfigSchema, args["code_config"], field_name="code_config"
+        )
         changed.append("code_config")
-    if "parameters" in args and isinstance(args["parameters"], list):
-        tool.parameters = args["parameters"]
+    if "parameters" in args and args["parameters"] is not None:
+        tool.parameters = _validate_tool_parameters(args["parameters"])
         changed.append("parameters")
 
     if changed:
@@ -692,7 +785,7 @@ async def _prepare_toggle_tool_approval(
             msg_key="validation_error",
             data={"field": "is_enabled", "detail": "must be a boolean"},
         )
-    tool = await _load_editable_tool(tool_id, ctx)
+    tool = await _load_editable_tool(tool_id, ctx, team_permission="tool:update")
     return BotPlatformApprovalPlan(
         team_id=tool.team_id,
         preview={
@@ -713,7 +806,7 @@ async def _exec_toggle_tool(args: dict[str, Any], ctx: BotPlatformToolContext) -
             msg_key="validation_error",
             data={"field": "is_enabled", "detail": "must be a boolean"},
         )
-    tool = await _load_editable_tool(tool_id, ctx)
+    tool = await _load_editable_tool(tool_id, ctx, team_permission="tool:update")
     old_enabled = bool(tool.is_enabled)
     tool.is_enabled = is_enabled
     await tool.save(update_fields=["is_enabled"])
@@ -769,7 +862,13 @@ async def _prepare_delete_tool_approval(
     args: dict[str, Any], ctx: BotPlatformToolContext
 ) -> BotPlatformApprovalPlan:
     tool_id = _parse_uuid(args.get("tool_id"), field_name="tool_id")
-    tool = await _load_editable_tool(tool_id, ctx, require_custom=True)
+    tool = await _load_editable_tool(
+        tool_id,
+        ctx,
+        require_custom=True,
+        team_permission="tool:delete",
+        require_team_admin=True,
+    )
     return BotPlatformApprovalPlan(
         team_id=tool.team_id,
         preview={"tool_id": str(tool.id), "name": tool.name},
@@ -778,7 +877,13 @@ async def _prepare_delete_tool_approval(
 
 async def _exec_delete_tool(args: dict[str, Any], ctx: BotPlatformToolContext) -> str:
     tool_id = _parse_uuid(args.get("tool_id"), field_name="tool_id")
-    tool = await _load_editable_tool(tool_id, ctx, require_custom=True)
+    tool = await _load_editable_tool(
+        tool_id,
+        ctx,
+        require_custom=True,
+        team_permission="tool:delete",
+        require_team_admin=True,
+    )
     audit_before = AuditLogService.snapshot(tool, "tool")
     payload = {"success": True, "tool_id": str(tool.id), "name": tool.name}
     await AuditLogService.log(
@@ -869,7 +974,7 @@ def _create_skill_schema(_user: Any) -> dict[str, Any]:
 
 async def _exec_create_skill(args: dict[str, Any], ctx: BotPlatformToolContext) -> str:
     team_id = _parse_uuid(args.get("team_id"), field_name="team_id")
-    team = await check_team_access(team_id, ctx.user)
+    team = await check_team_access(team_id, ctx.user, require_admin=True)
     name = str(args.get("name") or "").strip()
     display_name = str(args.get("display_name") or "").strip()
     instructions = str(args.get("instructions") or "").strip()
@@ -879,28 +984,47 @@ async def _exec_create_skill(args: dict[str, Any], ctx: BotPlatformToolContext) 
             msg_key="validation_error",
             data={"detail": "name, display_name, and instructions are required"},
         )
-    if await Skill.filter(team_id=team.id, name=name).exists():
+    category = str(args.get("category") or SkillCategory.OTHER.value).strip().lower()
+    if category not in _VALID_SKILL_CATEGORIES:
+        category = SkillCategory.OTHER.value
+    try:
+        validated = SkillCreate(
+            team_id=team.id,
+            name=name,
+            display_name=display_name,
+            description=str(args.get("description") or ""),
+            category=SkillCategory(category),
+            version=str(args.get("version") or "1.0.0"),
+            input_schema=(
+                args.get("input_schema")
+                if isinstance(args.get("input_schema"), dict)
+                else {}
+            ),
+            is_enabled=False,
+        )
+    except ValidationError as exc:
+        raise BusinessError(
+            code=ResponseCode.VALIDATION_ERROR,
+            msg_key="validation_error",
+            data={"detail": str(exc)},
+        ) from exc
+    if await Skill.filter(team_id=team.id, name=validated.name).exists():
         raise BusinessError(
             code=ResponseCode.DUPLICATE_NAME,
             msg_key="skill_name_exists",
         )
-    category = str(args.get("category") or SkillCategory.OTHER.value).strip().lower()
-    if category not in _VALID_SKILL_CATEGORIES:
-        category = SkillCategory.OTHER.value
 
     skill = await Skill.create(
         team=team,
-        name=name,
-        display_name=display_name,
-        description=str(args.get("description") or ""),
-        category=SkillCategory(category),
-        version=str(args.get("version") or "1.0.0"),
+        name=validated.name,
+        display_name=validated.display_name,
+        description=validated.description,
+        category=validated.category,
+        version=validated.version,
         source_type=SkillSourceType.MANUAL_TEXT,
         instructions=instructions,
         skill_md=instructions,
-        input_schema=args.get("input_schema")
-        if isinstance(args.get("input_schema"), dict)
-        else {},
+        input_schema=validated.input_schema,
         is_enabled=False,
         created_by=ctx.user,
     )
@@ -1185,7 +1309,7 @@ for _spec in (
         display_name_key="tool_platform_update_custom_tool",
         build_schema=_update_custom_tool_schema,
         execute=_exec_update_custom_tool,
-        required_permission="tool:create",
+        required_permission="tool:update",
     ),
     BotPlatformToolSpec(
         name="platform_toggle_tool",
@@ -1193,7 +1317,7 @@ for _spec in (
         display_name_key="tool_platform_toggle_tool",
         build_schema=_toggle_tool_schema,
         execute=_exec_toggle_tool,
-        required_permission="tool:create",
+        required_permission="tool:update",
         requires_approval=True,
         prepare_approval=_prepare_toggle_tool_approval,
     ),
@@ -1203,7 +1327,7 @@ for _spec in (
         display_name_key="tool_platform_delete_tool",
         build_schema=_delete_tool_schema,
         execute=_exec_delete_tool,
-        required_permission="tool:create",
+        required_permission="tool:delete",
         requires_approval=True,
         prepare_approval=_prepare_delete_tool_approval,
     ),

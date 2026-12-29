@@ -128,18 +128,23 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true
 
 const providers = [
   { code: 'openai', base_url: 'https://api.openai.test' },
+  { code: 'openai_responses', base_url: 'https://api.openai.test' },
   { code: 'xai', base_url: 'https://api.xai.test' },
   { code: 'deepseek', base_url: 'https://api.deepseek.test' },
+  { code: 'moonshot', base_url: 'https://api.moonshot.test' },
+  { code: 'minimax', base_url: 'https://api.minimax.test' },
   { code: 'anthropic', base_url: 'https://api.anthropic.test' },
   { code: 'google', base_url: 'https://api.google.test' },
   { code: 'azure_openai', base_url: 'https://azure.test' },
   { code: 'volcengine', base_url: 'https://volcengine.test' },
   { code: 'stability', base_url: 'https://stability.test' },
+  { code: 'pika', base_url: 'https://api.dev.pika.art/v1' },
   { code: 'ollama', base_url: 'http://ollama.test' },
   { code: 'custom', base_url: null },
 ] as React.ComponentProps<typeof ModelDialog>['providers']
 const modelTypes = [
   { code: 'chat' },
+  { code: 'embedding' },
   { code: 'text_to_image' },
   { code: 'text_to_video' },
   { code: 'tts' },
@@ -724,5 +729,73 @@ describe('model management dialog', () => {
     // OCR renders no parameter inputs, so the values live in the extension JSON;
     // an edit must not drop the adapter's configured temperature or output cap.
     expect(payload.default_params).toMatchObject({ temperature: 0, max_tokens: 512 })
+  })
+
+  test('restores deepseek, moonshot, minimax, and openai_responses for embedding models', () => {
+    const renderer = render()
+    act(() => modelTypeSelect(renderer).props.onChange({ target: { value: 'embedding' } }))
+    const spans = renderer.root.findAllByType('span')
+
+    for (const code of ['deepseek', 'moonshot', 'minimax', 'openai_responses']) {
+      expect(spans.some((span) => span.children.includes(`providers.${code}`))).toBe(true)
+    }
+  })
+
+  test('clears unsupported reasoning effort when switching model id', async () => {
+    const renderer = render()
+    act(() => modelTypeSelect(renderer).props.onChange({ target: { value: 'chat' } }))
+    selectProvider(renderer, 'google')
+    change(renderer, 'name', 'Gemini')
+    change(renderer, 'apiKey', 'secret')
+    change(renderer, 'modelId', 'gemini-3-flash')
+
+    selectValue(renderer, 'minimal')
+    change(renderer, 'modelId', 'gemini-3.1-pro')
+
+    const effortSelect = selects(renderer).find((candidate) =>
+      candidate.findAllByType('option').some((option) => option.props.value === 'low'),
+    )!
+    expect(effortSelect.props.value).toBe('default')
+
+    await act(async () => renderer.root.findByType('form').props.onSubmit({ preventDefault() {} }))
+    expect(createModel).toHaveBeenCalledWith(expect.objectContaining({
+      model_id: 'gemini-3.1-pro',
+      config: null,
+    }))
+  })
+
+  test('clears default base_url for pika text_to_video models', () => {
+    const renderer = render()
+    act(() => modelTypeSelect(renderer).props.onChange({ target: { value: 'text_to_video' } }))
+    selectProvider(renderer, 'pika')
+
+    expect(input(renderer, 'baseUrl').props.value).toBe('')
+  })
+
+  test('validates custom gpt-image-2 sizes on save and test connection', async () => {
+    const renderer = render()
+    act(() => modelTypeSelect(renderer).props.onChange({ target: { value: 'text_to_image' } }))
+    selectProvider(renderer, 'openai')
+    change(renderer, 'name', 'GPT Image 2')
+    change(renderer, 'modelId', 'gpt-image-2.5')
+    change(renderer, 'apiKey', 'secret')
+    change(renderer, 'defaultImageSize', '1000x1000')
+
+    await act(async () => renderer.root.findByType('form').props.onSubmit({ preventDefault() {} }))
+    expect(createModel).not.toHaveBeenCalled()
+    expect(input(renderer, 'defaultImageSize').props['aria-invalid']).toBe(true)
+    expect(JSON.stringify(renderer.toJSON())).toContain('invalidCustomImageSize')
+
+    const testButton = renderer.root.findByProps({ 'data-testid': 'admin-model-dialog-test-connection' })
+    await act(async () => testButton.props.onClick())
+    expect(testModelConfig).not.toHaveBeenCalled()
+
+    // Valid multiple-of-16 size within bounds clears error and saves cleanly
+    change(renderer, 'defaultImageSize', '1536x1024')
+    expect(input(renderer, 'defaultImageSize').props['aria-invalid']).toBe(false)
+    await act(async () => renderer.root.findByType('form').props.onSubmit({ preventDefault() {} }))
+    expect(createModel).toHaveBeenCalledWith(expect.objectContaining({
+      default_params: { default_width: 1536, default_height: 1024 },
+    }))
   })
 })

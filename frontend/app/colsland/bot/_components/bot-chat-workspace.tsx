@@ -99,7 +99,7 @@ export function BotChatWorkspace() {
   const pendingTimelineReloadRef = React.useRef(false)
   const pendingPrimeRef = React.useRef<{ conversationId: string; history: { messages: typeof messages; activeRunId?: string | null; updatedAt?: string } } | null>(null)
   const seenDeliveredIdsRef = React.useRef(new Set<string>())
-  const reloadTimelineRef = React.useRef<((targetConvId: string) => Promise<void>) | null>(null)
+  const reloadTimelineRef = React.useRef<((targetConvId: string, force?: boolean) => Promise<void>) | null>(null)
 
   React.useEffect(() => () => {
     if (finishedTimerRef.current !== null) {
@@ -220,7 +220,7 @@ export function BotChatWorkspace() {
         pendingTimelineReloadRef.current = false
         const targetConvId = activeConversationIdRef.current
         if (targetConvId) {
-          void reloadTimelineRef.current?.(targetConvId)
+          void reloadTimelineRef.current?.(targetConvId, true)
         }
       }
     },
@@ -244,15 +244,15 @@ export function BotChatWorkspace() {
   const setMessagesRef = React.useRef(setMessages)
   setMessagesRef.current = setMessages
 
-  const reloadTimelineMessages = React.useCallback(async (targetConvId: string) => {
-    if (isStreamingRef.current) {
+  const reloadTimelineMessages = React.useCallback(async (targetConvId: string, force = false) => {
+    if (!force && isStreamingRef.current) {
       pendingTimelineReloadRef.current = true
       return
     }
     try {
       const history = await defaultChatAdapter.getConversation(targetConvId)
       if (activeConversationIdRef.current !== targetConvId) return
-      if (isStreamingRef.current) {
+      if (!force && isStreamingRef.current) {
         pendingTimelineReloadRef.current = true
         return
       }
@@ -263,6 +263,14 @@ export function BotChatWorkspace() {
     }
   }, [])
   reloadTimelineRef.current = reloadTimelineMessages
+
+  React.useEffect(() => {
+    if (isStreaming || !pendingTimelineReloadRef.current) return
+    const targetConvId = activeConversationIdRef.current
+    if (!targetConvId) return
+    pendingTimelineReloadRef.current = false
+    void reloadTimelineRef.current?.(targetConvId)
+  }, [isStreaming, conversationId])
 
   // Load the user's unique Bot, its agent metadata, and its single persistent thread.
   React.useEffect(() => {
@@ -284,13 +292,15 @@ export function BotChatWorkspace() {
                 return null
               })
             : Promise.resolve(null),
-          colslandApi
-            .listActivities(botData.conversation_id ?? undefined)
-            .catch(() => null),
+          botData.conversation_id
+            ? colslandApi
+                .listActivities(botData.conversation_id)
+                .catch(() => null)
+            : Promise.resolve(null),
         ])
         if (!active) return
         setAgent(agentData)
-        if (activitiesRes) {
+        if (botData.conversation_id && activitiesRes) {
           const initialItems = activitiesRes.items ?? []
           seenDeliveredIdsRef.current = new Set(
             initialItems
@@ -298,6 +308,9 @@ export function BotChatWorkspace() {
               .map((item) => `${item.id}:${item.card_message_id ?? item.finished_at ?? ''}`),
           )
           setActivities(initialItems)
+        } else {
+          seenDeliveredIdsRef.current = new Set()
+          setActivities([])
         }
         setActivitiesLoading(false)
 
@@ -615,6 +628,9 @@ export function BotChatWorkspace() {
   const handleClearConversation = async () => {
     if (!conversationId) {
       resetChat()
+      setActivities([])
+      seenDeliveredIdsRef.current = new Set()
+      pendingTimelineReloadRef.current = false
       setClearDialogOpen(false)
       return
     }
@@ -622,6 +638,9 @@ export function BotChatWorkspace() {
     try {
       await defaultChatAdapter.deleteConversation(conversationId)
       resetChat()
+      setActivities([])
+      seenDeliveredIdsRef.current = new Set()
+      pendingTimelineReloadRef.current = false
       setActivePreview(null)
       setClearDialogOpen(false)
     } catch {

@@ -571,5 +571,45 @@ async def test_admin_write_tools_with_approvals_and_guards():
         assert updated_settings["values"]["site_name"] == "NewName"
         assert updated_settings["values"]["object_storage_secret_key"] == "***"
         assert "new-secret" not in json.dumps(updated_settings)
+
+        # Finding 4: storage validation rejects switching to s3 without required fields,
+        # and SiteSetting.set_value is used for persistence.
+        await SiteSetting.create(
+            id=uuid4(),
+            key="upload_storage_backend",
+            value="local",
+            value_type="string",
+            category="storage",
+        )
+        await SiteSetting.create(
+            id=uuid4(),
+            key="default_language",
+            value="en",
+            value_type="string",
+            category="general",
+        )
+        bad_storage = json.loads(
+            await execute_colsland_bot_platform_tool(
+                "admin_update_site_settings",
+                {"settings": {"upload_storage_backend": "s3"}},
+                agent=admin_bot,
+                user=admin,
+            )
+        )
+        assert "error" in bad_storage
+        from unittest.mock import AsyncMock, patch
+
+        with patch.object(SiteSetting, "set_value", new=AsyncMock()) as mock_set_value:
+            lang_res = await _approve_and_resume(
+                "admin_update_site_settings",
+                {"settings": {"default_language": "zh"}},
+                agent=admin_bot,
+                user=admin,
+                call_id="upd-settings-lang",
+            )
+            assert lang_res["success"] is True
+            mock_set_value.assert_awaited_once()
+            assert mock_set_value.call_args.kwargs["key"] == "default_language"
+            assert mock_set_value.call_args.kwargs["value"] == "zh"
     finally:
         await Tortoise.close_connections()

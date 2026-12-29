@@ -37,6 +37,16 @@ class OllamaAdapter(BaseChatAdapter):
 
     DEFAULT_BASE_URL = "http://localhost:11434/v1"
 
+    @property
+    def thinking_enabled(self) -> bool:
+        """Respect both ``enabled: false`` and ``type: 'disabled'``."""
+        thinking = self.get_effective_thinking()
+        if isinstance(thinking, dict):
+            return thinking.get("type") != "disabled" and bool(
+                thinking.get("enabled", True)
+            )
+        return super().thinking_enabled
+
     def get_passthrough_body(self) -> dict[str, Any]:
         """Translate the product thinking control to the OpenAI-compatible API."""
         body = super().get_passthrough_body()

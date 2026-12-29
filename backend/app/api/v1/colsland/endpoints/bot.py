@@ -145,15 +145,20 @@ async def _load_activities_payload(
     *,
     limit: int = 50,
 ) -> dict[str, Any]:
-    query = BotActivity.filter(user_id=user_id)
+    base_query = BotActivity.filter(user_id=user_id)
     if conversation_id is not None:
-        query = query.filter(bot_conversation_id=conversation_id)
-    rows = await query.order_by("-created_at").limit(limit)
+        base_query = base_query.filter(bot_conversation_id=conversation_id)
+    active_query = base_query.filter(status__in=ACTIVE_BOT_ACTIVITY_STATUSES)
+    active_count = await active_query.count()
+    active_rows = await active_query.order_by("-created_at")
+    history_rows = (
+        await base_query.exclude(status__in=ACTIVE_BOT_ACTIVITY_STATUSES)
+        .order_by("-created_at")
+        .limit(limit)
+    )
+    rows = [*active_rows, *history_rows]
     items: list[dict[str, Any]] = []
-    active_count = 0
     for row in rows:
-        if row.status in ACTIVE_BOT_ACTIVITY_STATUSES:
-            active_count += 1
         pending = await resolve_pending_interaction_for_activity(row)
         items.append(serialize_bot_activity(row, pending_interaction=pending))
     return {"items": items, "active_count": active_count}
@@ -285,14 +290,15 @@ async def get_my_bot_activity_detail(
     data = serialize_bot_activity(activity, pending_interaction=pending)
     worker_messages: list[dict[str, Any]] = []
     if activity.worker_conversation_id:
-        msgs = (
+        msgs = list(
             await Message.filter(
                 conversation_id=activity.worker_conversation_id,
                 is_active=True,
             )
-            .order_by("created_at")
+            .order_by("-created_at")
             .limit(40)
         )
+        msgs.reverse()
         for msg in msgs:
             worker_messages.append(
                 {

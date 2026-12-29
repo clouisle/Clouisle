@@ -126,6 +126,8 @@ async def test_custom_tool_and_skill_authoring_lifecycle():
                 "team:manage",
                 "tool:read",
                 "tool:create",
+                "tool:update",
+                "tool:delete",
                 "skill:read",
                 "skill:create",
                 "skill:update",
@@ -601,5 +603,200 @@ async def test_custom_tool_and_skill_authoring_lifecycle():
                 user=owner,
             )
         )
+    finally:
+        await Tortoise.close_connections()
+
+
+@pytest.mark.anyio
+async def test_group_c1_asset_authoring_regressions():
+    await _init_db()
+    try:
+        from app.models.tool import ToolShare, ToolSharePermission, ToolVisibility
+
+        admin = await _create_user(
+            "c1_asset_admin",
+            permissions=(
+                "team:read",
+                "tool:read",
+                "tool:create",
+                "tool:update",
+                "tool:delete",
+                "skill:read",
+                "skill:create",
+            ),
+        )
+        member = await _create_user(
+            "c1_asset_member",
+            permissions=("team:read", "tool:read", "tool:create", "skill:create"),
+        )
+        other_team_user = await _create_user(
+            "c1_other_user", permissions=("team:read",)
+        )
+        _, admin_bot = await ensure_colsland_bot(admin)
+        _, member_bot = await ensure_colsland_bot(member)
+
+        team = await Team.create(
+            id=uuid4(), name="Asset C1 Team", description="", owner=admin
+        )
+        target_team = await Team.create(
+            id=uuid4(), name="Asset Target Team", description="", owner=other_team_user
+        )
+        await TeamMember.create(id=uuid4(), team=team, user=admin, role="owner")
+        await TeamMember.create(id=uuid4(), team=team, user=member, role="member")
+
+        # Finding 5: PRIVATE custom tools hidden from other team members
+        await Tool.create(
+            id=uuid4(),
+            team=team,
+            name="admin_private_tool",
+            display_name="Admin Private",
+            description="secret",
+            type=ToolType.CUSTOM,
+            visibility=ToolVisibility.PRIVATE,
+            created_by=admin,
+        )
+        team_tool = await Tool.create(
+            id=uuid4(),
+            team=team,
+            name="shared_team_tool",
+            display_name="Team Tool",
+            description="public to team",
+            type=ToolType.CUSTOM,
+            visibility=ToolVisibility.TEAM,
+            created_by=admin,
+        )
+        member_listed = json.loads(
+            await execute_colsland_bot_platform_tool(
+                "platform_list_tools_and_skills",
+                {"team_id": str(team.id)},
+                agent=member_bot,
+                user=member,
+            )
+        )
+        names = [item["name"] for item in member_listed["tools"]["items"]]
+        assert "shared_team_tool" in names
+        assert "admin_private_tool" not in names
+
+        # Finding 6: Pydantic validation on http_config / code_config / parameters
+        bad_http = json.loads(
+            await execute_colsland_bot_platform_tool(
+                "platform_create_custom_tool",
+                {
+                    "team_id": str(team.id),
+                    "name": "bad_http_cfg",
+                    "display_name": "Bad HTTP",
+                    "description": "missing url",
+                    "custom_type": "http",
+                    "http_config": {"method": "GET"},
+                },
+                agent=admin_bot,
+                user=admin,
+            )
+        )
+        assert "error" in bad_http
+        bad_param = json.loads(
+            await execute_colsland_bot_platform_tool(
+                "platform_create_custom_tool",
+                {
+                    "team_id": str(team.id),
+                    "name": "bad_param_cfg",
+                    "display_name": "Bad Param",
+                    "description": "missing type",
+                    "custom_type": "http",
+                    "parameters": [{"name": "x"}],
+                },
+                agent=admin_bot,
+                user=admin,
+            )
+        )
+        assert "error" in bad_param
+
+        # Finding 7: changing visibility TEAM -> PRIVATE deletes ToolShare rows
+        await ToolShare.create(
+            id=uuid4(),
+            tool=team_tool,
+            shared_with_team=target_team,
+            permission=ToolSharePermission.READ_ONLY,
+            shared_by=admin,
+        )
+        upd_priv = json.loads(
+            await execute_colsland_bot_platform_tool(
+                "platform_update_custom_tool",
+                {"tool_id": str(team_tool.id), "visibility": "private"},
+                agent=admin_bot,
+                user=admin,
+            )
+        )
+        assert upd_priv["success"] is True
+        assert await ToolShare.filter(tool_id=team_tool.id).count() == 0
+
+        # Finding 8: platform_create_skill requires team admin & validates name pattern
+        non_admin_skill = json.loads(
+            await execute_colsland_bot_platform_tool(
+                "platform_create_skill",
+                {
+                    "team_id": str(team.id),
+                    "name": "valid_name",
+                    "display_name": "Valid",
+                    "instructions": "# Do work",
+                },
+                agent=member_bot,
+                user=member,
+            )
+        )
+        assert "error" in non_admin_skill
+        bad_skill_name = json.loads(
+            await execute_colsland_bot_platform_tool(
+                "platform_create_skill",
+                {
+                    "team_id": str(team.id),
+                    "name": "123 invalid name",
+                    "display_name": "Bad",
+                    "instructions": "# Do work",
+                },
+                agent=admin_bot,
+                user=admin,
+            )
+        )
+        assert "error" in bad_skill_name
+
+        # Finding 9: specs use tool:update / tool:delete (not tool:create)
+        member_schemas = {
+            s["function"]["name"]
+            for s in await build_colsland_bot_platform_tools(member_bot, member.id)
+        }
+        assert "platform_create_custom_tool" in member_schemas
+        assert "platform_update_custom_tool" not in member_schemas
+        assert "platform_toggle_tool" not in member_schemas
+        assert "platform_delete_tool" not in member_schemas
+
+        # Creator who is not team admin cannot delete even with tool:delete
+        creator_non_admin = await _create_user(
+            "c1_creator_non_admin",
+            permissions=("team:read", "tool:create", "tool:update", "tool:delete"),
+        )
+        _, cna_bot = await ensure_colsland_bot(creator_non_admin)
+        await TeamMember.create(
+            id=uuid4(), team=team, user=creator_non_admin, role="member"
+        )
+        own_tool = await Tool.create(
+            id=uuid4(),
+            team=team,
+            name="cna_tool",
+            display_name="CNA",
+            description="d",
+            type=ToolType.CUSTOM,
+            visibility=ToolVisibility.TEAM,
+            created_by=creator_non_admin,
+        )
+        del_denied = json.loads(
+            await execute_colsland_bot_platform_tool(
+                "platform_delete_tool",
+                {"tool_id": str(own_tool.id)},
+                agent=cna_bot,
+                user=creator_non_admin,
+            )
+        )
+        assert "error" in del_denied
     finally:
         await Tortoise.close_connections()

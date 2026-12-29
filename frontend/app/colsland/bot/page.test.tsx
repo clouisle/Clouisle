@@ -73,28 +73,33 @@ mock.module('@/lib/chat/chat-adapter', () => ({
   },
 }))
 
+let lastUseChatOptions: { onStreamEnd?: () => void } | undefined
+
 mock.module('@/hooks/use-chat', () => ({
-  useChat: () => ({
-    ...chatState,
-    sendMessage,
-    submitAskUser,
-    regenerate,
-    editMessage,
-    switchVersion,
-    stop,
-    reconnect,
-    refreshConversationState,
-    primeConversationState,
-    reset,
-    setMessages: (next: Array<Record<string, unknown>>) => {
-      chatState.messages = next
-      setMessages(next)
-    },
-    setConversationId: (id: string | null) => {
-      chatState.conversationId = id
-      setConversationId(id)
-    },
-  }),
+  useChat: (options?: { onStreamEnd?: () => void }) => {
+    lastUseChatOptions = options
+    return {
+      ...chatState,
+      sendMessage,
+      submitAskUser,
+      regenerate,
+      editMessage,
+      switchVersion,
+      stop,
+      reconnect,
+      refreshConversationState,
+      primeConversationState,
+      reset,
+      setMessages: (next: Array<Record<string, unknown>>) => {
+        chatState.messages = next
+        setMessages(next)
+      },
+      setConversationId: (id: string | null) => {
+        chatState.conversationId = id
+        setConversationId(id)
+      },
+    }
+  },
 }))
 
 mock.module('streamdown', () => ({
@@ -114,6 +119,26 @@ mock.module('shiki', () => ({
 
 mock.module('@/components/chat/code-preview-canvas', () => ({
   CodePreviewCanvas: () => <div data-testid="mock-preview-canvas" />,
+}))
+
+mock.module('@/components/ui/dropdown-menu', () => ({
+  DropdownMenu: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
+  DropdownMenuTrigger: ({ children, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement>) => (
+    <button type="button" {...props}>{children}</button>
+  ),
+  DropdownMenuContent: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
+  DropdownMenuItem: ({
+    children,
+    onClick,
+    render,
+  }: {
+    children?: React.ReactNode
+    onClick?: () => void
+    render?: React.ReactElement
+  }) => render
+    ? React.cloneElement(render, {}, children)
+    : <button type="button" role="menuitem" onClick={onClick}>{children}</button>,
+  DropdownMenuSeparator: () => <hr />,
 }))
 
 mock.module('@/components/ui/dialog', () => ({
@@ -189,6 +214,7 @@ beforeEach(() => {
   setConversationId.mockReset()
   primeConversationState.mockReset()
   router.replace.mockReset()
+  lastUseChatOptions = undefined
 })
 
 afterEach(() => {
@@ -795,5 +821,167 @@ describe('Dedicated Colsland Bot messenger page', () => {
       await flush()
     })
     expect(cancelSpy).toHaveBeenCalledWith('act-1')
+  })
+
+  test('skips listActivities without a conversation id and clears activities on reset', async () => {
+    globalThis.localStorage = storage()
+    globalThis.localStorage.setItem('access_token', 'tok')
+    spyOn(authApi, 'getCurrentUser').mockResolvedValue({} as User)
+    spyOn(colslandApi, 'getBot').mockResolvedValue({
+      id: 'bot-1',
+      agent_id: 'agent-1',
+      conversation_id: null,
+      name: 'Colsland Bot',
+      created_at: '2026-12-29T00:00:00Z',
+      updated_at: '2026-12-29T00:00:00Z',
+    })
+    getAgent.mockResolvedValue({
+      id: 'agent-1',
+      name: 'Colsland Bot',
+      enable_attachments: false,
+    })
+    const listSpy = spyOn(colslandApi, 'listActivities').mockResolvedValue({
+      active_count: 0,
+      items: [],
+    })
+
+    await act(async () => {
+      renderer = renderPage()
+      await flush()
+    })
+
+    expect(listSpy).not.toHaveBeenCalled()
+  })
+
+  test('clears activities when clearing a conversation', async () => {
+    globalThis.localStorage = storage()
+    globalThis.localStorage.setItem('access_token', 'tok')
+    spyOn(authApi, 'getCurrentUser').mockResolvedValue({} as User)
+    spyOn(colslandApi, 'getBot').mockResolvedValue({
+      id: 'bot-1',
+      agent_id: 'agent-1',
+      conversation_id: 'conv-1',
+      name: 'Colsland Bot',
+      created_at: '2026-12-29T00:00:00Z',
+      updated_at: '2026-12-29T00:00:00Z',
+    })
+    getAgent.mockResolvedValue({
+      id: 'agent-1',
+      name: 'Colsland Bot',
+      enable_attachments: false,
+    })
+    getConversation.mockResolvedValue({
+      messages: [{ id: 'u-1', role: 'user', parts: [{ type: 'text', text: 'hi' }] }],
+    })
+    deleteConversation.mockResolvedValue(undefined)
+    spyOn(colslandApi, 'listActivities').mockResolvedValue({
+      active_count: 1,
+      items: [
+        {
+          id: 'act-clear-1',
+          user_id: 'user-1',
+          bot_conversation_id: 'conv-1',
+          target_type: 'default_worker',
+          status: 'running',
+          kind: 'task',
+          title: 'Stale task',
+          artifact_refs: [],
+          callback_status: 'pending',
+          created_at: '2026-12-29T01:00:00Z',
+        },
+      ],
+    })
+    spyOn(colslandApi, 'streamActivities').mockReturnValue({
+      stream: Promise.resolve(new Response('', { status: 503 })),
+      abort: () => {},
+    })
+
+    await act(async () => {
+      renderer = renderPage()
+      await flush()
+    })
+
+    // Confirm orb is working from the active activity
+    expect(lastOrbState).toBe('working')
+
+    // Click Clear conversation menu item, then confirm in dialog
+    const clearMenuItem = Array.from(document.querySelectorAll('[role="menuitem"]')).find((el) =>
+      el.textContent?.includes('Clear conversation'),
+    ) as HTMLElement | undefined
+    expect(clearMenuItem).toBeDefined()
+    await act(async () => {
+      clearMenuItem!.click()
+      await flush()
+    })
+    const confirmBtn = Array.from(document.querySelectorAll('[data-testid="mock-dialog"] button')).find((btn) =>
+      btn.textContent?.trim() === 'Clear',
+    ) as HTMLButtonElement | undefined
+    expect(confirmBtn).toBeTruthy()
+    await act(async () => {
+      confirmBtn!.click()
+      await flush()
+    })
+
+    expect(deleteConversation).toHaveBeenCalledWith('conv-1')
+    expect(reset).toHaveBeenCalled()
+    expect(lastOrbState).toBe('idle')
+
+    // Open right panel and confirm stale activity items are cleared
+    await act(async () => {
+      const openBtn = document.querySelector('[data-testid="bot-panel-open"]') as HTMLButtonElement | null
+      expect(openBtn).not.toBeNull()
+      openBtn!.click()
+      await flush()
+    })
+    expect(document.querySelectorAll('[data-testid="bot-activity-item"]').length).toBe(0)
+  })
+
+  test('flushes pending timeline reload inside onStreamEnd even while isStreaming is still true', async () => {
+    globalThis.localStorage = storage()
+    globalThis.localStorage.setItem('access_token', 'tok')
+    spyOn(authApi, 'getCurrentUser').mockResolvedValue({} as User)
+    spyOn(colslandApi, 'getBot').mockResolvedValue({
+      id: 'bot-1',
+      agent_id: 'agent-1',
+      conversation_id: 'conv-1',
+      name: 'Colsland Bot',
+      created_at: '2026-12-29T00:00:00Z',
+      updated_at: '2026-12-29T00:00:00Z',
+    })
+    getAgent.mockResolvedValue({
+      id: 'agent-1',
+      name: 'Colsland Bot',
+      enable_attachments: false,
+    })
+    getConversation.mockResolvedValue({ messages: [] })
+    spyOn(colslandApi, 'listActivities').mockResolvedValue({ active_count: 0, items: [] })
+
+    const encoder = new TextEncoder()
+    const ssePayload = 'event: timeline_updated\ndata: {}\n\n'
+    spyOn(colslandApi, 'streamActivities').mockReturnValue({
+      stream: Promise.resolve(new Response(encoder.encode(ssePayload), {
+        status: 200,
+        headers: { 'content-type': 'text/event-stream' },
+      })),
+      abort: () => {},
+    })
+
+    chatState.isStreaming = true
+    await act(async () => {
+      renderer = renderPage()
+      await flush()
+    })
+
+    // Initial load called getConversation once; timeline_updated during streaming was deferred.
+    const callsBeforeEnd = getConversation.mock.calls.length
+    expect(callsBeforeEnd).toBe(1)
+
+    // onStreamEnd fires before React commits isStreaming = false.
+    await act(async () => {
+      lastUseChatOptions?.onStreamEnd?.()
+      await flush()
+    })
+
+    expect(getConversation.mock.calls.length).toBe(2)
   })
 })

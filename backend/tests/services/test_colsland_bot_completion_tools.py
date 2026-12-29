@@ -315,6 +315,19 @@ async def test_completion_tools_full_lifecycle():
             )
         )
         assert kb_shares["total"] == 1
+        # Finding 10: shared-consumer team member cannot enumerate KB shares.
+        consumer = await _create_user("kb_consumer", permissions=("kb:read",))
+        _, consumer_bot = await ensure_colsland_bot(consumer)
+        await TeamMember.create(id=uuid4(), team=team_b, user=consumer, role="member")
+        denied_shares = json.loads(
+            await execute_colsland_bot_platform_tool(
+                "platform_list_kb_shares",
+                {"kb_id": str(kb.id)},
+                agent=consumer_bot,
+                user=consumer,
+            )
+        )
+        assert "error" in denied_shares
         assert "error" in json.loads(
             await execute_colsland_bot_platform_tool(
                 "platform_unshare_kb",

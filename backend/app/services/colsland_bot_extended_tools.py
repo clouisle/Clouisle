@@ -12,19 +12,23 @@ from __future__ import annotations
 
 import copy
 import json
+import logging
 import re
 from typing import Any
 from uuid import UUID
 
-from tortoise.expressions import Q
+from pydantic import ValidationError
+from tortoise.expressions import F, Q
+from tortoise.transactions import in_transaction
 
 from app.api.team_access import check_team_access, check_team_permission
 from app.api.v1.endpoints import knowledge_bases as kb_api
 from app.api.v1.endpoints import tools as tools_api
+from app.api.v1.endpoints import workflows as workflows_api
 from app.api.workflow_access import check_workflow_access
 from app.models.agent import Conversation
 from app.models.api_key import APIKey
-from app.models.knowledge_base import Document, DocumentChunk
+from app.models.knowledge_base import Document, DocumentChunk, DocumentStatus
 from app.models.memory import MemoryEntity
 from app.models.tool import (
     Tool,
@@ -37,6 +41,7 @@ from app.models.tool import (
 from app.models.user import Team, TeamMember, User
 from app.schemas.response import BusinessError, ResponseCode
 from app.schemas.team import TeamMemberRole
+from app.schemas.tool import McpConfigSchema
 from app.services.audit_log import AuditLogService
 from app.services.colsland_bot_app_authoring_tools import _validate_workflow_definition
 from app.services.colsland_bot_platform_tools import (
@@ -45,7 +50,14 @@ from app.services.colsland_bot_platform_tools import (
     BotPlatformToolSpec,
     register_bot_platform_tool,
 )
+from app.services.document_processor import sanitize_content
+from app.services.lexical_store import index_chunk as index_lexical_chunk
+from app.services.tool_connections import ToolConnectionService
 from app.services.tool_secret_contract import enforce_tool_secret_contract
+from app.services.vector_store import DimensionMismatchError, VectorStore
+from app.services.workflow.pause_approvers import validate_pause_approvers
+
+logger = logging.getLogger(__name__)
 
 GROUP_ACCOUNT = "Account"
 GROUP_TEAM = "Team"
@@ -793,6 +805,12 @@ async def _validate_share_tool(
             code=ResponseCode.NOT_FOUND, msg_key="tool_not_found", status_code=404
         )
     await check_team_access(tool.team_id, ctx.user, require_admin=True)
+    if action == "share" and tools_api._tool_visibility(tool) == ToolVisibility.PRIVATE:
+        raise BusinessError(
+            code=ResponseCode.BAD_REQUEST,
+            msg_key="private_tool_cannot_be_shared",
+            status_code=400,
+        )
     target_team = await Team.get_or_none(id=target_team_id)
     if target_team is None:
         raise BusinessError(
@@ -961,7 +979,17 @@ async def _exec_create_mcp_server(
             msg_key="validation_error",
             data={"field": "mcp_config", "detail": "non-empty object required"},
         )
-    enforce_tool_secret_contract(mcp_config=mcp_config)
+    try:
+        validated_mcp_config = McpConfigSchema.model_validate(mcp_config).model_dump(
+            mode="json"
+        )
+    except ValidationError as exc:
+        raise BusinessError(
+            code=ResponseCode.VALIDATION_ERROR,
+            msg_key="validation_error",
+            data={"field": "mcp_config", "detail": str(exc)},
+        ) from exc
+    enforce_tool_secret_contract(mcp_config=validated_mcp_config)
     vis = str(args.get("visibility") or ToolVisibility.PRIVATE.value).strip().lower()
     if vis not in _VALID_TOOL_VISIBILITIES:
         vis = ToolVisibility.PRIVATE.value
@@ -976,7 +1004,7 @@ async def _exec_create_mcp_server(
         category=cat,
         visibility=ToolVisibility(vis),
         type=ToolType.MCP,
-        mcp_config=mcp_config,
+        mcp_config=validated_mcp_config,
         is_enabled=False,
         created_by=ctx.user,
     )
@@ -1034,7 +1062,11 @@ def _update_mcp_server_schema(_user: Any) -> dict[str, Any]:
 
 
 async def _load_mcp_tool_or_404(
-    args: dict[str, Any], ctx: BotPlatformToolContext
+    args: dict[str, Any],
+    ctx: BotPlatformToolContext,
+    *,
+    team_permission: str = "tool:update",
+    require_team_admin: bool = False,
 ) -> Tool:
     tool_id = _parse_uuid(args.get("tool_id"), field_name="tool_id")
     tool = await Tool.get_or_none(id=tool_id)
@@ -1042,7 +1074,14 @@ async def _load_mcp_tool_or_404(
         raise BusinessError(
             code=ResponseCode.NOT_FOUND, msg_key="tool_not_found", status_code=404
         )
-    await tools_api.check_tool_access(tool, ctx.user, require_write=True)
+    if require_team_admin:
+        await check_team_permission(
+            tool.team_id, ctx.user, team_permission, require_team_admin=True
+        )
+        await tools_api.check_tool_access(tool, ctx.user, require_write=True)
+    else:
+        await tools_api.check_tool_access(tool, ctx.user, require_write=True)
+        await check_team_permission(tool.team_id, ctx.user, team_permission)
     if _enum_str(tool.type) != ToolType.MCP.value:
         raise BusinessError(
             code=ResponseCode.BAD_REQUEST,
@@ -1055,7 +1094,7 @@ async def _load_mcp_tool_or_404(
 async def _exec_update_mcp_server(
     args: dict[str, Any], ctx: BotPlatformToolContext
 ) -> str:
-    tool = await _load_mcp_tool_or_404(args, ctx)
+    tool = await _load_mcp_tool_or_404(args, ctx, team_permission="tool:update")
     audit_before = AuditLogService.snapshot(tool, "tool")
     changed: list[str] = []
     if "display_name" in args and args["display_name"] is not None:
@@ -1064,12 +1103,44 @@ async def _exec_update_mcp_server(
     if "description" in args and args["description"] is not None:
         tool.description = str(args["description"]).strip()
         changed.append("description")
-    if "mcp_config" in args and isinstance(args["mcp_config"], dict):
-        enforce_tool_secret_contract(mcp_config=args["mcp_config"])
-        tool.mcp_config = args["mcp_config"]
+    if "mcp_config" in args and args["mcp_config"] is not None:
+        if not isinstance(args["mcp_config"], dict):
+            raise BusinessError(
+                code=ResponseCode.VALIDATION_ERROR,
+                msg_key="validation_error",
+                data={"field": "mcp_config", "detail": "must be an object"},
+            )
+        try:
+            validated_mcp_config = McpConfigSchema.model_validate(
+                args["mcp_config"]
+            ).model_dump(mode="json")
+        except ValidationError as exc:
+            raise BusinessError(
+                code=ResponseCode.VALIDATION_ERROR,
+                msg_key="validation_error",
+                data={"field": "mcp_config", "detail": str(exc)},
+            ) from exc
+        enforce_tool_secret_contract(mcp_config=validated_mcp_config)
+        tool.mcp_config = validated_mcp_config
         changed.append("mcp_config")
-    if "visibility" in args and args["visibility"] in _VALID_TOOL_VISIBILITIES:
-        tool.visibility = ToolVisibility(str(args["visibility"]))
+    if "visibility" in args and args["visibility"] is not None:
+        vis = str(args["visibility"]).strip().lower()
+        if vis not in _VALID_TOOL_VISIBILITIES:
+            raise BusinessError(
+                code=ResponseCode.VALIDATION_ERROR,
+                msg_key="validation_error",
+                data={
+                    "field": "visibility",
+                    "allowed": sorted(_VALID_TOOL_VISIBILITIES),
+                },
+            )
+        new_vis = ToolVisibility(vis)
+        if (
+            new_vis == ToolVisibility.PRIVATE
+            and tools_api._tool_visibility(tool) != ToolVisibility.PRIVATE
+        ):
+            await ToolShare.filter(tool_id=tool.id).delete()
+        tool.visibility = new_vis
         changed.append("visibility")
     if changed:
         tool.definition_version = (tool.definition_version or 1) + 1
@@ -1120,7 +1191,9 @@ def _delete_mcp_server_schema(_user: Any) -> dict[str, Any]:
 async def _prepare_delete_mcp_approval(
     args: dict[str, Any], ctx: BotPlatformToolContext
 ) -> BotPlatformApprovalPlan:
-    tool = await _load_mcp_tool_or_404(args, ctx)
+    tool = await _load_mcp_tool_or_404(
+        args, ctx, team_permission="tool:delete", require_team_admin=True
+    )
     return BotPlatformApprovalPlan(
         team_id=tool.team_id, preview={"tool_id": str(tool.id), "name": tool.name}
     )
@@ -1129,7 +1202,9 @@ async def _prepare_delete_mcp_approval(
 async def _exec_delete_mcp_server(
     args: dict[str, Any], ctx: BotPlatformToolContext
 ) -> str:
-    tool = await _load_mcp_tool_or_404(args, ctx)
+    tool = await _load_mcp_tool_or_404(
+        args, ctx, team_permission="tool:delete", require_team_admin=True
+    )
     audit_before = AuditLogService.snapshot(tool, "tool")
     payload = {"success": True, "tool_id": str(tool.id), "name": tool.name}
     await AuditLogService.log(
@@ -1324,8 +1399,15 @@ async def _exec_create_kb_chunk(
 ) -> str:
     kb_id = _parse_uuid(args.get("kb_id"), field_name="kb_id")
     doc_id = _parse_uuid(args.get("doc_id"), field_name="doc_id")
-    content = str(args.get("content") or "").strip()
-    if not content:
+    raw_content = str(args.get("content") or "").strip()
+    if not raw_content:
+        raise BusinessError(
+            code=ResponseCode.VALIDATION_ERROR,
+            msg_key="validation_error",
+            data={"field": "content"},
+        )
+    content = sanitize_content(raw_content)
+    if not content.strip():
         raise BusinessError(
             code=ResponseCode.VALIDATION_ERROR,
             msg_key="validation_error",
@@ -1339,26 +1421,89 @@ async def _exec_create_kb_chunk(
             msg_key="document_not_found",
             status_code=404,
         )
-    last_chunk = (
-        await DocumentChunk.filter(document_id=doc.id).order_by("-chunk_index").first()
+    kb_api.ensure_document_is_locally_managed(doc)
+
+    token_count = len(content) // 4
+    embedding_model_id = str(kb.embedding_model_id) if kb.embedding_model_id else None
+    team_id = str(kb.team_id) if kb.team_id else None
+    vector_store = VectorStore(
+        embedding_model_id=embedding_model_id,
+        team_id=team_id,
     )
-    next_index = (last_chunk.chunk_index + 1) if last_chunk else 0
-    chunk = await DocumentChunk.create(
-        document=doc,
-        content=content,
-        chunk_index=next_index,
-        token_count=max(1, len(content) // 4),
-    )
-    doc.chunk_count = (doc.chunk_count or 0) + 1
-    await doc.save(update_fields=["chunk_count"])
-    kb.total_chunks = (kb.total_chunks or 0) + 1
-    await kb.save(update_fields=["total_chunks"])
+
+    vector_created = False
+    chunk: DocumentChunk | None = None
+    try:
+        async with in_transaction() as connection:
+            await (
+                Document.filter(id=doc_id)
+                .using_db(connection)
+                .select_for_update()
+                .get()
+            )
+            new_index = await (
+                DocumentChunk.filter(document_id=doc_id).using_db(connection).count()
+            )
+            chunk = await DocumentChunk.create(
+                document_id=doc_id,
+                content=content,
+                chunk_index=new_index,
+                token_count=token_count,
+                using_db=connection,
+            )
+            await vector_store.add_chunk_vector(kb_id, chunk, using_db=connection)
+            vector_created = True
+            chunk.status = "embedded"
+            chunk.error_message = None
+            await chunk.save(
+                using_db=connection,
+                update_fields=["status", "error_message"],
+            )
+            await (
+                Document.filter(id=doc_id)
+                .using_db(connection)
+                .update(
+                    chunk_count=F("chunk_count") + 1,
+                    token_count=F("token_count") + token_count,
+                )
+            )
+            await (
+                kb.__class__.filter(id=kb_id)
+                .using_db(connection)
+                .update(
+                    total_chunks=F("total_chunks") + 1,
+                    total_tokens=F("total_tokens") + token_count,
+                )
+            )
+    except Exception as exc:
+        if vector_created and chunk is not None:
+            try:
+                await vector_store.delete_chunk_vector(chunk.id, kb_id=kb_id)
+            except Exception:
+                logger.exception(
+                    "Failed to delete vector projection for rolled-back chunk %s",
+                    chunk.id,
+                )
+        logger.exception("Failed to embed new chunk")
+        raise BusinessError(
+            code=ResponseCode.UNKNOWN_ERROR,
+            msg_key="vector_update_failed",
+        ) from exc
+
+    assert chunk is not None
+    if doc.status == DocumentStatus.COMPLETED.value:
+        try:
+            await index_lexical_chunk(chunk.id)
+        except Exception:
+            logger.exception("Failed to index new chunk %s lexically", chunk.id)
+            kb_api._retry_lexical_document(doc.id)
+
     await AuditLogService.log(
         user=ctx.user,
         action="create_document_chunk",
         resource_type="document_chunk",
         resource_id=chunk.id,
-        resource_name=f"{doc.name}#{next_index}",
+        resource_name=f"{doc.name}#{new_index}",
         operation="create",
         status="success",
         request=None,
@@ -1405,27 +1550,120 @@ async def _exec_update_kb_chunk(
     kb_id = _parse_uuid(args.get("kb_id"), field_name="kb_id")
     doc_id = _parse_uuid(args.get("doc_id"), field_name="doc_id")
     chunk_id = _parse_uuid(args.get("chunk_id"), field_name="chunk_id")
-    content = str(args.get("content") or "").strip()
-    if not content:
+    raw_content = str(args.get("content") or "").strip()
+    if not raw_content:
         raise BusinessError(
             code=ResponseCode.VALIDATION_ERROR,
             msg_key="validation_error",
             data={"field": "content"},
         )
-    await kb_api.check_kb_access(kb_id, ctx.user, require_write=True)
-    chunk = await DocumentChunk.filter(
-        id=chunk_id, document_id=doc_id, document__knowledge_base_id=kb_id
-    ).first()
+    content = sanitize_content(raw_content)
+    if not content.strip():
+        raise BusinessError(
+            code=ResponseCode.VALIDATION_ERROR,
+            msg_key="validation_error",
+            data={"field": "content"},
+        )
+    kb = await kb_api.check_kb_access(kb_id, ctx.user, require_write=True)
+    doc = await Document.filter(id=doc_id, knowledge_base_id=kb_id).first()
+    if doc is None:
+        raise BusinessError(
+            code=ResponseCode.DOCUMENT_NOT_FOUND,
+            msg_key="document_not_found",
+            status_code=404,
+        )
+    kb_api.ensure_document_is_locally_managed(doc)
+    chunk = await DocumentChunk.filter(id=chunk_id, document_id=doc_id).first()
     if chunk is None:
         raise BusinessError(
             code=ResponseCode.NOT_FOUND,
             msg_key="chunk_not_found",
             status_code=404,
         )
-    audit_before = AuditLogService.snapshot(chunk, "document_chunk")
-    chunk.content = content
-    chunk.token_count = max(1, len(content) // 4)
-    await chunk.save(update_fields=["content", "token_count"])
+
+    new_token_count = len(content) // 4
+    embedding_model_id = str(kb.embedding_model_id) if kb.embedding_model_id else None
+    team_id = str(kb.team_id) if kb.team_id else None
+    vector_store = VectorStore(
+        embedding_model_id=embedding_model_id,
+        team_id=team_id,
+    )
+
+    vector_updated = False
+    old_content = chunk.content
+    audit_before: dict[str, Any] = {}
+    try:
+        async with in_transaction() as connection:
+            await (
+                Document.filter(id=doc_id, knowledge_base_id=kb_id)
+                .using_db(connection)
+                .select_for_update()
+                .get()
+            )
+            locked_chunk = (
+                await DocumentChunk.filter(id=chunk_id, document_id=doc_id)
+                .using_db(connection)
+                .select_for_update()
+                .get()
+            )
+            old_content = locked_chunk.content
+            audit_before = AuditLogService.snapshot(locked_chunk, "document_chunk")
+            token_diff = new_token_count - locked_chunk.token_count
+            locked_chunk.content = content
+            locked_chunk.token_count = new_token_count
+            if not await vector_store.update_chunk_vector(
+                locked_chunk, kb_id=kb.id, using_db=connection
+            ):
+                raise RuntimeError("Vector update failed")
+            vector_updated = True
+            await (
+                Document.filter(id=doc_id)
+                .using_db(connection)
+                .update(token_count=F("token_count") + token_diff)
+            )
+            await (
+                kb.__class__.filter(id=kb_id)
+                .using_db(connection)
+                .update(total_tokens=F("total_tokens") + token_diff)
+            )
+            chunk = locked_chunk
+    except DimensionMismatchError as exc:
+        logger.warning("Dimension mismatch for chunk %s: %s", chunk_id, exc)
+        raise BusinessError(
+            code=ResponseCode.VALIDATION_ERROR,
+            msg_key="kb_embedding_dimension_mismatch",
+        ) from exc
+    except Exception as exc:
+        if vector_updated:
+            try:
+                await vector_store.restore_chunk_vector(
+                    chunk_id=chunk_id,
+                    document_id=doc_id,
+                    content=old_content,
+                    kb_id=kb_id,
+                )
+            except Exception:
+                logger.exception(
+                    "Failed to restore vector projection for chunk %s after rollback",
+                    chunk_id,
+                )
+        logger.error(
+            "Failed to update vector embedding for chunk %s: %s",
+            chunk_id,
+            exc,
+            exc_info=True,
+        )
+        raise BusinessError(
+            code=ResponseCode.UNKNOWN_ERROR,
+            msg_key="vector_update_failed",
+        ) from exc
+
+    try:
+        await index_lexical_chunk(chunk.id)
+    except Exception:
+        logger.exception("Failed to index updated chunk %s lexically", chunk.id)
+        kb_api._retry_lexical_document(doc.id)
+
     await AuditLogService.log(
         user=ctx.user,
         action="update_document_chunk",
@@ -1477,9 +1715,15 @@ async def _prepare_delete_chunk_approval(
     doc_id = _parse_uuid(args.get("doc_id"), field_name="doc_id")
     chunk_id = _parse_uuid(args.get("chunk_id"), field_name="chunk_id")
     kb = await kb_api.check_kb_access(kb_id, ctx.user, require_write=True)
-    chunk = await DocumentChunk.filter(
-        id=chunk_id, document_id=doc_id, document__knowledge_base_id=kb_id
-    ).first()
+    doc = await Document.filter(id=doc_id, knowledge_base_id=kb_id).first()
+    if doc is None:
+        raise BusinessError(
+            code=ResponseCode.DOCUMENT_NOT_FOUND,
+            msg_key="document_not_found",
+            status_code=404,
+        )
+    kb_api.ensure_document_is_locally_managed(doc)
+    chunk = await DocumentChunk.filter(id=chunk_id, document_id=doc_id).first()
     if chunk is None:
         raise BusinessError(
             code=ResponseCode.NOT_FOUND, msg_key="chunk_not_found", status_code=404
@@ -1497,26 +1741,78 @@ async def _exec_delete_kb_chunk(
     doc_id = _parse_uuid(args.get("doc_id"), field_name="doc_id")
     chunk_id = _parse_uuid(args.get("chunk_id"), field_name="chunk_id")
     kb = await kb_api.check_kb_access(kb_id, ctx.user, require_write=True)
-    chunk = await DocumentChunk.filter(
-        id=chunk_id, document_id=doc_id, document__knowledge_base_id=kb_id
-    ).first()
-    if chunk is None:
+    doc = await Document.filter(id=doc_id, knowledge_base_id=kb_id).first()
+    if doc is None:
         raise BusinessError(
-            code=ResponseCode.NOT_FOUND, msg_key="chunk_not_found", status_code=404
+            code=ResponseCode.DOCUMENT_NOT_FOUND,
+            msg_key="document_not_found",
+            status_code=404,
         )
-    audit_before = AuditLogService.snapshot(chunk, "document_chunk")
-    await chunk.delete()
-    await Document.filter(id=doc_id).update(
-        chunk_count=max(0, (await DocumentChunk.filter(document_id=doc_id).count()))
-    )
-    kb.total_chunks = max(0, (kb.total_chunks or 0) - 1)
-    await kb.save(update_fields=["total_chunks"])
+    kb_api.ensure_document_is_locally_managed(doc)
+
+    async with in_transaction() as connection:
+        locked_doc = (
+            await Document.filter(id=doc_id, knowledge_base_id=kb_id)
+            .using_db(connection)
+            .select_for_update()
+            .first()
+        )
+        locked_chunk = (
+            await DocumentChunk.filter(id=chunk_id, document_id=doc_id)
+            .using_db(connection)
+            .select_for_update()
+            .first()
+        )
+        if not locked_doc or not locked_chunk:
+            raise BusinessError(
+                code=ResponseCode.NOT_FOUND,
+                msg_key="chunk_not_found",
+                status_code=404,
+            )
+        chunk_index = locked_chunk.chunk_index
+        chunk_token_count = locked_chunk.token_count
+        audit_before = AuditLogService.snapshot(locked_chunk, "document_chunk")
+        await locked_chunk.delete(using_db=connection)
+        await (
+            DocumentChunk.filter(document_id=doc_id, chunk_index__gt=chunk_index)
+            .using_db(connection)
+            .update(chunk_index=F("chunk_index") - 1)
+        )
+        await (
+            Document.filter(id=doc_id)
+            .using_db(connection)
+            .update(
+                chunk_count=F("chunk_count") - 1,
+                token_count=F("token_count") - chunk_token_count,
+            )
+        )
+        await (
+            kb.__class__.filter(id=kb_id)
+            .using_db(connection)
+            .update(
+                total_chunks=F("total_chunks") - 1,
+                total_tokens=F("total_tokens") - chunk_token_count,
+            )
+        )
+
+    try:
+        embedding_model_id = (
+            str(kb.embedding_model_id) if kb.embedding_model_id else None
+        )
+        vector_store = VectorStore(embedding_model_id=embedding_model_id)
+        await vector_store.delete_chunk_vector(chunk_id, kb_id=kb_id)
+    except Exception:
+        logger.exception("Failed to delete vector projection for chunk %s", chunk_id)
+
+    if doc.status == DocumentStatus.COMPLETED.value:
+        kb_api._retry_lexical_document(doc.id)
+
     await AuditLogService.log(
         user=ctx.user,
         action="delete_document_chunk",
         resource_type="document_chunk",
         resource_id=chunk_id,
-        resource_name=f"chunk#{chunk.chunk_index}",
+        resource_name=f"chunk#{chunk_index}",
         operation="delete",
         status="success",
         request=None,
@@ -1572,7 +1868,8 @@ async def _exec_add_workflow_node(
             msg_key="validation_error",
             data={"field": "node", "detail": "node object must include id and type"},
         )
-    workflow = await check_workflow_access(workflow_id, ctx.user)
+    workflow = await check_workflow_access(workflow_id, ctx.user, require_write=True)
+    await check_team_permission(workflow.team_id, ctx.user, "workflow:update")
     definition = copy.deepcopy(
         workflow.definition
         if isinstance(workflow.definition, dict)
@@ -1586,9 +1883,23 @@ async def _exec_add_workflow_node(
             data={"field": "node.id", "detail": "node id already exists"},
         )
     nodes.append(node)
+    await workflows_api.reject_container_approval_nodes(workflow.team_id, definition)
+    invalid_approvers = await validate_pause_approvers(workflow.team_id, definition)
+    if invalid_approvers:
+        raise BusinessError(
+            code=ResponseCode.VALIDATION_ERROR,
+            msg_key="workflow_pause_invalid_approvers",
+            status_code=400,
+            users=", ".join(invalid_approvers[:5]),
+        )
+    await ToolConnectionService.assert_definition_bindings_allowed(
+        actor=ctx.user,
+        team_id=workflow.team_id,
+        definition=definition,
+    )
+    errors = await _validate_workflow_definition(workflow, definition)
     workflow.definition = definition
     await workflow.save(update_fields=["definition"])
-    errors = await _validate_workflow_definition(workflow, definition)
     await AuditLogService.log(
         user=ctx.user,
         action="update_workflow",
@@ -1637,7 +1948,8 @@ async def _exec_delete_workflow_node(
 ) -> str:
     workflow_id = _parse_uuid(args.get("workflow_id"), field_name="workflow_id")
     node_id = str(args.get("node_id") or "").strip()
-    workflow = await check_workflow_access(workflow_id, ctx.user)
+    workflow = await check_workflow_access(workflow_id, ctx.user, require_write=True)
+    await check_team_permission(workflow.team_id, ctx.user, "workflow:update")
     definition = copy.deepcopy(
         workflow.definition
         if isinstance(workflow.definition, dict)
@@ -1665,9 +1977,23 @@ async def _exec_delete_workflow_node(
     ]
     definition["nodes"] = kept_nodes
     definition["edges"] = kept_edges
+    await workflows_api.reject_container_approval_nodes(workflow.team_id, definition)
+    invalid_approvers = await validate_pause_approvers(workflow.team_id, definition)
+    if invalid_approvers:
+        raise BusinessError(
+            code=ResponseCode.VALIDATION_ERROR,
+            msg_key="workflow_pause_invalid_approvers",
+            status_code=400,
+            users=", ".join(invalid_approvers[:5]),
+        )
+    await ToolConnectionService.assert_definition_bindings_allowed(
+        actor=ctx.user,
+        team_id=workflow.team_id,
+        definition=definition,
+    )
+    errors = await _validate_workflow_definition(workflow, definition)
     workflow.definition = definition
     await workflow.save(update_fields=["definition"])
-    errors = await _validate_workflow_definition(workflow, definition)
     await AuditLogService.log(
         user=ctx.user,
         action="update_workflow",
@@ -1722,16 +2048,31 @@ async def _exec_update_workflow_edges(
             msg_key="validation_error",
             data={"field": "edges", "detail": "must be an array"},
         )
-    workflow = await check_workflow_access(workflow_id, ctx.user)
+    workflow = await check_workflow_access(workflow_id, ctx.user, require_write=True)
+    await check_team_permission(workflow.team_id, ctx.user, "workflow:update")
     definition = copy.deepcopy(
         workflow.definition
         if isinstance(workflow.definition, dict)
         else {"nodes": [], "edges": []}
     )
     definition["edges"] = edges
+    await workflows_api.reject_container_approval_nodes(workflow.team_id, definition)
+    invalid_approvers = await validate_pause_approvers(workflow.team_id, definition)
+    if invalid_approvers:
+        raise BusinessError(
+            code=ResponseCode.VALIDATION_ERROR,
+            msg_key="workflow_pause_invalid_approvers",
+            status_code=400,
+            users=", ".join(invalid_approvers[:5]),
+        )
+    await ToolConnectionService.assert_definition_bindings_allowed(
+        actor=ctx.user,
+        team_id=workflow.team_id,
+        definition=definition,
+    )
+    errors = await _validate_workflow_definition(workflow, definition)
     workflow.definition = definition
     await workflow.save(update_fields=["definition"])
-    errors = await _validate_workflow_definition(workflow, definition)
     await AuditLogService.log(
         user=ctx.user,
         action="update_workflow",
@@ -1856,7 +2197,7 @@ for _spec in (
         display_name_key="tool_platform_update_mcp_server",
         build_schema=_update_mcp_server_schema,
         execute=_exec_update_mcp_server,
-        required_permission="tool:create",
+        required_permission="tool:update",
     ),
     BotPlatformToolSpec(
         name="platform_delete_mcp_server",
@@ -1864,7 +2205,7 @@ for _spec in (
         display_name_key="tool_platform_delete_mcp_server",
         build_schema=_delete_mcp_server_schema,
         execute=_exec_delete_mcp_server,
-        required_permission="tool:create",
+        required_permission="tool:delete",
         requires_approval=True,
         prepare_approval=_prepare_delete_mcp_approval,
     ),
@@ -1917,7 +2258,7 @@ for _spec in (
         display_name_key="tool_platform_add_workflow_node",
         build_schema=_add_workflow_node_schema,
         execute=_exec_add_workflow_node,
-        required_permission="workflow:read",
+        required_permission="workflow:update",
     ),
     BotPlatformToolSpec(
         name="platform_delete_workflow_node",
@@ -1925,7 +2266,7 @@ for _spec in (
         display_name_key="tool_platform_delete_workflow_node",
         build_schema=_delete_workflow_node_schema,
         execute=_exec_delete_workflow_node,
-        required_permission="workflow:read",
+        required_permission="workflow:update",
     ),
     BotPlatformToolSpec(
         name="platform_update_workflow_edges",
@@ -1933,7 +2274,7 @@ for _spec in (
         display_name_key="tool_platform_update_workflow_edges",
         build_schema=_update_workflow_edges_schema,
         execute=_exec_update_workflow_edges,
-        required_permission="workflow:read",
+        required_permission="workflow:update",
     ),
 ):
     register_bot_platform_tool(_spec)

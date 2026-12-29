@@ -28,9 +28,9 @@ _MINIMAX_VIDEO_EXTRA_KEYS = {
 _MINIMAX_H3_MODELS = {"minimax-h3", "minimax-h3-highspeed", "minimax-h3-lite"}
 _MINIMAX_H3_EXTRA_KEYS = {
     "aigc_watermark",
-    "audio",
     "callback_url",
     "duration",
+    "generate_audio",
     "prompt_optimizer",
     "ratio",
     "resolution",
@@ -177,6 +177,7 @@ class MiniMaxVideoAdapter(BaseVideoAdapter):
             "content": content,
             "duration": int(round(request.duration)),
             "ratio": request.aspect_ratio,
+            "resolution": "768P",
             **{
                 key: value
                 for key, value in params.items()

@@ -126,10 +126,13 @@ async def test_extended_account_team_authoring_kb_and_workflow_tools():
                 "team:read",
                 "team:manage",
                 "tool:create",
+                "tool:update",
+                "tool:delete",
                 "kb:read",
                 "kb:update",
                 "kb:delete",
                 "workflow:read",
+                "workflow:update",
             ),
         )
         member = await _create_user("member", permissions=("team:read",))
@@ -399,54 +402,82 @@ async def test_extended_account_team_authoring_kb_and_workflow_tools():
         )
         assert upd_doc["name"] == "note-v2.txt"
 
-        c1 = json.loads(
-            await execute_colsland_bot_platform_tool(
-                "platform_create_kb_chunk",
-                {
-                    "kb_id": str(kb.id),
-                    "doc_id": str(doc.id),
-                    "content": "Hello chunk world",
-                },
-                agent=owner_bot,
-                user=owner,
-            )
-        )
-        assert c1["success"] is True
-        chunk_id = c1["chunk_id"]
-        assert (
-            json.loads(
+        from unittest.mock import AsyncMock, patch
+
+        with (
+            patch(
+                "app.services.colsland_bot_extended_tools.VectorStore.add_chunk_vector",
+                new=AsyncMock(return_value=True),
+            ) as mock_add_vec,
+            patch(
+                "app.services.colsland_bot_extended_tools.VectorStore.update_chunk_vector",
+                new=AsyncMock(return_value=True),
+            ) as mock_upd_vec,
+            patch(
+                "app.services.colsland_bot_extended_tools.VectorStore.delete_chunk_vector",
+                new=AsyncMock(return_value=True),
+            ) as mock_del_vec,
+            patch(
+                "app.services.colsland_bot_extended_tools.index_lexical_chunk",
+                new=AsyncMock(return_value=None),
+            ) as mock_lex_chunk,
+            patch(
+                "app.services.colsland_bot_extended_tools.kb_api._retry_lexical_document",
+            ) as mock_lex_retry,
+        ):
+            c1 = json.loads(
                 await execute_colsland_bot_platform_tool(
-                    "platform_list_kb_chunks",
-                    {"kb_id": str(kb.id), "doc_id": str(doc.id)},
+                    "platform_create_kb_chunk",
+                    {
+                        "kb_id": str(kb.id),
+                        "doc_id": str(doc.id),
+                        "content": "Hello chunk world",
+                    },
                     agent=owner_bot,
                     user=owner,
                 )
-            )["total"]
-            == 1
-        )
-        upd_c = json.loads(
-            await execute_colsland_bot_platform_tool(
-                "platform_update_kb_chunk",
-                {
-                    "kb_id": str(kb.id),
-                    "doc_id": str(doc.id),
-                    "chunk_id": chunk_id,
-                    "content": "Updated chunk",
-                },
+            )
+            assert c1["success"] is True
+            mock_add_vec.assert_awaited_once()
+            mock_lex_chunk.assert_awaited_once()
+            chunk_id = c1["chunk_id"]
+            assert (
+                json.loads(
+                    await execute_colsland_bot_platform_tool(
+                        "platform_list_kb_chunks",
+                        {"kb_id": str(kb.id), "doc_id": str(doc.id)},
+                        agent=owner_bot,
+                        user=owner,
+                    )
+                )["total"]
+                == 1
+            )
+            upd_c = json.loads(
+                await execute_colsland_bot_platform_tool(
+                    "platform_update_kb_chunk",
+                    {
+                        "kb_id": str(kb.id),
+                        "doc_id": str(doc.id),
+                        "chunk_id": chunk_id,
+                        "content": "Updated chunk",
+                    },
+                    agent=owner_bot,
+                    user=owner,
+                )
+            )
+            assert upd_c["success"] is True
+            mock_upd_vec.assert_awaited_once()
+            del_c = await _approve_and_resume(
+                "platform_delete_kb_chunk",
+                {"kb_id": str(kb.id), "doc_id": str(doc.id), "chunk_id": chunk_id},
                 agent=owner_bot,
                 user=owner,
+                call_id="dchunk-1",
             )
-        )
-        assert upd_c["success"] is True
-        del_c = await _approve_and_resume(
-            "platform_delete_kb_chunk",
-            {"kb_id": str(kb.id), "doc_id": str(doc.id), "chunk_id": chunk_id},
-            agent=owner_bot,
-            user=owner,
-            call_id="dchunk-1",
-        )
-        assert del_c["success"] is True
-        assert await DocumentChunk.get_or_none(id=chunk_id) is None
+            assert del_c["success"] is True
+            mock_del_vec.assert_awaited_once()
+            mock_lex_retry.assert_called_once_with(doc.id)
+            assert await DocumentChunk.get_or_none(id=chunk_id) is None
 
         # Workflow node add / edge update / node delete.
         wf = await Workflow.create(
@@ -530,18 +561,13 @@ async def test_extended_account_team_authoring_kb_and_workflow_tools():
                 user=owner,
             )
         )
-        assert (
-            "error"
-            in json.loads(
-                await execute_colsland_bot_platform_tool(
-                    "platform_update_api_key",
-                    {"api_key_id": str(key.id), "name": "Nope"},
-                    agent=member_bot,
-                    user=member,
-                )
+        assert "error" in json.loads(
+            await execute_colsland_bot_platform_tool(
+                "platform_update_api_key",
+                {"api_key_id": str(key.id), "name": "Nope"},
+                agent=member_bot,
+                user=member,
             )
-            if False
-            else True
         )
         assert (
             json.loads(
@@ -859,5 +885,744 @@ async def test_extended_account_team_authoring_kb_and_workflow_tools():
                 user=owner,
             )
         )
+    finally:
+        await Tortoise.close_connections()
+
+
+@pytest.mark.anyio
+async def test_group_c1_extended_tools_regressions():
+    await _init_db()
+    try:
+        from unittest.mock import AsyncMock, patch
+
+        from app.models.tool import ToolShare, ToolSharePermission
+
+        owner = await _create_user(
+            "c1_ext_owner",
+            permissions=(
+                "team:read",
+                "tool:create",
+                "tool:update",
+                "tool:delete",
+                "kb:read",
+                "kb:update",
+                "kb:delete",
+                "workflow:read",
+                "workflow:update",
+            ),
+        )
+        reader = await _create_user(
+            "c1_ext_reader",
+            permissions=("team:read", "tool:create", "workflow:read"),
+        )
+        _, owner_bot = await ensure_colsland_bot(owner)
+        _, reader_bot = await ensure_colsland_bot(reader)
+
+        team_a = await Team.create(
+            id=uuid4(), name="C1 Ext A", description="", owner=owner
+        )
+        team_b = await Team.create(
+            id=uuid4(), name="C1 Ext B", description="", owner=owner
+        )
+        await TeamMember.create(id=uuid4(), team=team_a, user=owner, role="owner")
+        await TeamMember.create(id=uuid4(), team=team_a, user=reader, role="member")
+        await TeamMember.create(id=uuid4(), team=team_b, user=owner, role="owner")
+
+        # Finding 15: PRIVATE tool cannot be shared
+        priv_tool = await Tool.create(
+            id=uuid4(),
+            team=team_a,
+            name="priv_share_test",
+            display_name="Priv",
+            description="d",
+            type=ToolType.CUSTOM,
+            visibility=ToolVisibility.PRIVATE,
+            created_by=owner,
+        )
+        share_priv = json.loads(
+            await execute_colsland_bot_platform_tool(
+                "platform_share_tool",
+                {
+                    "tool_id": str(priv_tool.id),
+                    "target_team_id": str(team_b.id),
+                    "action": "share",
+                },
+                agent=owner_bot,
+                user=owner,
+            )
+        )
+        assert "error" in share_priv
+
+        # Finding 6b: MCP config validated with McpConfigSchema
+        bad_mcp = json.loads(
+            await execute_colsland_bot_platform_tool(
+                "platform_create_mcp_server",
+                {
+                    "team_id": str(team_a.id),
+                    "name": "bad_mcp_cfg",
+                    "display_name": "Bad MCP",
+                    "description": "d",
+                    "mcp_config": {
+                        "transport": "sse",
+                        "callback_timeout_seconds": 1,
+                    },
+                },
+                agent=owner_bot,
+                user=owner,
+            )
+        )
+        assert "error" in bad_mcp
+
+        # Finding 7b: updating MCP server visibility TEAM -> PRIVATE deletes ToolShare
+        mcp_tool = await Tool.create(
+            id=uuid4(),
+            team=team_a,
+            name="shared_mcp",
+            display_name="Shared MCP",
+            description="d",
+            type=ToolType.MCP,
+            visibility=ToolVisibility.TEAM,
+            mcp_config={"transport": "sse", "url": "https://example.com/sse"},
+            created_by=owner,
+        )
+        await ToolShare.create(
+            id=uuid4(),
+            tool=mcp_tool,
+            shared_with_team=team_b,
+            permission=ToolSharePermission.READ_ONLY,
+            shared_by=owner,
+        )
+        upd_mcp_priv = json.loads(
+            await execute_colsland_bot_platform_tool(
+                "platform_update_mcp_server",
+                {"tool_id": str(mcp_tool.id), "visibility": "private"},
+                agent=owner_bot,
+                user=owner,
+            )
+        )
+        assert upd_mcp_priv["success"] is True
+        assert await ToolShare.filter(tool_id=mcp_tool.id).count() == 0
+
+        # Finding 9b: reader lacks tool:update / tool:delete & workflow:update schemas
+        reader_names = {
+            s["function"]["name"]
+            for s in await build_colsland_bot_platform_tools(reader_bot, reader.id)
+        }
+        assert "platform_update_mcp_server" not in reader_names
+        assert "platform_delete_mcp_server" not in reader_names
+        assert "platform_add_workflow_node" not in reader_names
+        assert "platform_delete_workflow_node" not in reader_names
+        assert "platform_update_workflow_edges" not in reader_names
+
+        # Finding 14: workflow mutation checks require_write & validates before saving
+        wf = await Workflow.create(
+            id=uuid4(),
+            team=team_a,
+            name="C1 WF",
+            status=WorkflowStatus.DRAFT,
+            definition={"nodes": [], "edges": []},
+            created_by=owner,
+        )
+        with patch(
+            "app.services.colsland_bot_extended_tools.validate_pause_approvers",
+            new=AsyncMock(return_value=["ghost_user"]),
+        ):
+            bad_wf = json.loads(
+                await execute_colsland_bot_platform_tool(
+                    "platform_add_workflow_node",
+                    {
+                        "workflow_id": str(wf.id),
+                        "node": {"id": "p-1", "type": "pause", "data": {}},
+                    },
+                    agent=owner_bot,
+                    user=owner,
+                )
+            )
+            assert "error" in bad_wf
+        wf_reloaded = await Workflow.get(id=wf.id)
+        assert wf_reloaded.definition == {"nodes": [], "edges": []}
+
+        # Finding 16: chunk index compaction on delete & token_count updates
+        kb = await KnowledgeBase.create(
+            id=uuid4(),
+            team=team_a,
+            name="C1 Chunk KB",
+            visibility=KnowledgeBaseVisibility.TEAM,
+            created_by=owner,
+        )
+        doc = await Document.create(
+            id=uuid4(),
+            knowledge_base=kb,
+            name="c1.txt",
+            doc_type="txt",
+            status="completed",
+        )
+        with (
+            patch(
+                "app.services.colsland_bot_extended_tools.VectorStore.add_chunk_vector",
+                new=AsyncMock(return_value=True),
+            ),
+            patch(
+                "app.services.colsland_bot_extended_tools.VectorStore.delete_chunk_vector",
+                new=AsyncMock(return_value=True),
+            ),
+            patch(
+                "app.services.colsland_bot_extended_tools.index_lexical_chunk",
+                new=AsyncMock(return_value=None),
+            ),
+            patch(
+                "app.services.colsland_bot_extended_tools.kb_api._retry_lexical_document"
+            ),
+        ):
+            c0 = json.loads(
+                await execute_colsland_bot_platform_tool(
+                    "platform_create_kb_chunk",
+                    {
+                        "kb_id": str(kb.id),
+                        "doc_id": str(doc.id),
+                        "content": "First chunk content here",
+                    },
+                    agent=owner_bot,
+                    user=owner,
+                )
+            )
+            c1 = json.loads(
+                await execute_colsland_bot_platform_tool(
+                    "platform_create_kb_chunk",
+                    {
+                        "kb_id": str(kb.id),
+                        "doc_id": str(doc.id),
+                        "content": "Second chunk content here",
+                    },
+                    agent=owner_bot,
+                    user=owner,
+                )
+            )
+            assert c0["chunk_index"] == 0
+            assert c1["chunk_index"] == 1
+            await _approve_and_resume(
+                "platform_delete_kb_chunk",
+                {
+                    "kb_id": str(kb.id),
+                    "doc_id": str(doc.id),
+                    "chunk_id": c0["chunk_id"],
+                },
+                agent=owner_bot,
+                user=owner,
+                call_id="c1-compact-del",
+            )
+            remaining = await DocumentChunk.get(id=c1["chunk_id"])
+            assert remaining.chunk_index == 0
+            refreshed_doc = await Document.get(id=doc.id)
+            assert refreshed_doc.chunk_count == 1
+            assert refreshed_doc.token_count == remaining.token_count
+    finally:
+        await Tortoise.close_connections()
+
+
+@pytest.mark.anyio
+async def test_extended_tools_error_and_rollback_branches():
+    await _init_db()
+    try:
+        from unittest.mock import AsyncMock, patch
+
+        from app.models.tool import ToolCategory, ToolShare, ToolSharePermission
+        from app.schemas.response import BusinessError, ResponseCode
+        from app.services import colsland_bot_extended_tools as ext_tools
+        from app.services.colsland_bot_platform_tools import BotPlatformToolContext
+        from app.services.vector_store import DimensionMismatchError
+
+        owner = await _create_user(
+            "ext_err_owner",
+            permissions=(
+                "apikey:update",
+                "team:read",
+                "team:manage",
+                "tool:create",
+                "tool:update",
+                "tool:delete",
+                "kb:read",
+                "kb:update",
+                "kb:delete",
+                "workflow:read",
+                "workflow:update",
+            ),
+        )
+        team_admin = await _create_user(
+            "ext_err_admin",
+            permissions=("team:read", "team:manage"),
+        )
+        _, owner_bot = await ensure_colsland_bot(owner)
+        _, admin_bot = await ensure_colsland_bot(team_admin)
+
+        team_a = await Team.create(
+            id=uuid4(), name="Err A", description="", owner=owner
+        )
+        team_b = await Team.create(
+            id=uuid4(), name="Err B", description="", owner=owner
+        )
+        await TeamMember.create(id=uuid4(), team=team_a, user=owner, role="owner")
+        await TeamMember.create(id=uuid4(), team=team_a, user=team_admin, role="admin")
+        await TeamMember.create(id=uuid4(), team=team_b, user=owner, role="owner")
+
+        owner_ctx = BotPlatformToolContext(user=owner, agent=owner_bot)
+
+        # _exec_toggle_api_key rejects non-bool is_active directly (post-approval guard).
+        key = await APIKey.create(
+            id=uuid4(),
+            name="Guard Key",
+            key_prefix="clou_grd1",
+            key_hash="h",
+            user=owner,
+            is_active=True,
+        )
+        with pytest.raises(BusinessError) as exc_toggle:
+            await ext_tools._exec_toggle_api_key(
+                {"api_key_id": str(key.id), "is_active": "yes"},
+                owner_ctx,
+            )
+        assert exc_toggle.value.code == ResponseCode.VALIDATION_ERROR
+
+        # Non-owner team admin cannot transfer team ownership.
+        transfer_denied = json.loads(
+            await execute_colsland_bot_platform_tool(
+                "platform_transfer_team_ownership",
+                {"team_id": str(team_a.id), "new_owner_id": str(team_admin.id)},
+                agent=admin_bot,
+                user=team_admin,
+            )
+        )
+        assert "error" in transfer_denied
+
+        # Tool share validation & TOCTOU guards on a team-visible tool.
+        shared_tool = await Tool.create(
+            id=uuid4(),
+            team=team_a,
+            name="team_share_tool",
+            display_name="Team Share Tool",
+            description="d",
+            type=ToolType.CUSTOM,
+            visibility=ToolVisibility.TEAM,
+            created_by=owner,
+        )
+        missing_target = json.loads(
+            await execute_colsland_bot_platform_tool(
+                "platform_share_tool",
+                {
+                    "tool_id": str(shared_tool.id),
+                    "target_team_id": str(uuid4()),
+                    "action": "share",
+                },
+                agent=owner_bot,
+                user=owner,
+            )
+        )
+        assert "error" in missing_target
+
+        same_team = json.loads(
+            await execute_colsland_bot_platform_tool(
+                "platform_share_tool",
+                {
+                    "tool_id": str(shared_tool.id),
+                    "target_team_id": str(team_a.id),
+                    "action": "share",
+                },
+                agent=owner_bot,
+                user=owner,
+            )
+        )
+        assert "error" in same_team
+
+        with pytest.raises(BusinessError) as exc_unshare:
+            await ext_tools._exec_share_tool(
+                {
+                    "tool_id": str(shared_tool.id),
+                    "target_team_id": str(team_b.id),
+                    "action": "unshare",
+                },
+                owner_ctx,
+            )
+        assert exc_unshare.value.code == ResponseCode.NOT_FOUND
+
+        await ToolShare.create(
+            id=uuid4(),
+            tool=shared_tool,
+            shared_with_team=team_b,
+            permission=ToolSharePermission.READ_ONLY,
+            shared_by=owner,
+        )
+        with pytest.raises(BusinessError) as exc_dup_share:
+            await ext_tools._exec_share_tool(
+                {
+                    "tool_id": str(shared_tool.id),
+                    "target_team_id": str(team_b.id),
+                    "action": "share",
+                },
+                owner_ctx,
+            )
+        assert exc_dup_share.value.code == ResponseCode.DUPLICATE_NAME
+
+        # MCP create falls back to PRIVATE/OTHER for unknown visibility/category.
+        created_mcp = json.loads(
+            await ext_tools._exec_create_mcp_server(
+                {
+                    "team_id": str(team_a.id),
+                    "name": "fallback_mcp",
+                    "display_name": "Fallback MCP",
+                    "description": "d",
+                    "mcp_config": {
+                        "transport": "sse",
+                        "url": "https://mcp.example.com/sse",
+                    },
+                    "visibility": "invalid_vis",
+                    "category": "invalid_cat",
+                },
+                owner_ctx,
+            )
+        )
+        assert created_mcp["success"] is True
+        mcp_row = await Tool.get(id=created_mcp["id"])
+        assert mcp_row.visibility == ToolVisibility.PRIVATE
+        assert mcp_row.category == ToolCategory.OTHER
+
+        # MCP update validation errors: non-dict config, invalid schema, bad visibility.
+        for bad_args in (
+            {"tool_id": str(mcp_row.id), "mcp_config": "not-a-dict"},
+            {
+                "tool_id": str(mcp_row.id),
+                "mcp_config": {
+                    "transport": "sse",
+                    "callback_timeout_seconds": 1,
+                },
+            },
+            {"tool_id": str(mcp_row.id), "visibility": "invalid_vis"},
+        ):
+            res = json.loads(
+                await execute_colsland_bot_platform_tool(
+                    "platform_update_mcp_server",
+                    bad_args,
+                    agent=owner_bot,
+                    user=owner,
+                )
+            )
+            assert "error" in res
+
+        # KB chunk validation, rollback, cleanup error, and lexical retry branches.
+        kb = await KnowledgeBase.create(
+            id=uuid4(),
+            team=team_a,
+            name="Err Chunk KB",
+            visibility=KnowledgeBaseVisibility.TEAM,
+            created_by=owner,
+        )
+        doc = await Document.create(
+            id=uuid4(),
+            knowledge_base=kb,
+            name="err.txt",
+            doc_type="txt",
+            status="completed",
+        )
+        existing_chunk = await DocumentChunk.create(
+            id=uuid4(),
+            document=doc,
+            content="original chunk content",
+            chunk_index=0,
+            token_count=5,
+        )
+
+        # Sanitized-empty content rejected on create and update.
+        assert "error" in json.loads(
+            await execute_colsland_bot_platform_tool(
+                "platform_create_kb_chunk",
+                {
+                    "kb_id": str(kb.id),
+                    "doc_id": str(doc.id),
+                    "content": "<div></div>",
+                },
+                agent=owner_bot,
+                user=owner,
+            )
+        )
+        assert "error" in json.loads(
+            await execute_colsland_bot_platform_tool(
+                "platform_update_kb_chunk",
+                {
+                    "kb_id": str(kb.id),
+                    "doc_id": str(doc.id),
+                    "chunk_id": str(existing_chunk.id),
+                    "content": "<div></div>",
+                },
+                agent=owner_bot,
+                user=owner,
+            )
+        )
+        # Missing document rejected on update & delete prepare/exec.
+        assert "error" in json.loads(
+            await execute_colsland_bot_platform_tool(
+                "platform_update_kb_chunk",
+                {
+                    "kb_id": str(kb.id),
+                    "doc_id": str(uuid4()),
+                    "chunk_id": str(existing_chunk.id),
+                    "content": "ok",
+                },
+                agent=owner_bot,
+                user=owner,
+            )
+        )
+        assert "error" in json.loads(
+            await execute_colsland_bot_platform_tool(
+                "platform_delete_kb_chunk",
+                {
+                    "kb_id": str(kb.id),
+                    "doc_id": str(uuid4()),
+                    "chunk_id": str(existing_chunk.id),
+                },
+                agent=owner_bot,
+                user=owner,
+            )
+        )
+        with pytest.raises(BusinessError) as exc_del_doc:
+            await ext_tools._exec_delete_kb_chunk(
+                {
+                    "kb_id": str(kb.id),
+                    "doc_id": str(uuid4()),
+                    "chunk_id": str(existing_chunk.id),
+                },
+                owner_ctx,
+            )
+        assert exc_del_doc.value.code == ResponseCode.DOCUMENT_NOT_FOUND
+
+        with pytest.raises(BusinessError) as exc_del_chunk:
+            await ext_tools._exec_delete_kb_chunk(
+                {
+                    "kb_id": str(kb.id),
+                    "doc_id": str(doc.id),
+                    "chunk_id": str(uuid4()),
+                },
+                owner_ctx,
+            )
+        assert exc_del_chunk.value.code == ResponseCode.NOT_FOUND
+
+        # Create chunk: DB failure after vector creation triggers vector cleanup (even if cleanup fails).
+        with (
+            patch(
+                "app.services.colsland_bot_extended_tools.VectorStore.add_chunk_vector",
+                new=AsyncMock(return_value=True),
+            ),
+            patch(
+                "app.services.colsland_bot_extended_tools.F",
+                side_effect=RuntimeError("db counter fail"),
+            ),
+            patch(
+                "app.services.colsland_bot_extended_tools.VectorStore.delete_chunk_vector",
+                new=AsyncMock(side_effect=RuntimeError("cleanup fail")),
+            ) as mock_del_vec_rollback,
+        ):
+            with pytest.raises(BusinessError) as exc_create_fail:
+                await ext_tools._exec_create_kb_chunk(
+                    {
+                        "kb_id": str(kb.id),
+                        "doc_id": str(doc.id),
+                        "content": "rollback me",
+                    },
+                    owner_ctx,
+                )
+            assert exc_create_fail.value.code == ResponseCode.UNKNOWN_ERROR
+            mock_del_vec_rollback.assert_awaited_once()
+        assert await DocumentChunk.filter(document_id=doc.id).count() == 1
+
+        # Create chunk: lexical indexing failure schedules retry instead of failing request.
+        with (
+            patch(
+                "app.services.colsland_bot_extended_tools.VectorStore.add_chunk_vector",
+                new=AsyncMock(return_value=True),
+            ),
+            patch(
+                "app.services.colsland_bot_extended_tools.index_lexical_chunk",
+                new=AsyncMock(side_effect=RuntimeError("lex down")),
+            ),
+            patch(
+                "app.services.colsland_bot_extended_tools.kb_api._retry_lexical_document"
+            ) as mock_retry_create,
+        ):
+            res_created = json.loads(
+                await ext_tools._exec_create_kb_chunk(
+                    {
+                        "kb_id": str(kb.id),
+                        "doc_id": str(doc.id),
+                        "content": "lexical retry chunk",
+                    },
+                    owner_ctx,
+                )
+            )
+            assert res_created["success"] is True
+            mock_retry_create.assert_called_once_with(doc.id)
+
+        # Update chunk: vector update returning False aborts update.
+        with patch(
+            "app.services.colsland_bot_extended_tools.VectorStore.update_chunk_vector",
+            new=AsyncMock(return_value=False),
+        ):
+            with pytest.raises(BusinessError) as exc_upd_false:
+                await ext_tools._exec_update_kb_chunk(
+                    {
+                        "kb_id": str(kb.id),
+                        "doc_id": str(doc.id),
+                        "chunk_id": str(existing_chunk.id),
+                        "content": "should not persist",
+                    },
+                    owner_ctx,
+                )
+            assert exc_upd_false.value.code == ResponseCode.UNKNOWN_ERROR
+
+        # Update chunk: DimensionMismatchError maps to VALIDATION_ERROR.
+        with patch(
+            "app.services.colsland_bot_extended_tools.VectorStore.update_chunk_vector",
+            new=AsyncMock(side_effect=DimensionMismatchError("expected 1536, got 768")),
+        ):
+            with pytest.raises(BusinessError) as exc_dim:
+                await ext_tools._exec_update_kb_chunk(
+                    {
+                        "kb_id": str(kb.id),
+                        "doc_id": str(doc.id),
+                        "chunk_id": str(existing_chunk.id),
+                        "content": "wrong dims",
+                    },
+                    owner_ctx,
+                )
+            assert exc_dim.value.code == ResponseCode.VALIDATION_ERROR
+
+        # Update chunk: DB failure after vector update attempts restore (even if restore fails).
+        with (
+            patch(
+                "app.services.colsland_bot_extended_tools.VectorStore.update_chunk_vector",
+                new=AsyncMock(return_value=True),
+            ),
+            patch(
+                "app.services.colsland_bot_extended_tools.F",
+                side_effect=RuntimeError("db counter fail"),
+            ),
+            patch(
+                "app.services.colsland_bot_extended_tools.VectorStore.restore_chunk_vector",
+                new=AsyncMock(side_effect=RuntimeError("restore fail")),
+            ) as mock_restore,
+        ):
+            with pytest.raises(BusinessError) as exc_upd_rollback:
+                await ext_tools._exec_update_kb_chunk(
+                    {
+                        "kb_id": str(kb.id),
+                        "doc_id": str(doc.id),
+                        "chunk_id": str(existing_chunk.id),
+                        "content": "rollback update",
+                    },
+                    owner_ctx,
+                )
+            assert exc_upd_rollback.value.code == ResponseCode.UNKNOWN_ERROR
+            mock_restore.assert_awaited_once()
+        assert (await DocumentChunk.get(id=existing_chunk.id)).content == (
+            "original chunk content"
+        )
+
+        # Update chunk: lexical indexing failure schedules retry.
+        with (
+            patch(
+                "app.services.colsland_bot_extended_tools.VectorStore.update_chunk_vector",
+                new=AsyncMock(return_value=True),
+            ),
+            patch(
+                "app.services.colsland_bot_extended_tools.index_lexical_chunk",
+                new=AsyncMock(side_effect=RuntimeError("lex down")),
+            ),
+            patch(
+                "app.services.colsland_bot_extended_tools.kb_api._retry_lexical_document"
+            ) as mock_retry_upd,
+        ):
+            res_upd = json.loads(
+                await ext_tools._exec_update_kb_chunk(
+                    {
+                        "kb_id": str(kb.id),
+                        "doc_id": str(doc.id),
+                        "chunk_id": str(existing_chunk.id),
+                        "content": "updated with lex retry",
+                    },
+                    owner_ctx,
+                )
+            )
+            assert res_upd["success"] is True
+            mock_retry_upd.assert_called_once_with(doc.id)
+
+        # Delete chunk: vector deletion failure is logged and does not block deletion.
+        with (
+            patch(
+                "app.services.colsland_bot_extended_tools.VectorStore.delete_chunk_vector",
+                new=AsyncMock(side_effect=RuntimeError("qdrant down")),
+            ),
+            patch(
+                "app.services.colsland_bot_extended_tools.kb_api._retry_lexical_document"
+            ),
+        ):
+            res_del = json.loads(
+                await ext_tools._exec_delete_kb_chunk(
+                    {
+                        "kb_id": str(kb.id),
+                        "doc_id": str(doc.id),
+                        "chunk_id": str(existing_chunk.id),
+                    },
+                    owner_ctx,
+                )
+            )
+            assert res_del["success"] is True
+        assert await DocumentChunk.get_or_none(id=existing_chunk.id) is None
+
+        # Workflow delete node & update edges reject invalid pause approvers without saving.
+        wf = await Workflow.create(
+            id=uuid4(),
+            team=team_a,
+            name="Invalid Approver WF",
+            status=WorkflowStatus.DRAFT,
+            definition={
+                "nodes": [
+                    {"id": "user_input-1", "type": "user_input", "data": {}},
+                    {"id": "answer-1", "type": "answer", "data": {}},
+                ],
+                "edges": [],
+            },
+            created_by=owner,
+        )
+        original_def = wf.definition
+        with patch(
+            "app.services.colsland_bot_extended_tools.validate_pause_approvers",
+            new=AsyncMock(return_value=["ghost_user"]),
+        ):
+            del_node_err = json.loads(
+                await execute_colsland_bot_platform_tool(
+                    "platform_delete_workflow_node",
+                    {"workflow_id": str(wf.id), "node_id": "answer-1"},
+                    agent=owner_bot,
+                    user=owner,
+                )
+            )
+            assert "error" in del_node_err
+
+            upd_edges_err = json.loads(
+                await execute_colsland_bot_platform_tool(
+                    "platform_update_workflow_edges",
+                    {
+                        "workflow_id": str(wf.id),
+                        "edges": [
+                            {
+                                "id": "e1",
+                                "source": "user_input-1",
+                                "target": "answer-1",
+                            }
+                        ],
+                    },
+                    agent=owner_bot,
+                    user=owner,
+                )
+            )
+            assert "error" in upd_edges_err
+        assert (await Workflow.get(id=wf.id)).definition == original_def
     finally:
         await Tortoise.close_connections()

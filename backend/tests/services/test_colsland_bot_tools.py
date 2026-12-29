@@ -383,10 +383,10 @@ async def test_colsland_bot_cross_team_tools_skills_and_disambiguation():
             custom_a.id,
             custom_b_shared.id,
             alice_priv.id,
-            legacy_priv.id,
             mcp_a.id,
             empty_mcp.id,
         }
+        assert legacy_priv.id not in alice_ids
         assert bob_priv_stale.id not in alice_ids
         alice_schemas = await build_colsland_bot_discoverable_tools(
             alice_bot, user_id=alice.id
@@ -413,7 +413,9 @@ async def test_colsland_bot_cross_team_tools_skills_and_disambiguation():
         admin_stored = await resolve_colsland_bot_stored_tools(
             admin, tool_types=(ToolType.CUSTOM, ToolType.MCP)
         )
-        assert bob_priv_stale.id in {e.tool.id for e in admin_stored}
+        admin_ids = {e.tool.id for e in admin_stored}
+        assert bob_priv_stale.id in admin_ids
+        assert legacy_priv.id in admin_ids
         admin_schemas = await build_colsland_bot_discoverable_tools(
             admin_bot, user_id=admin.id
         )
@@ -718,5 +720,136 @@ async def test_colsland_bot_progressive_discovery_and_lazy_mcp_expansion():
             assert resumed is not None
             assert resumed.loaded == ["mcp_small_mcp_search"]
             assert "mcp_large_mcp_op_0" not in resumed.catalog
+    finally:
+        await Tortoise.close_connections()
+
+
+@pytest.mark.anyio
+async def test_lookup_capabilities_db_keyword_order_and_superuser():
+    from app.models.agent import Agent, AgentStatus, AgentVisibility
+    from app.models.workflow import Workflow, WorkflowStatus, WorkflowVisibility
+    from app.services.colsland_bot_coordinator_tools import (
+        COORDINATOR_CAPABILITIES_TOOL,
+        execute_coordinator_tool,
+    )
+
+    await _init_db()
+    try:
+        alice = await _create_user("alice")
+        other_user = await _create_user("other_user")
+        admin = await _create_user("admin", is_superuser=True)
+        team_a = await Team.create(id=uuid4(), name="Team A")
+        team_b = await Team.create(id=uuid4(), name="Team B")
+        await TeamMember.create(id=uuid4(), team=team_a, user=alice, role="member")
+        await TeamMember.create(id=uuid4(), team=team_b, user=other_user, role="owner")
+
+        # Create >30 agents & workflows alphabetically before the target match.
+        for i in range(35):
+            await Agent.create(
+                id=uuid4(),
+                team=team_a,
+                name=f"aaa_agent_{i:02d}",
+                description="filler",
+                status=AgentStatus.PUBLISHED,
+                visibility=AgentVisibility.TEAM,
+                created_by=alice,
+                is_colsland_bot=False,
+            )
+            await Workflow.create(
+                id=uuid4(),
+                team=team_a,
+                name=f"aaa_wf_{i:02d}",
+                description="filler",
+                status=WorkflowStatus.PUBLISHED,
+                visibility=WorkflowVisibility.TEAM,
+                created_by=alice,
+            )
+
+        target_agent = await Agent.create(
+            id=uuid4(),
+            team=team_a,
+            name="zzz_agent_end",
+            description="handles NeedleKeyword tasks",
+            status=AgentStatus.PUBLISHED,
+            visibility=AgentVisibility.TEAM,
+            created_by=alice,
+            is_colsland_bot=False,
+        )
+        target_wf = await Workflow.create(
+            id=uuid4(),
+            team=team_a,
+            name="zzz_wf_end",
+            description="runs NeedleKeyword flow",
+            status=WorkflowStatus.PUBLISHED,
+            visibility=WorkflowVisibility.TEAM,
+            created_by=alice,
+        )
+        external_agent = await Agent.create(
+            id=uuid4(),
+            team=team_b,
+            name="zzz_external_agent",
+            description="NeedleKeyword cross-team",
+            status=AgentStatus.PUBLISHED,
+            visibility=AgentVisibility.TEAM,
+            created_by=other_user,
+            is_colsland_bot=False,
+        )
+        external_wf = await Workflow.create(
+            id=uuid4(),
+            team=team_b,
+            name="zzz_external_wf",
+            description="NeedleKeyword cross-team",
+            status=WorkflowStatus.PUBLISHED,
+            visibility=WorkflowVisibility.TEAM,
+            created_by=other_user,
+        )
+
+        # Unfiltered call is capped at 30 and deterministically ordered by (name, id).
+        unfiltered = json.loads(
+            await execute_coordinator_tool(
+                COORDINATOR_CAPABILITIES_TOOL,
+                {},
+                user=alice,
+                bot_conversation_id=None,
+            )
+        )
+        assert len(unfiltered["agents"]) == 30
+        assert [a["name"] for a in unfiltered["agents"]] == sorted(
+            a["name"] for a in unfiltered["agents"]
+        )
+        assert len(unfiltered["workflows"]) == 30
+        assert [w["name"] for w in unfiltered["workflows"]] == sorted(
+            w["name"] for w in unfiltered["workflows"]
+        )
+
+        # Keyword filter runs in SQL before limit(30), so zzz_* matches are found.
+        filtered_alice = json.loads(
+            await execute_coordinator_tool(
+                COORDINATOR_CAPABILITIES_TOOL,
+                {"query": "needlekeyword"},
+                user=alice,
+                bot_conversation_id=None,
+            )
+        )
+        assert [a["id"] for a in filtered_alice["agents"]] == [str(target_agent.id)]
+        assert [w["id"] for w in filtered_alice["workflows"]] == [str(target_wf.id)]
+
+        # Superuser with zero TeamMember rows still sees published apps across teams.
+        filtered_admin = json.loads(
+            await execute_coordinator_tool(
+                COORDINATOR_CAPABILITIES_TOOL,
+                {"query": "needlekeyword"},
+                user=admin,
+                bot_conversation_id=None,
+            )
+        )
+        assert [a["id"] for a in filtered_admin["agents"]] == [
+            str(target_agent.id),
+            str(external_agent.id),
+        ]
+        assert [w["id"] for w in filtered_admin["workflows"]] == [
+            str(external_wf.id),
+            str(target_wf.id),
+        ]
     finally:
         await Tortoise.close_connections()

@@ -60,6 +60,33 @@ def test_thinking_controls_preserve_ollama_defaults_and_exact_effort_names():
     assert adapter.get_passthrough_body() == {"reasoning_effort": "maximum"}
 
 
+@pytest.mark.parametrize(
+    ("thinking", "expected_enabled", "expected_body"),
+    [
+        ({"type": "disabled"}, False, {"reasoning_effort": "none"}),
+        (
+            {"type": "disabled", "effort": "high"},
+            False,
+            {"reasoning_effort": "none"},
+        ),
+        (
+            {"type": "enabled", "enabled": False},
+            False,
+            {"reasoning_effort": "none"},
+        ),
+        ({"type": "enabled"}, True, {"reasoning_effort": "medium"}),
+    ],
+)
+def test_thinking_disabled_type_overrides_default_enabled_flag(
+    thinking, expected_enabled, expected_body
+):
+    adapter = OllamaAdapter(build_model(default_params={"thinking": thinking}))
+    assert adapter.thinking_enabled is expected_enabled
+    if "effort" not in thinking:
+        assert adapter.model_uses_reasoning_timeout is expected_enabled
+    assert adapter.get_passthrough_body() == expected_body
+
+
 @pytest.mark.anyio
 async def test_chat_builds_request_and_normalizes_tool_response():
     response = SimpleNamespace(

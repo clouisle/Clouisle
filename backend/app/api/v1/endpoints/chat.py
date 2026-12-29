@@ -2404,16 +2404,19 @@ async def _enqueue_existing_message_run(
         rag_contexts=rag_contexts,
         tool_entrypoint="chat",
     )
+    from app.services.colsland_bot import is_colsland_bot_agent
+
+    payload["is_internal_worker"] = bool(
+        getattr(conversation, "is_internal_worker", False)
+    )
+    if is_colsland_bot_agent(agent) and not payload["is_internal_worker"]:
+        payload["celery_queue"] = "bot_coordinator"
     run.worker_payload = payload
     await run.save(update_fields=["worker_payload"])
     try:
-        from app.tasks.agent import run_agent_task
+        from app.services.agent_submission import dispatch_run
 
-        task_result = run_agent_task.apply_async(args=(payload,))
-        task_id = getattr(task_result, "id", None)
-        if task_id:
-            run.celery_task_id = task_id
-            await run.save(update_fields=["celery_task_id"])
+        await dispatch_run(payload, run)
     except Exception as exc:
         from app.models.agent_run import AgentRunStatus
         from app.services.agent_run_errors import (
@@ -2709,16 +2712,12 @@ async def post_run_answer(
         )
 
     try:
-        from app.tasks.agent import run_agent_task
+        from app.services.agent_submission import dispatch_run
 
         payload = resumed.worker_payload
         if not isinstance(payload, dict):
             raise RuntimeError("run resume payload is missing")
-        task_result = run_agent_task.apply_async(args=(payload,))
-        task_id = getattr(task_result, "id", None)
-        if task_id:
-            resumed.celery_task_id = task_id
-            await resumed.save(update_fields=["celery_task_id"])
+        await dispatch_run(payload, resumed)
     except Exception as exc:
         from app.services.agent_run_errors import (
             build_error_detail,

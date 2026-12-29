@@ -125,6 +125,7 @@ async def test_agent_authoring_lifecycle_and_bot_protection():
             permissions=(
                 "team:read",
                 "agent:read",
+                "agent:create",
                 "agent:update",
                 "agent:publish",
                 "agent:delete",
@@ -351,6 +352,7 @@ async def test_workflow_authoring_lifecycle_and_validation():
             permissions=(
                 "team:read",
                 "workflow:read",
+                "workflow:create",
                 "workflow:update",
                 "workflow:publish",
                 "workflow:delete",
@@ -779,5 +781,354 @@ async def test_authoring_write_permission_boundaries_and_version_snapshots():
             ).first()
             assert snap2 is not None
             assert snap2.definition["nodes"][0]["data"]["label"] == "V2"
+    finally:
+        await Tortoise.close_connections()
+
+
+@pytest.mark.anyio
+async def test_authoring_round3_security_and_atomic_validation():
+    from app.models.agent import AgentKnowledgeBase
+    from app.models.knowledge_base import KnowledgeBase
+    from app.models.model import Model, ModelProvider, ModelType, TeamModel
+    from app.models.workflow import WorkflowVisibility
+    from app.schemas.response import BusinessError, ResponseCode
+    from app.services.colsland_bot_platform_tools import get_registered_platform_tools
+
+    await _init_db()
+    try:
+        registry = get_registered_platform_tools()
+        assert registry["platform_create_agent"].required_permission == "agent:create"
+        assert (
+            registry["platform_duplicate_agent"].required_permission == "agent:create"
+        )
+        assert registry["platform_update_agent"].required_permission == "agent:update"
+        assert (
+            registry["platform_create_workflow"].required_permission
+            == "workflow:create"
+        )
+        assert (
+            registry["platform_update_workflow_meta"].required_permission
+            == "workflow:update"
+        )
+        assert (
+            registry["platform_update_workflow_node"].required_permission
+            == "workflow:update"
+        )
+
+        owner = await _create_user(
+            "sec_owner",
+            permissions=(
+                "team:read",
+                "agent:read",
+                "agent:create",
+                "agent:update",
+                "workflow:read",
+                "workflow:create",
+                "workflow:update",
+            ),
+        )
+        reader = await _create_user(
+            "sec_reader",
+            permissions=("team:read", "agent:read", "workflow:read"),
+        )
+        _, owner_bot = await ensure_colsland_bot(owner)
+        _, reader_bot = await ensure_colsland_bot(reader)
+        team_a = await Team.create(
+            id=uuid4(), name="Team A", description="", owner=owner
+        )
+        team_b = await Team.create(
+            id=uuid4(), name="Team B", description="", owner=owner
+        )
+        await TeamMember.create(id=uuid4(), team=team_a, user=owner, role="owner")
+        await TeamMember.create(id=uuid4(), team=team_a, user=reader, role="member")
+        await TeamMember.create(id=uuid4(), team=team_b, user=owner, role="owner")
+
+        # Read-only member does not see create/update tools and is denied at runtime.
+        reader_schemas = {
+            s["function"]["name"]
+            for s in await build_colsland_bot_platform_tools(reader_bot, reader.id)
+        }
+        assert "platform_create_agent" not in reader_schemas
+        assert "platform_duplicate_agent" not in reader_schemas
+        assert "platform_update_agent" not in reader_schemas
+        assert "platform_create_workflow" not in reader_schemas
+
+        base_model = await Model.create(
+            id=uuid4(),
+            name="Chat Model",
+            provider=ModelProvider.OPENAI,
+            model_id="gpt-4o-mini",
+            model_type=ModelType.CHAT,
+            is_enabled=True,
+            api_key="sk-test",
+            base_url="https://api.openai.com/v1",
+        )
+        tm_a = await TeamModel.create(
+            id=uuid4(), team=team_a, model=base_model, is_enabled=True
+        )
+        tm_b = await TeamModel.create(
+            id=uuid4(), team=team_b, model=base_model, is_enabled=True
+        )
+        kb_a = await KnowledgeBase.create(
+            id=uuid4(), team=team_a, name="KB A", created_by=owner
+        )
+        kb_b = await KnowledgeBase.create(
+            id=uuid4(), team=team_b, name="KB B", created_by=owner
+        )
+
+        # Agent create & duplicate validation.
+        created = json.loads(
+            await execute_colsland_bot_platform_tool(
+                "platform_create_agent",
+                {
+                    "team_id": str(team_a.id),
+                    "name": "Alpha Agent",
+                    "model_id": str(tm_a.id),
+                },
+                agent=owner_bot,
+                user=owner,
+            )
+        )
+        assert created["success"] is True
+        agent_id = created["id"]
+
+        # Read-only member cannot create or duplicate agents.
+        assert "error" in json.loads(
+            await execute_colsland_bot_platform_tool(
+                "platform_create_agent",
+                {"team_id": str(team_a.id), "name": "Unauthorized"},
+                agent=reader_bot,
+                user=reader,
+            )
+        )
+        assert "error" in json.loads(
+            await execute_colsland_bot_platform_tool(
+                "platform_duplicate_agent",
+                {"agent_id": agent_id, "name": "Unauthorized Copy"},
+                agent=reader_bot,
+                user=reader,
+            )
+        )
+
+        # Duplicate name and cross-team model_id rejected on create.
+        assert "error" in json.loads(
+            await execute_colsland_bot_platform_tool(
+                "platform_create_agent",
+                {"team_id": str(team_a.id), "name": "Alpha Agent"},
+                agent=owner_bot,
+                user=owner,
+            )
+        )
+        assert "error" in json.loads(
+            await execute_colsland_bot_platform_tool(
+                "platform_create_agent",
+                {
+                    "team_id": str(team_a.id),
+                    "name": "Wrong Model Agent",
+                    "model_id": str(tm_b.id),
+                },
+                agent=owner_bot,
+                user=owner,
+            )
+        )
+
+        # Disallowed tools_config binding rejected on create and duplicate.
+        with patch(
+            "app.services.colsland_bot_app_authoring_tools.ToolConnectionService.assert_tools_config_bindings_allowed",
+            new=AsyncMock(
+                side_effect=BusinessError(
+                    code=ResponseCode.TOOL_CONNECTION_ACCESS_DENIED,
+                    msg_key="tool_connection_access_denied",
+                    status_code=403,
+                )
+            ),
+        ):
+            assert "error" in json.loads(
+                await execute_colsland_bot_platform_tool(
+                    "platform_create_agent",
+                    {
+                        "team_id": str(team_a.id),
+                        "name": "Bad Conn Agent",
+                        "tools_config": [
+                            {"type": "custom", "connection_id": str(uuid4())}
+                        ],
+                    },
+                    agent=owner_bot,
+                    user=owner,
+                )
+            )
+            assert "error" in json.loads(
+                await execute_colsland_bot_platform_tool(
+                    "platform_duplicate_agent",
+                    {"agent_id": agent_id, "name": "Bad Conn Copy"},
+                    agent=owner_bot,
+                    user=owner,
+                )
+            )
+
+        # Duplicate name rejected on duplicate.
+        assert "error" in json.loads(
+            await execute_colsland_bot_platform_tool(
+                "platform_duplicate_agent",
+                {"agent_id": agent_id, "name": "Alpha Agent"},
+                agent=owner_bot,
+                user=owner,
+            )
+        )
+
+        # Update agent: seed valid KB link, then verify invalid updates preserve it.
+        await AgentKnowledgeBase.create(agent_id=agent_id, knowledge_base_id=kb_a.id)
+        # Cross-team KB rejected without deleting existing kb_a link or updating name.
+        bad_kb_res = json.loads(
+            await execute_colsland_bot_platform_tool(
+                "platform_update_agent",
+                {
+                    "agent_id": agent_id,
+                    "name": "Should Not Persist",
+                    "knowledge_base_ids": [str(kb_b.id)],
+                },
+                agent=owner_bot,
+                user=owner,
+            )
+        )
+        assert "error" in bad_kb_res
+        # Cross-team model rejected without deleting existing kb_a link.
+        bad_model_res = json.loads(
+            await execute_colsland_bot_platform_tool(
+                "platform_update_agent",
+                {
+                    "agent_id": agent_id,
+                    "model_id": str(tm_b.id),
+                    "knowledge_base_ids": [],
+                },
+                agent=owner_bot,
+                user=owner,
+            )
+        )
+        assert "error" in bad_model_res
+        # Disallowed tools_config rejected without deleting existing kb_a link.
+        with patch(
+            "app.services.colsland_bot_app_authoring_tools.ToolConnectionService.assert_tools_config_bindings_allowed",
+            new=AsyncMock(
+                side_effect=BusinessError(
+                    code=ResponseCode.TOOL_CONNECTION_ACCESS_DENIED,
+                    msg_key="tool_connection_access_denied",
+                    status_code=403,
+                )
+            ),
+        ):
+            bad_tools_res = json.loads(
+                await execute_colsland_bot_platform_tool(
+                    "platform_update_agent",
+                    {
+                        "agent_id": agent_id,
+                        "tools_config": [
+                            {"type": "custom", "connection_id": str(uuid4())}
+                        ],
+                        "knowledge_base_ids": [],
+                    },
+                    agent=owner_bot,
+                    user=owner,
+                )
+            )
+            assert "error" in bad_tools_res
+
+        reloaded = await Agent.get(id=agent_id)
+        assert reloaded.name == "Alpha Agent"
+        assert reloaded.model_id == tm_a.id
+        remaining_kbs = await AgentKnowledgeBase.filter(agent_id=agent_id).values_list(
+            "knowledge_base_id", flat=True
+        )
+        assert remaining_kbs == [kb_a.id]
+
+        # Valid KB update replaces atomically.
+        ok_kb_res = json.loads(
+            await execute_colsland_bot_platform_tool(
+                "platform_update_agent",
+                {"agent_id": agent_id, "knowledge_base_ids": [str(kb_a.id)]},
+                agent=owner_bot,
+                user=owner,
+            )
+        )
+        assert ok_kb_res["success"] is True
+        assert await AgentKnowledgeBase.filter(agent_id=agent_id).count() == 1
+
+        # Workflow create & clone security checks.
+        source_wf = await Workflow.create(
+            id=uuid4(),
+            team=team_a,
+            name="Source WF",
+            visibility=WorkflowVisibility.TEAM,
+            status=WorkflowStatus.DRAFT,
+            created_by=owner,
+            definition={"nodes": [], "edges": []},
+        )
+        assert "error" in json.loads(
+            await execute_colsland_bot_platform_tool(
+                "platform_create_workflow",
+                {"team_id": str(team_a.id), "name": "Reader WF"},
+                agent=reader_bot,
+                user=reader,
+            )
+        )
+        assert "error" in json.loads(
+            await execute_colsland_bot_platform_tool(
+                "platform_create_workflow",
+                {"team_id": str(team_a.id), "name": "Source WF"},
+                agent=owner_bot,
+                user=owner,
+            )
+        )
+        with patch(
+            "app.services.colsland_bot_app_authoring_tools.workflows_api.reject_container_approval_nodes",
+            new=AsyncMock(
+                side_effect=BusinessError(
+                    code=ResponseCode.VALIDATION_ERROR,
+                    msg_key="workflow_pause_inside_container",
+                    status_code=400,
+                )
+            ),
+        ):
+            assert "error" in json.loads(
+                await execute_colsland_bot_platform_tool(
+                    "platform_create_workflow",
+                    {
+                        "team_id": str(team_a.id),
+                        "name": "Bad Container Clone",
+                        "source_workflow_id": str(source_wf.id),
+                    },
+                    agent=owner_bot,
+                    user=owner,
+                )
+            )
+        with patch(
+            "app.services.colsland_bot_app_authoring_tools.ToolConnectionService.assert_definition_bindings_allowed",
+            new=AsyncMock(
+                side_effect=BusinessError(
+                    code=ResponseCode.TOOL_CONNECTION_ACCESS_DENIED,
+                    msg_key="tool_connection_access_denied",
+                    status_code=403,
+                )
+            ),
+        ):
+            assert "error" in json.loads(
+                await execute_colsland_bot_platform_tool(
+                    "platform_create_workflow",
+                    {
+                        "team_id": str(team_a.id),
+                        "name": "Bad Conn Clone",
+                        "source_workflow_id": str(source_wf.id),
+                    },
+                    agent=owner_bot,
+                    user=owner,
+                )
+            )
+        assert (
+            await Workflow.filter(team_id=team_a.id, name="Bad Container Clone").count()
+            == 0
+        )
+        assert (
+            await Workflow.filter(team_id=team_a.id, name="Bad Conn Clone").count() == 0
+        )
     finally:
         await Tortoise.close_connections()

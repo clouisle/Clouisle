@@ -16,6 +16,7 @@ path (see ``SECTIONS``).
 from __future__ import annotations
 
 import logging
+import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Callable
 
@@ -383,14 +384,28 @@ def _append_memory(base: str, agent: Agent, _locale: str | None) -> str:
     )
 
 
+_BOT_NAME_CONTROL_RE = re.compile(r"[\x00-\x1f\x7f]+")
+_BOT_NAME_DELIM_RE = re.compile(r'["`「」<>#]')
+
+
+def _sanitize_bot_name(raw: Any, *, max_chars: int = 80) -> str:
+    """Neutralize control/delimiter characters before interpolating bot name."""
+    cleaned = _BOT_NAME_CONTROL_RE.sub(" ", str(raw or ""))
+    cleaned = _BOT_NAME_DELIM_RE.sub("", cleaned)
+    cleaned = " ".join(cleaned.split()).strip()
+    if len(cleaned) > max_chars:
+        cleaned = cleaned[:max_chars].rstrip()
+    return cleaned
+
+
 def _bot_identity_applies(agent: Agent, _mode: str) -> bool:
     return bool(getattr(agent, "is_colsland_bot", False)) and bool(
-        str(getattr(agent, "name", "") or "").strip()
+        _sanitize_bot_name(getattr(agent, "name", ""))
     )
 
 
 def _append_bot_identity(base: str, agent: Agent, locale: str | None) -> str:
-    name = str(getattr(agent, "name", "") or "").strip()
+    name = _sanitize_bot_name(getattr(agent, "name", ""))
     if not name:
         return base
     is_zh = str(locale or "").lower().startswith("zh")

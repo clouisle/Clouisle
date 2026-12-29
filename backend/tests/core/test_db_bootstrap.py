@@ -385,3 +385,12 @@ async def test_performance_index_repair_failure_stays_nonfatal(monkeypatch):
 
     # Index repair is performance only; it must never block startup.
     await ensure_runtime_schema()
+
+
+def test_colsland_bot_memory_backfill_runs_after_agent_memory_fields():
+    import inspect
+
+    source = inspect.getsource(db_bootstrap.run_bootstrap_steps)
+    memory_idx = source.index('"Agent memory fields migration"')
+    backfill_idx = source.index('"Colsland bot memory and attachments backfill"')
+    assert memory_idx < backfill_idx

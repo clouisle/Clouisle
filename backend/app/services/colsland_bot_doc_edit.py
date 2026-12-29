@@ -14,6 +14,7 @@ from pycrdt import Doc, XmlElement, XmlFragment, XmlText
 
 from app.collab.bus import UPDATE_PREFIX, channel_for
 from app.collab.mentions import DOCUMENT_FRAGMENT
+from app.collab.schema import AGENT_MENTION_TAG, MENTION_TAG
 from app.core.config import settings
 from app.schemas.response import BusinessError, ResponseCode
 from app.services.document_agent import blocks_from_yjs
@@ -511,19 +512,201 @@ def _resolve_updated_text(
     return False, existing_text
 
 
-def _extract_json_block_text(block: dict[str, Any]) -> str:
-    content = block.get("content")
-    if isinstance(content, str):
-        return content
-    if not isinstance(content, list):
+def _extract_json_inline_text(items: Any) -> str:
+    if isinstance(items, str):
+        return items
+    if not isinstance(items, list):
         return ""
     parts: list[str] = []
-    for item in content:
+    for item in items:
         if isinstance(item, str):
             parts.append(item)
-        elif isinstance(item, dict) and isinstance(item.get("text"), str):
-            parts.append(item["text"])
+        elif isinstance(item, dict):
+            item_type = item.get("type")
+            if item_type == "text" or (
+                item_type is None and isinstance(item.get("text"), str)
+            ):
+                if isinstance(item.get("text"), str):
+                    parts.append(item["text"])
+            elif item_type == "link":
+                parts.append(_extract_json_inline_text(item.get("content")))
+            elif item_type == MENTION_TAG:
+                props = item.get("props") if isinstance(item.get("props"), dict) else {}
+                label = props.get("label") or props.get("userId") or ""
+                parts.append(f"@{label}" if label else "@")
+            elif item_type == AGENT_MENTION_TAG:
+                props = item.get("props") if isinstance(item.get("props"), dict) else {}
+                label = props.get("label") or props.get("agentName") or ""
+                parts.append(f"@{label}" if label else "@")
+            elif item_type == "mathInline":
+                props = item.get("props") if isinstance(item.get("props"), dict) else {}
+                parts.append(f"${props.get('latex') or ''}$")
     return "".join(parts)
+
+
+def _extract_json_block_text(block: dict[str, Any]) -> str:
+    return _extract_json_inline_text(block.get("content"))
+
+
+def _json_inline_segments(
+    items: list[Any],
+) -> list[tuple[list[Any], int, str, str]]:
+    """Collect ``(parent_list, index, kind, text)`` leaves from BlockNote JSON inline content."""
+    segments: list[tuple[list[Any], int, str, str]] = []
+    for idx, item in enumerate(items):
+        if isinstance(item, str):
+            segments.append((items, idx, "str", item))
+        elif isinstance(item, dict):
+            item_type = item.get("type")
+            if item_type == "text" or (
+                item_type is None and isinstance(item.get("text"), str)
+            ):
+                text = item.get("text") if isinstance(item.get("text"), str) else ""
+                segments.append((items, idx, "text_dict", text))
+            elif item_type == "link":
+                inner = item.get("content")
+                if isinstance(inner, list):
+                    segments.extend(_json_inline_segments(inner))
+                elif isinstance(inner, str):
+                    segments.append((items, idx, "link_str", inner))
+            else:
+                segments.append(
+                    (items, idx, "atomic", _extract_json_inline_text([item]))
+                )
+    return segments
+
+
+def _apply_json_find_replace(
+    content: Any,
+    needle: str,
+    replacement: str,
+    *,
+    replace_all: bool,
+) -> Any:
+    """Apply ``find``/``replace`` while preserving non-text inline nodes and styles."""
+    if isinstance(content, str):
+        if replace_all:
+            return content.replace(needle, replacement)
+        return content.replace(needle, replacement, 1)
+    if not isinstance(content, list):
+        return (
+            [{"type": "text", "text": replacement, "styles": {}}] if replacement else []
+        )
+
+    search_from = 0
+    while True:
+        segments = _json_inline_segments(content)
+        spans: list[tuple[int, int, list[Any], int, str, str]] = []
+        cursor = 0
+        for parent_list, idx, kind, seg_text in segments:
+            end = cursor + len(seg_text)
+            spans.append((cursor, end, parent_list, idx, kind, seg_text))
+            cursor = end
+        full_text = "".join(s[5] for s in spans)
+        match_start = full_text.find(needle, search_from)
+        if match_start < 0:
+            break
+        match_end = match_start + len(needle)
+
+        overlapping = [
+            span for span in spans if span[1] > match_start and span[0] < match_end
+        ]
+        # Mutate in reverse document order so list indices remain valid on deletions.
+        for pos in range(len(overlapping) - 1, -1, -1):
+            seg_start, _seg_end, parent_list, idx, kind, seg_text = overlapping[pos]
+            is_first = pos == 0
+            local_start = max(0, match_start - seg_start)
+            local_end = min(len(seg_text), match_end - seg_start)
+            insert_text = replacement if is_first else ""
+            if kind in ("text_dict", "str", "link_str"):
+                new_text = seg_text[:local_start] + insert_text + seg_text[local_end:]
+                if kind == "text_dict":
+                    if new_text:
+                        parent_list[idx]["text"] = new_text
+                    else:
+                        del parent_list[idx]
+                elif kind == "str":
+                    if new_text:
+                        parent_list[idx] = new_text
+                    else:
+                        del parent_list[idx]
+                else:  # link_str
+                    parent_list[idx]["content"] = new_text
+            else:  # atomic inline node
+                if is_first and replacement:
+                    parent_list[idx] = {
+                        "type": "text",
+                        "text": replacement,
+                        "styles": {},
+                    }
+                else:
+                    del parent_list[idx]
+
+        # Drop any link wrapper whose inline list was completely emptied.
+        content[:] = [
+            item
+            for item in content
+            if not (
+                isinstance(item, dict)
+                and item.get("type") == "link"
+                and isinstance(item.get("content"), list)
+                and not item["content"]
+            )
+        ]
+
+        if not replace_all:
+            break
+        search_from = match_start + len(replacement)
+
+    return content
+
+
+def _block_family(block_type: str) -> str:
+    if block_type == "embed":
+        return "embed"
+    if block_type in MEDIA_BLOCK_TYPES:
+        return "media"
+    if block_type == "table":
+        return "table"
+    return "text"
+
+
+def _merge_json_props(
+    existing_props: dict[str, Any],
+    spec: BlockSpec,
+    *,
+    current_type: str,
+) -> dict[str, Any]:
+    defaults = _json_props_for_spec(spec)
+    if _block_family(current_type) != _block_family(spec.type):
+        return defaults
+    merged = dict(existing_props)
+    for key, val in defaults.items():
+        if key not in merged:
+            merged[key] = val
+    if current_type != spec.type:
+        if spec.type != "heading":
+            merged.pop("level", None)
+        if spec.type != "checkListItem":
+            merged.pop("checked", None)
+        if spec.type != "codeBlock":
+            merged.pop("language", None)
+    if spec.type == "embed":
+        merged["url"] = spec.url or ""
+        merged["title"] = spec.title or ""
+    elif spec.type in MEDIA_BLOCK_TYPES:
+        merged["url"] = spec.url or ""
+        merged["name"] = spec.name or ""
+        merged["caption"] = spec.caption or ""
+        merged["assetId"] = spec.asset_id or ""
+        merged["mime"] = spec.mime or ""
+    elif spec.type == "heading":
+        merged["level"] = spec.level if spec.level is not None else 1
+    elif spec.type == "checkListItem":
+        merged["checked"] = bool(spec.checked)
+    elif spec.type == "codeBlock":
+        merged["language"] = spec.language or ""
+    return merged
 
 
 def _find_json_block_location(
@@ -629,7 +812,9 @@ def _apply_json_update(
             field_name="operations",
         )
         block["type"] = "embed"
-        block["props"] = _json_props_for_spec(spec)
+        block["props"] = _merge_json_props(
+            existing_props, spec, current_type=current_type
+        )
         block.pop("content", None)
         return
 
@@ -649,7 +834,9 @@ def _apply_json_update(
                 resolved_assets=resolved_assets,
             )
             block["type"] = spec.type
-            block["props"] = _json_props_for_spec(spec)
+            block["props"] = _merge_json_props(
+                existing_props, spec, current_type=current_type
+            )
             block.pop("content", None)
             return
         # Update caption/name metadata on an existing media block without changing asset.
@@ -678,7 +865,9 @@ def _apply_json_update(
             mime=str(op_item.get("mime", existing_props.get("mime") or "")),
         )
         block["type"] = spec.type
-        block["props"] = _json_props_for_spec(spec)
+        block["props"] = _merge_json_props(
+            existing_props, spec, current_type=current_type
+        )
         block.pop("content", None)
         return
 
@@ -692,7 +881,9 @@ def _apply_json_update(
             field_name="operations",
         )
         block["type"] = "table"
-        block["props"] = _json_props_for_spec(spec)
+        block["props"] = _merge_json_props(
+            existing_props, spec, current_type=current_type
+        )
         block["content"] = _build_json_table_content(spec)
         return
 
@@ -713,11 +904,23 @@ def _apply_json_update(
     spec = _normalize_single_block(spec_payload, field_name="operations")
 
     block["type"] = spec.type
-    block["props"] = _json_props_for_spec(spec)
+    block["props"] = _merge_json_props(existing_props, spec, current_type=current_type)
     if text_changed:
-        block["content"] = (
-            [{"type": "text", "text": spec.text, "styles": {}}] if spec.text else []
-        )
+        if "find" in op_item:
+            needle = op_item["find"]
+            replacement = op_item.get("replace", "")
+            if replacement is None:
+                replacement = ""
+            block["content"] = _apply_json_find_replace(
+                block.get("content"),
+                needle,
+                replacement,
+                replace_all=bool(op_item.get("replace_all_matches", False)),
+            )
+        else:
+            block["content"] = (
+                [{"type": "text", "text": spec.text, "styles": {}}] if spec.text else []
+            )
 
 
 def apply_operations_to_json(
@@ -810,13 +1013,66 @@ def _yjs_attrs_for_spec(spec: BlockSpec) -> dict[str, str]:
         }
     if spec.type == "table":
         return {"textColor": "default", "backgroundColor": "default"}
-    if spec.type == "heading":
-        return {"level": str(spec.level if spec.level is not None else 1)}
-    if spec.type == "checkListItem":
-        return {"checked": "true" if spec.checked else "false"}
     if spec.type == "codeBlock":
         return {"language": spec.language or ""}
-    return {}
+    attrs = {
+        "textColor": "default",
+        "backgroundColor": "default",
+        "textAlignment": "left",
+    }
+    if spec.type == "heading":
+        attrs["level"] = str(spec.level if spec.level is not None else 1)
+    elif spec.type == "checkListItem":
+        attrs["checked"] = "true" if spec.checked else "false"
+    return attrs
+
+
+def _merge_yjs_attrs(
+    existing_attrs: dict[str, Any],
+    spec: BlockSpec,
+    *,
+    current_type: str,
+) -> dict[str, Any]:
+    defaults = _yjs_attrs_for_spec(spec)
+    if _block_family(current_type) != _block_family(spec.type):
+        return defaults
+    merged = dict(existing_attrs)
+    for key, val in defaults.items():
+        if key not in merged:
+            merged[key] = val
+    if current_type != spec.type:
+        if spec.type != "heading":
+            merged.pop("level", None)
+        if spec.type != "checkListItem":
+            merged.pop("checked", None)
+        if spec.type != "codeBlock":
+            merged.pop("language", None)
+    if spec.type == "embed":
+        merged["url"] = spec.url or ""
+        merged["title"] = spec.title or ""
+    elif spec.type in MEDIA_BLOCK_TYPES:
+        merged["url"] = spec.url or ""
+        merged["name"] = spec.name or ""
+        merged["caption"] = spec.caption or ""
+        merged["assetId"] = spec.asset_id or ""
+        merged["mime"] = spec.mime or ""
+    elif spec.type == "heading":
+        merged["level"] = str(spec.level if spec.level is not None else 1)
+    elif spec.type == "checkListItem":
+        merged["checked"] = "true" if spec.checked else "false"
+    elif spec.type == "codeBlock":
+        merged["language"] = spec.language or ""
+    return merged
+
+
+def _apply_yjs_attrs(el: XmlElement, merged: dict[str, Any]) -> None:
+    existing = dict(el.attributes)
+    for key in existing:
+        if key not in merged:
+            del el.attributes[key]
+    for key, val in merged.items():
+        if existing.get(key) != val:
+            el.attributes[key] = val
 
 
 def _populate_yjs_table(table_el: XmlElement, spec: BlockSpec) -> None:
@@ -903,8 +1159,230 @@ def _find_yjs_block(
     return None
 
 
+def _yjs_inline_text_chunks(node: XmlText) -> list[tuple[Any, dict[str, Any] | None]]:
+    diff = getattr(node, "diff", None)
+    if callable(diff):
+        return [(chunk, attrs) for chunk, attrs in diff()]
+    return [(str(node), None)]
+
+
 def _yjs_element_text(el: XmlElement) -> str:
-    return "".join(str(child) for child in el.children if isinstance(child, XmlText))
+    parts: list[str] = []
+    for child in el.children:
+        if isinstance(child, XmlText):
+            for chunk, _attrs in _yjs_inline_text_chunks(child):
+                if isinstance(chunk, str):
+                    parts.append(chunk)
+        elif isinstance(child, XmlElement):
+            if child.tag == "link":
+                parts.append(_yjs_element_text(child))
+            elif child.tag == MENTION_TAG:
+                label = (
+                    child.attributes.get("label")
+                    or child.attributes.get("userId")
+                    or ""
+                )
+                parts.append(f"@{label}" if label else "@")
+            elif child.tag == AGENT_MENTION_TAG:
+                label = (
+                    child.attributes.get("label")
+                    or child.attributes.get("agentName")
+                    or ""
+                )
+                parts.append(f"@{label}" if label else "@")
+            elif child.tag == "mathInline":
+                latex = child.attributes.get("latex") or ""
+                parts.append(f"${latex}$")
+    return "".join(parts)
+
+
+def _snapshot_yjs_children(
+    el: XmlElement,
+) -> list[tuple[str, Any]]:
+    """Snapshot an XmlElement's children before removing it from its parent."""
+    snapshot: list[tuple[str, Any]] = []
+    for child in el.children:
+        if isinstance(child, XmlText):
+            snapshot.append(("text", _yjs_inline_text_chunks(child)))
+        elif isinstance(child, XmlElement):
+            snapshot.append(
+                (
+                    "element",
+                    (child.tag, dict(child.attributes), _snapshot_yjs_children(child)),
+                )
+            )
+    return snapshot
+
+
+def _restore_yjs_children(
+    target: XmlElement,
+    snapshot: list[tuple[str, Any]],
+) -> None:
+    """Re-create snapshotted children inside ``target``, preserving marks and inline nodes."""
+    for kind, payload in snapshot:
+        if kind == "text":
+            xml_text = XmlText()
+            target.children.append(xml_text)
+            utf8_pos = 0
+            for chunk, attrs in payload:
+                if isinstance(chunk, str):
+                    if chunk:
+                        xml_text.insert(utf8_pos, chunk, attrs)
+                        utf8_pos += len(chunk.encode("utf-8"))
+                else:
+                    xml_text.insert_embed(utf8_pos, chunk, attrs)
+                    utf8_pos += 1
+        elif kind == "element":
+            tag, attrs, nested = payload
+            child_el = XmlElement(tag, attributes=attrs)
+            target.children.append(child_el)
+            if nested:
+                _restore_yjs_children(child_el, nested)
+
+
+def _yjs_inline_segments(
+    parent: XmlElement,
+) -> list[dict[str, Any]]:
+    """Collect editable XmlText chunks (with UTF-8 offsets) and atomic inline nodes."""
+    segments: list[dict[str, Any]] = []
+    for idx, child in enumerate(parent.children):
+        if isinstance(child, XmlText):
+            utf8_pos = 0
+            for chunk, attrs in _yjs_inline_text_chunks(child):
+                if isinstance(chunk, str):
+                    utf8_len = len(chunk.encode("utf-8"))
+                    segments.append(
+                        {
+                            "kind": "text",
+                            "parent": parent,
+                            "child_idx": idx,
+                            "xml_text": child,
+                            "utf8_start": utf8_pos,
+                            "utf8_end": utf8_pos + utf8_len,
+                            "attrs": attrs,
+                            "text": chunk,
+                        }
+                    )
+                    utf8_pos += utf8_len
+                else:
+                    utf8_pos += 1
+        elif isinstance(child, XmlElement):
+            if child.tag == "link":
+                segments.extend(_yjs_inline_segments(child))
+            elif child.tag == MENTION_TAG:
+                label = (
+                    child.attributes.get("label")
+                    or child.attributes.get("userId")
+                    or ""
+                )
+                segments.append(
+                    {
+                        "kind": "atomic",
+                        "parent": parent,
+                        "child_idx": idx,
+                        "text": f"@{label}" if label else "@",
+                    }
+                )
+            elif child.tag == AGENT_MENTION_TAG:
+                label = (
+                    child.attributes.get("label")
+                    or child.attributes.get("agentName")
+                    or ""
+                )
+                segments.append(
+                    {
+                        "kind": "atomic",
+                        "parent": parent,
+                        "child_idx": idx,
+                        "text": f"@{label}" if label else "@",
+                    }
+                )
+            elif child.tag == "mathInline":
+                latex = child.attributes.get("latex") or ""
+                segments.append(
+                    {
+                        "kind": "atomic",
+                        "parent": parent,
+                        "child_idx": idx,
+                        "text": f"${latex}$",
+                    }
+                )
+            else:
+                segments.append(
+                    {
+                        "kind": "atomic",
+                        "parent": parent,
+                        "child_idx": idx,
+                        "text": "",
+                    }
+                )
+    return segments
+
+
+def _apply_yjs_find_replace(
+    el: XmlElement,
+    needle: str,
+    replacement: str,
+    *,
+    replace_all: bool,
+) -> None:
+    """Apply ``find``/``replace`` directly on Yjs inline nodes without dropping untouched nodes."""
+    search_from = 0
+    while True:
+        segments = _yjs_inline_segments(el)
+        spans: list[tuple[int, int, dict[str, Any]]] = []
+        cursor = 0
+        for seg in segments:
+            end = cursor + len(seg["text"])
+            spans.append((cursor, end, seg))
+            cursor = end
+        full_text = "".join(seg["text"] for seg in segments)
+        match_start = full_text.find(needle, search_from)
+        if match_start < 0:
+            break
+        match_end = match_start + len(needle)
+
+        overlapping = [
+            span for span in spans if span[1] > match_start and span[0] < match_end
+        ]
+        # Apply from end to start so UTF-8 byte offsets and child indices stay valid.
+        for pos in range(len(overlapping) - 1, -1, -1):
+            seg_start, _seg_end, seg = overlapping[pos]
+            is_first = pos == 0
+            insert_text = replacement if is_first else ""
+            if seg["kind"] == "text":
+                seg_text = seg["text"]
+                local_start = max(0, match_start - seg_start)
+                local_end = min(len(seg_text), match_end - seg_start)
+                del_start = seg["utf8_start"] + len(
+                    seg_text[:local_start].encode("utf-8")
+                )
+                del_end = seg["utf8_start"] + len(seg_text[:local_end].encode("utf-8"))
+                xml_text: XmlText = seg["xml_text"]
+                if del_end > del_start:
+                    del xml_text[del_start:del_end]
+                if insert_text:
+                    xml_text.insert(del_start, insert_text, seg["attrs"])
+            else:
+                parent_el: XmlElement = seg["parent"]
+                child_idx: int = seg["child_idx"]
+                del parent_el.children[child_idx]
+                if insert_text:
+                    parent_el.children.insert(child_idx, XmlText(insert_text))
+
+        # Remove any link wrapper emptied by the edit.
+        for idx in range(len(el.children) - 1, -1, -1):
+            child = el.children[idx]
+            if (
+                isinstance(child, XmlElement)
+                and child.tag == "link"
+                and not _yjs_element_text(child)
+            ):
+                del el.children[idx]
+
+        if not replace_all:
+            break
+        search_from = match_start + len(replacement)
 
 
 def _find_yjs_content_child(container: XmlElement) -> tuple[int, XmlElement] | None:
@@ -937,6 +1415,7 @@ def _apply_yjs_update_block(
         )
 
     attrs = dict(existing_el.attributes) if existing_el is not None else {}
+    text_changed = False
     if new_type == "embed":
         spec = _normalize_single_block(
             {
@@ -996,7 +1475,7 @@ def _apply_yjs_update_block(
         existing_text = (
             _yjs_element_text(existing_el) if existing_el is not None else ""
         )
-        _text_changed, effective_text = _resolve_updated_text(existing_text, op_item)
+        text_changed, effective_text = _resolve_updated_text(existing_text, op_item)
         spec_payload: dict[str, Any] = {"type": new_type, "text": effective_text}
         if new_type == "heading":
             raw_level = op_item.get("level")
@@ -1017,11 +1496,62 @@ def _apply_yjs_update_block(
             )
         spec = _normalize_single_block(spec_payload, field_name="operations")
 
-    if existing_el is not None:
-        del container.children[existing_idx]
-        _populate_yjs_content(container, spec, index=existing_idx)
-    else:
+    if existing_el is None:
         _populate_yjs_content(container, spec, index=0)
+        return
+
+    merged_attrs = _merge_yjs_attrs(attrs, spec, current_type=current_type)
+    same_family = _block_family(current_type) == _block_family(spec.type)
+
+    # Non-text blocks: preserve attributes in-place for embed/media; replace table structure.
+    if spec.type == "embed" or spec.type in MEDIA_BLOCK_TYPES:
+        if current_type == spec.type:
+            _apply_yjs_attrs(existing_el, merged_attrs)
+        else:
+            del container.children[existing_idx]
+            container.children.insert(
+                existing_idx, XmlElement(spec.type, attributes=merged_attrs)
+            )
+        return
+    if spec.type == "table":
+        del container.children[existing_idx]
+        table_el = XmlElement("table", attributes=merged_attrs)
+        container.children.insert(existing_idx, table_el)
+        _populate_yjs_table(table_el, spec)
+        return
+
+    # Text blocks: preserve children & inline nodes on metadata-only and find/replace edits.
+    preserve_children = same_family and (not text_changed or "find" in op_item)
+    if preserve_children and text_changed and "find" in op_item:
+        replacement = op_item.get("replace", "")
+        if replacement is None:
+            replacement = ""
+        _apply_yjs_find_replace(
+            existing_el,
+            op_item["find"],
+            replacement,
+            replace_all=bool(op_item.get("replace_all_matches", False)),
+        )
+
+    if current_type == spec.type and preserve_children:
+        _apply_yjs_attrs(existing_el, merged_attrs)
+        return
+
+    if preserve_children:
+        snapshot = _snapshot_yjs_children(existing_el)
+        del container.children[existing_idx]
+        new_el = XmlElement(spec.type, attributes=merged_attrs)
+        container.children.insert(existing_idx, new_el)
+        if snapshot:
+            _restore_yjs_children(new_el, snapshot)
+        return
+
+    # Full text replacement or cross-family block conversion.
+    del container.children[existing_idx]
+    new_el = XmlElement(spec.type, attributes=merged_attrs)
+    container.children.insert(existing_idx, new_el)
+    if spec.text:
+        new_el.children.append(XmlText(spec.text))
 
 
 def apply_operations_to_yjs(

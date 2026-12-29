@@ -101,6 +101,21 @@ def run_workflow_task(
                     else None
                 )
                 await _persist_observability_summary(run, workflow, "failed")
+                try:
+                    from app.models.bot_activity import BotActivityStatus
+                    from app.services.bot_activity import sync_bot_activity_terminal
+
+                    await sync_bot_activity_terminal(
+                        run.id,
+                        status=BotActivityStatus.FAILED,
+                        error_message=public_error,
+                    )
+                except Exception:
+                    logger.warning(
+                        "Failed to sync BotActivity failure for workflow run %s",
+                        run.id,
+                        exc_info=True,
+                    )
             return {"status": "error", "message": public_error}
 
     # Run the async function
@@ -221,6 +236,23 @@ def resume_workflow_task(self, run_id: str) -> dict:
                         await _persist_observability_summary(
                             failed_run, workflow, "failed"
                         )
+                        try:
+                            from app.models.bot_activity import BotActivityStatus
+                            from app.services.bot_activity import (
+                                sync_bot_activity_terminal,
+                            )
+
+                            await sync_bot_activity_terminal(
+                                failed_run.id,
+                                status=BotActivityStatus.FAILED,
+                                error_message=public_error,
+                            )
+                        except Exception:
+                            logger.warning(
+                                "Failed to sync BotActivity failure for resumed workflow run %s",
+                                failed_run.id,
+                                exc_info=True,
+                            )
             return {"status": "error", "message": public_error}
 
     # Run the async function
