@@ -906,6 +906,8 @@ async def test_activate_branch_preserves_injected_child_for_each_origin(origin):
     )
     assert set(message_filter.call_args_list[3].kwargs["id__in"]) == {injected.id}
     activate_query.update.assert_awaited_once_with(is_active=True)
+    injected_query.using_db.assert_called_once_with(db)
+    tail_query.using_db.assert_called_once_with(db)
 
 
 @pytest.mark.anyio
@@ -982,3 +984,7 @@ async def test_activate_branch_preserves_recursive_injected_chain_excludes_sibli
         injected_three.id,
     }
     activate_query.update.assert_awaited_once_with(is_active=True)
+    hop_one.using_db.assert_called_once_with(db)
+    hop_two.using_db.assert_called_once_with(db)
+    hop_three.using_db.assert_called_once_with(db)
+    hop_end.using_db.assert_called_once_with(db)

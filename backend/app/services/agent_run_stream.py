@@ -150,15 +150,15 @@ class AgentRunStream(EventSink):
         self,
         from_sequence: int = 0,
         limit: int = 200,
+        excluded_event_types: frozenset[str] | None = None,
     ) -> list[dict[str, Any]]:
-        rows = await (
-            AgentRunEvent.filter(
-                run_id=self.run_id,
-                sequence__gt=from_sequence,
-            )
-            .order_by("sequence")
-            .limit(limit)
+        query = AgentRunEvent.filter(
+            run_id=self.run_id,
+            sequence__gt=from_sequence,
         )
+        if excluded_event_types:
+            query = query.exclude(event_type__in=tuple(excluded_event_types))
+        rows = await query.order_by("sequence").limit(limit)
         return [self._serialize_event(row) for row in rows]
 
     async def subscribe(

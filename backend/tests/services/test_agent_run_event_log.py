@@ -526,6 +526,36 @@ async def test_foreground_bot_hides_trace_events_and_snapshot_parts(monkeypatch)
 
 
 @pytest.mark.asyncio
+async def test_foreground_bot_pagination_skips_hidden_event_types(monkeypatch):
+    run = await _database(is_colsland_bot=True)
+    try:
+        await _publish_trace_events(monkeypatch, run)
+        user = await User.get(id=run.user_id)
+        chat = _run_route_stubs(monkeypatch, run)
+
+        first_page = await chat.get_run_events(
+            run.agent_id, run.id, auth_result=(user, None), limit=2
+        )
+        assert [event.type for event in first_page["data"]] == [
+            "run_start",
+            "content_delta",
+        ]
+        last_sequence = first_page["data"][-1].sequence
+
+        second_page = await chat.get_run_events(
+            run.agent_id,
+            run.id,
+            after_sequence=last_sequence,
+            auth_result=(user, None),
+            limit=2,
+        )
+        assert [event.type for event in second_page["data"]] == ["run_end"]
+        assert second_page["data"][0].sequence > last_sequence
+    finally:
+        await Tortoise.close_connections()
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("is_colsland_bot", "is_internal_worker"),
     [(False, False), (True, True)],

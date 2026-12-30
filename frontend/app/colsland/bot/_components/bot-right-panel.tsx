@@ -95,6 +95,10 @@ const MEDIATION_REASON_KEYS: Record<string, string> = {
   invalid_json_decision: 'activityMediationReasonInvalidJsonDecision',
   invalid_auto_answer_payload: 'activityMediationReasonInvalidAutoAnswerPayload',
   mediation_error_or_timeout: 'activityMediationReasonMediationErrorOrTimeout',
+  invalid_decision_shape: 'activityMediationReasonInvalidDecisionShape',
+  unknown_decision_action: 'activityMediationReasonUnknownDecisionAction',
+  invalid_questions_or_user: 'activityMediationReasonInvalidQuestionsOrUser',
+  low_confidence_or_needs_user: 'activityMediationReasonLowConfidenceOrNeedsUser',
 }
 
 export function BotRightPanel({

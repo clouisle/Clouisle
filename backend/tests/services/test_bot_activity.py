@@ -1053,7 +1053,13 @@ async def test_bot_activity_migration_sqlite_and_postgres():
         assert any("mediation_history" in q for q in queries)
         assert any("mediation_lease_until" in q for q in queries)
         assert any(
-            "CREATE TABLE IF NOT EXISTS bot_scheduled_deliveries" in q for q in queries
+            "CREATE TABLE IF NOT EXISTS bot_scheduled_events" in q for q in queries
+        )
+        assert any(
+            "CREATE TABLE IF NOT EXISTS bot_scheduled_events" in q
+            and "REFERENCES users(id) ON DELETE CASCADE" in q
+            and "REFERENCES conversations(id) ON DELETE CASCADE" in q
+            for q in queries
         )
         # Redundant duplicate index is skipped because Message.linked_activity_id has index=True.
         assert not any("idx_messages_linked_activity_id" in q for q in queries)
@@ -1149,6 +1155,12 @@ async def test_bot_activity_migration_sqlite_and_postgres():
         )
         assert any(
             "CREATE TABLE IF NOT EXISTS bot_scheduled_deliveries" in sql
+            for sql in migration_sql
+        )
+        assert any(
+            "CREATE TABLE IF NOT EXISTS bot_scheduled_events" in sql
+            and "REFERENCES users(id) ON DELETE CASCADE" in sql
+            and "REFERENCES conversations(id) ON DELETE CASCADE" in sql
             for sql in migration_sql
         )
         idx_names = [call.args[1] for call in mock_idx.await_args_list]
@@ -2235,6 +2247,32 @@ async def test_sweep_redispatches_stale_pending_workflow_activity():
         )
         await fresh_activity.refresh_from_db()
         assert fresh_activity.status == BotActivityStatus.RUNNING
+
+        # An immediate second sweep must not redispatch again because the
+        # first redispatch refreshed updated_at/heartbeat_at.
+        with (
+            patch("app.tasks.workflow.run_workflow_task.delay") as publish_run_again,
+            patch.object(svc, "publish_bot_activity_event", new=AsyncMock()),
+        ):
+            await svc.sweep_lost_bot_activities(max_age_seconds=180)
+        publish_run_again.assert_not_called()
+        await old_activity.refresh_from_db()
+        assert old_activity.heartbeat_at is not None
+
+        # Once the throttle cutoff passes again, stale work is redispatched.
+        await BotActivity.filter(id=old_activity.id).update(updated_at=old_ts)
+        with (
+            patch("app.tasks.workflow.run_workflow_task.delay") as publish_run_later,
+            patch.object(svc, "publish_bot_activity_event", new=AsyncMock()),
+        ):
+            await svc.sweep_lost_bot_activities(max_age_seconds=180)
+        publish_run_later.assert_called_once_with(
+            run_id=str(old_run.id),
+            workflow_id=str(workflow.id),
+            inputs={"input": "run"},
+            user_id=str(alice.id),
+            team_id=str(team.id),
+        )
     finally:
         await Tortoise.close_connections()
 

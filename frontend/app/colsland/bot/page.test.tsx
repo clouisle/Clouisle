@@ -881,9 +881,37 @@ describe('Dedicated Colsland Bot messenger page', () => {
             {
               source: 'bot_proxy',
               action: 'escalate',
-              reason: 'Question needs a human because it mentions legal advice',
+              reason: 'invalid_decision_shape',
               tool_call_id: 'tc-2',
               created_at: '2026-12-29T01:01:00Z',
+            },
+            {
+              source: 'bot_proxy',
+              action: 'escalate',
+              reason: 'unknown_decision_action',
+              tool_call_id: 'tc-3',
+              created_at: '2026-12-29T01:02:00Z',
+            },
+            {
+              source: 'bot_proxy',
+              action: 'escalate',
+              reason: 'invalid_questions_or_user',
+              tool_call_id: 'tc-4',
+              created_at: '2026-12-29T01:03:00Z',
+            },
+            {
+              source: 'bot_proxy',
+              action: 'escalate',
+              reason: 'low_confidence_or_needs_user',
+              tool_call_id: 'tc-5',
+              created_at: '2026-12-29T01:04:00Z',
+            },
+            {
+              source: 'bot_proxy',
+              action: 'escalate',
+              reason: 'Question needs a human because it mentions legal advice',
+              tool_call_id: 'tc-6',
+              created_at: '2026-12-29T01:05:00Z',
             },
           ],
           created_at: '2026-12-29T01:00:00Z',
@@ -921,6 +949,14 @@ describe('Dedicated Colsland Bot messenger page', () => {
     const logText = mediationLog!.textContent ?? ''
     expect(logText).toContain('Automatic answer limit reached')
     expect(logText).not.toContain('max_auto_answers_reached')
+    expect(logText).toContain('Automatic decision had an unexpected format')
+    expect(logText).not.toContain('invalid_decision_shape')
+    expect(logText).toContain('Automatic decision action was not recognized')
+    expect(logText).not.toContain('unknown_decision_action')
+    expect(logText).toContain('Question or user information was invalid')
+    expect(logText).not.toContain('invalid_questions_or_user')
+    expect(logText).toContain('Confidence was low or a human was needed')
+    expect(logText).not.toContain('low_confidence_or_needs_user')
     expect(logText).toContain('Question needs a human because it mentions legal advice')
   })
 

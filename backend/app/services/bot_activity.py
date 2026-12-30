@@ -2428,6 +2428,20 @@ async def sweep_lost_bot_activities(max_age_seconds: int = 180) -> int:
                     and item.updated_at is not None
                     and item.updated_at <= cutoff
                 ):
+                    redispatch_at = now_utc()
+                    updated = await BotActivity.filter(
+                        id=item.id,
+                        worker_generation=int(item.worker_generation or 0),
+                        status__in=ACTIVE_BOT_ACTIVITY_STATUSES,
+                        updated_at__lte=cutoff,
+                    ).update(
+                        heartbeat_at=redispatch_at,
+                        updated_at=redispatch_at,
+                    )
+                    if updated != 1:
+                        continue
+                    item.heartbeat_at = redispatch_at
+                    item.updated_at = redispatch_at
                     await dispatch_prepared_bot_activity(item)
                 continue
 

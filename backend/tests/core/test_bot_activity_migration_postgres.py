@@ -40,7 +40,9 @@ async def test_upgrade_preserves_idempotency_and_serializes_startup(monkeypatch)
                 INSERT INTO clouisle_schema_revision VALUES (1, 28);
             """)
             user_id, other_user_id = uuid4(), uuid4()
-            insert = "INSERT INTO bot_activities (user_id, idempotency_key) VALUES ($1, $2)"
+            insert = (
+                "INSERT INTO bot_activities (user_id, idempotency_key) VALUES ($1, $2)"
+            )
             await conn.execute_query(insert, [user_id, "existing"])
             bootstrap_calls = 0
 

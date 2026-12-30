@@ -2600,12 +2600,16 @@ async def get_run_events(
         _resolve_excluded_sse_event_types,
     )
 
-    events = await AgentRunStream(run_id).get_events(after_sequence, limit)
     hidden_event_types = await _resolve_excluded_sse_event_types(run_id)
+    stream = AgentRunStream(run_id)
     if hidden_event_types:
-        events = [
-            event for event in events if event.get("type") not in hidden_event_types
-        ]
+        events = await stream.get_events(
+            after_sequence,
+            limit,
+            excluded_event_types=hidden_event_types,
+        )
+    else:
+        events = await stream.get_events(after_sequence, limit)
     return success(data=[RunEventOut(**event) for event in events])
 
 

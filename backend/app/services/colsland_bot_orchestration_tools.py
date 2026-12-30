@@ -1125,10 +1125,12 @@ async def _exec_call_agent(
         now = now_utc()
         child_activity: BotActivity | None = None
         try:
-            run.worker_payload = {
+            stamped_payload = {
                 **submission.payload,
                 "bot_dispatch_generation": run.worker_generation,
             }
+            submission.payload = dict(stamped_payload)
+            run.worker_payload = stamped_payload
             await run.save(update_fields=["worker_payload"])
             child_activity = await BotActivity.create(
                 id=uuid4(),

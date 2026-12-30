@@ -348,7 +348,9 @@ async def test_coordinator_tool_validation_and_error_branches(monkeypatch):
 
     # lookup_capabilities branches: superuser with keyword, and non-superuser with no teams.
     try:
-        await Tortoise.init(db_url="sqlite://:memory:", modules={"models": ["app.models"]})
+        await Tortoise.init(
+            db_url="sqlite://:memory:", modules={"models": ["app.models"]}
+        )
         await Tortoise.generate_schemas()
         owner = await User.create(
             id=uuid4(),
@@ -707,6 +709,10 @@ async def test_call_agent_stamps_dispatch_generation_and_fails_orphan_run(
         assert failed_run.worker_payload["original"] == "payload"
         assert failed_run.worker_payload["bot_dispatch_generation"] == (
             failed_run.worker_generation
+        )
+        assert fake_submission.payload["original"] == "payload"
+        assert fake_submission.payload["bot_dispatch_generation"] == (
+            child_run.worker_generation
         )
         orphaned = await BotActivity.get(underlying_run_id=child_run.id)
         assert orphaned.status == BotActivityStatus.FAILED

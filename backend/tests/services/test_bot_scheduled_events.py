@@ -535,6 +535,24 @@ def test_cron_dst_sub_hour_spring_forward():
     assert nxt == datetime(2026, 10, 3, 15, 30, tzinfo=UTC)
 
 
+def test_cron_multi_hour_dst_fallback_never_moves_backwards():
+    # Antarctica/Troll falls back 2 hours at 2026-10-25 01:00 UTC
+    # (+02:00 -> +00:00), repeating local 01:00-02:59.
+    base = datetime(2026, 10, 25, 0, 30, tzinfo=UTC)  # 02:30 +02:00
+    nxt = svc.compute_next_cron_run_at("0 2 * * *", "Antarctica/Troll", base_time=base)
+    assert nxt == datetime(2026, 10, 25, 2, 0, tzinfo=UTC)
+    assert nxt > base
+
+
+def test_cron_multi_hour_dst_fallback_preserves_repeated_hour():
+    # Local 01:00 already passed at 23:00 UTC (+02:00); its repeated
+    # occurrence at 01:00 UTC (+00:00) must not be skipped.
+    base = datetime(2026, 10, 24, 23, 30, tzinfo=UTC)  # 01:30 +02:00
+    nxt = svc.compute_next_cron_run_at("0 1 * * *", "Antarctica/Troll", base_time=base)
+    assert nxt == datetime(2026, 10, 25, 1, 0, tzinfo=UTC)
+    assert nxt > base
+
+
 @pytest.mark.anyio
 async def test_sweep_isolates_broken_row_and_rejects_non_bot_conversation():
     await _init_db()
@@ -635,17 +653,21 @@ async def test_cancel_clears_pending_deliveries_and_sweep_skips_cancelled():
                 schedule_kind=BotScheduleKind.ONCE,
                 run_at=now + timedelta(minutes=5),
             )
-            delivery = await BotScheduledDelivery.create(
-                id=uuid4(),
-                schedule_id=schedule.id,
-                event=_event(),
-                retry_at=now - timedelta(seconds=1),
-            )
+        delivery = await BotScheduledDelivery.create(
+            id=uuid4(),
+            schedule_id=schedule.id,
+            event=_event(),
+            retry_at=now - timedelta(seconds=1),
+        )
+        with patch(
+            "app.services.audit_log.AuditLogService.log", new=AsyncMock()
+        ) as mock_audit:
             cancelled = await svc.cancel_scheduled_event(
                 event_id=schedule.id, user=user
             )
             assert cancelled.status == BotScheduledEventStatus.CANCELLED
             assert not await BotScheduledDelivery.exists(id=delivery.id)
+        mock_audit.assert_awaited_once()
 
         # A stale pending row on a cancelled schedule must never dispatch.
         stale = await BotScheduledDelivery.create(
@@ -677,21 +699,139 @@ async def test_cancel_clears_pending_deliveries_and_sweep_skips_cancelled():
             next_run_at=None,
             run_count=1,
         )
-        with patch("app.services.audit_log.AuditLogService.log", new=AsyncMock()):
+        with patch(
+            "app.services.audit_log.AuditLogService.log", new=AsyncMock()
+        ) as mock_audit:
             noop = await svc.cancel_scheduled_event(event_id=completed.id, user=user)
             assert noop.status == BotScheduledEventStatus.COMPLETED
+        mock_audit.assert_not_awaited()
 
-            pending_completed = await BotScheduledDelivery.create(
-                id=uuid4(),
-                schedule_id=completed.id,
-                event=_event(),
-                retry_at=now - timedelta(seconds=1),
-            )
+        pending_completed = await BotScheduledDelivery.create(
+            id=uuid4(),
+            schedule_id=completed.id,
+            event=_event(),
+            retry_at=now - timedelta(seconds=1),
+        )
+        with patch(
+            "app.services.audit_log.AuditLogService.log", new=AsyncMock()
+        ) as mock_audit:
             transitioned = await svc.cancel_scheduled_event(
                 event_id=completed.id, user=user
             )
             assert transitioned.status == BotScheduledEventStatus.CANCELLED
             assert not await BotScheduledDelivery.exists(id=pending_completed.id)
+        mock_audit.assert_awaited_once()
+    finally:
+        await Tortoise.close_connections()
+
+
+@pytest.mark.anyio
+async def test_sweep_rechecks_claimed_delivery_after_concurrent_change():
+    await _init_db()
+    try:
+        user, _other, _agent, conv = await _create_fixture()
+        now = datetime.now(UTC)
+
+        def _event() -> dict:
+            return BotEvent(
+                event_type=BotEventType.PROACTIVE_REMINDER.value,
+                source="scheduler",
+                user_id=user.id,
+                bot_conversation_id=conv.id,
+                payload={"title": "Race", "content": "Race"},
+            ).to_dict()
+
+        class _QueryAfterClaim:
+            def __init__(self, queryset, after_update):
+                self._queryset = queryset
+                self._after_update = after_update
+
+            def __getattr__(self, name):
+                return getattr(self._queryset, name)
+
+            async def update(self, **kwargs):
+                updated = await self._queryset.update(**kwargs)
+                if updated:
+                    await self._after_update()
+                return updated
+
+        class _DeliveryAfterClaim:
+            def __init__(self, after_update):
+                self._after_update = after_update
+
+            def filter(self, *args, **kwargs):
+                return _QueryAfterClaim(
+                    BotScheduledDelivery.filter(*args, **kwargs),
+                    self._after_update,
+                )
+
+            def __getattr__(self, name):
+                return getattr(BotScheduledDelivery, name)
+
+        with patch("app.services.audit_log.AuditLogService.log", new=AsyncMock()):
+            schedule = await svc.create_scheduled_event(
+                user=user,
+                bot_conversation_id=conv.id,
+                title="Race",
+                schedule_kind=BotScheduleKind.ONCE,
+                run_at=now + timedelta(minutes=5),
+            )
+        delivery = await BotScheduledDelivery.create(
+            id=uuid4(),
+            schedule_id=schedule.id,
+            event=_event(),
+            retry_at=now - timedelta(seconds=1),
+        )
+
+        async def cancel_after_claim():
+            await BotScheduledEvent.filter(id=schedule.id).update(
+                status=BotScheduledEventStatus.CANCELLED,
+                next_run_at=None,
+            )
+
+        with (
+            patch.object(
+                svc,
+                "BotScheduledDelivery",
+                _DeliveryAfterClaim(cancel_after_claim),
+            ),
+            patch(
+                "app.services.bot_scheduled_events.dispatch_bot_event",
+                new=AsyncMock(),
+            ) as mock_dispatch,
+        ):
+            assert await svc.sweep_due_bot_scheduled_events(now=now) == 0
+        mock_dispatch.assert_not_awaited()
+        assert not await BotScheduledDelivery.exists(id=delivery.id)
+
+        await BotScheduledEvent.filter(id=schedule.id).update(
+            status=BotScheduledEventStatus.ACTIVE,
+            next_run_at=now + timedelta(minutes=5),
+        )
+        deleted_delivery = await BotScheduledDelivery.create(
+            id=uuid4(),
+            schedule_id=schedule.id,
+            event=_event(),
+            retry_at=now - timedelta(seconds=1),
+        )
+
+        async def delete_after_claim():
+            await BotScheduledDelivery.filter(id=deleted_delivery.id).delete()
+
+        with (
+            patch.object(
+                svc,
+                "BotScheduledDelivery",
+                _DeliveryAfterClaim(delete_after_claim),
+            ),
+            patch(
+                "app.services.bot_scheduled_events.dispatch_bot_event",
+                new=AsyncMock(),
+            ) as mock_dispatch,
+        ):
+            assert await svc.sweep_due_bot_scheduled_events(now=now) == 0
+        mock_dispatch.assert_not_awaited()
+        assert not await BotScheduledDelivery.exists(id=deleted_delivery.id)
     finally:
         await Tortoise.close_connections()
 
@@ -711,8 +851,7 @@ def test_schema_normalizes_idempotency_key():
 
     assert BotScheduledEventCreateIn(title="x").idempotency_key is None
     assert (
-        BotScheduledEventCreateIn(title="x", idempotency_key="").idempotency_key
-        is None
+        BotScheduledEventCreateIn(title="x", idempotency_key="").idempotency_key is None
     )
     assert (
         BotScheduledEventCreateIn(title="x", idempotency_key="   ").idempotency_key
@@ -914,7 +1053,9 @@ async def test_scheduled_event_validation_idempotency_cancel_and_max_runs():
                 )
             assert max_exc.value.status_code == 400
 
-        with patch("app.services.audit_log.AuditLogService.log", new=AsyncMock()):
+        with patch(
+            "app.services.audit_log.AuditLogService.log", new=AsyncMock()
+        ) as mock_audit:
             created = await svc.create_scheduled_event(
                 user=user,
                 bot_conversation_id=bot_conv.id,
@@ -1001,6 +1142,9 @@ async def test_scheduled_event_validation_idempotency_cancel_and_max_runs():
             await svc.cancel_scheduled_event(event_id=created.id, user=user)
             noop = await svc.cancel_scheduled_event(event_id=created.id, user=user)
             assert noop.status == BotScheduledEventStatus.CANCELLED
+            assert [
+                call.kwargs.get("action") for call in mock_audit.await_args_list
+            ].count("cancel_bot_scheduled_event") == 1
 
             # list_scheduled_events with include_inactive=True and no conversation filter.
             all_rows = await svc.list_scheduled_events(

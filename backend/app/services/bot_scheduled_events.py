@@ -173,10 +173,9 @@ def compute_next_cron_run_at(
     dow_restricted = parts[4].strip() != "*"
     zone = ZoneInfo(tz_name)
     anchor_local = (base_time or now_utc()).astimezone(zone)
-    candidate = (
-        anchor_local.replace(second=0, microsecond=0).astimezone(UTC)
-        + timedelta(minutes=1)
-    )
+    candidate = anchor_local.replace(second=0, microsecond=0).astimezone(
+        UTC
+    ) + timedelta(minutes=1)
     deadline = candidate + timedelta(days=366 * 4)
     while candidate <= deadline:
         local = candidate.astimezone(zone)
@@ -201,11 +200,17 @@ def compute_next_cron_run_at(
             ).astimezone(UTC)
             continue
         if local.hour not in hours:
-            next_hour = (
-                local.replace(minute=0, second=0, microsecond=0, fold=0)
-                + timedelta(hours=1)
-            )
-            candidate = next_hour.astimezone(UTC)
+            # Multi-hour DST fallbacks (e.g. Antarctica/Troll's 2h shift) can
+            # make naive wall-clock hour advancement move backwards or jump
+            # past a repeated hour. Only accept a strict 0 < delta <= 1h.
+            next_hour = local.replace(
+                minute=0, second=0, microsecond=0, fold=0
+            ) + timedelta(hours=1)
+            next_utc = next_hour.astimezone(UTC)
+            if next_utc <= candidate or next_utc - candidate > timedelta(hours=1):
+                candidate += timedelta(minutes=1)
+            else:
+                candidate = next_utc
             continue
         if local.minute not in minutes:
             candidate += timedelta(minutes=1)
@@ -496,9 +501,7 @@ async def cancel_scheduled_event(
             )
 
         pending_deleted = await (
-            BotScheduledDelivery.filter(schedule_id=item.id)
-            .using_db(conn)
-            .delete()
+            BotScheduledDelivery.filter(schedule_id=item.id).using_db(conn).delete()
         )
         if item.status == BotScheduledEventStatus.CANCELLED or (
             item.status == BotScheduledEventStatus.COMPLETED and not pending_deleted
@@ -634,6 +637,24 @@ async def sweep_due_bot_scheduled_events(
             continue
         owned = BotScheduledDelivery.filter(id=row.id, retry_at=lease_until)
         try:
+            # A concurrent cancel may have deleted the leased delivery row and
+            # marked the schedule CANCELLED after it was claimed above.
+            schedule_statuses = await BotScheduledEvent.filter(
+                id=row.schedule_id
+            ).values_list("status", flat=True)
+            schedule_status = schedule_statuses[0] if schedule_statuses else None
+            status_value = (
+                schedule_status.value
+                if hasattr(schedule_status, "value")
+                else schedule_status
+            )
+            if (
+                status_value is None
+                or status_value == BotScheduledEventStatus.CANCELLED.value
+                or not await owned.exists()
+            ):
+                await owned.delete()
+                continue
             await dispatch_bot_event(BotEvent.from_dict(row.event))
         except Exception:
             logger.warning(
