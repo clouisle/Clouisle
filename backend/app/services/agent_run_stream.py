@@ -317,18 +317,24 @@ async def _resolve_excluded_sse_event_types(run_id: UUID) -> frozenset[str]:
     """
     from app.models.agent import Agent, Conversation
 
-    run = await AgentRun.get_or_none(id=run_id).only("agent_id", "conversation_id")
-    if run is None:
+    try:
+        run = await AgentRun.get_or_none(id=run_id).only("agent_id", "conversation_id")
+        if run is None:
+            return frozenset()
+        agent = await Agent.get_or_none(id=run.agent_id).only("is_colsland_bot")
+        if agent is None or not getattr(agent, "is_colsland_bot", False):
+            return frozenset()
+        conv = await Conversation.get_or_none(id=run.conversation_id).only(
+            "is_internal_worker"
+        )
+        if conv is not None and getattr(conv, "is_internal_worker", False):
+            return frozenset()
+        return BOT_HIDDEN_SSE_EVENT_TYPES
+    except Exception:
+        logger.debug(
+            "Skipping SSE event filter lookup for run %s", run_id, exc_info=True
+        )
         return frozenset()
-    agent = await Agent.get_or_none(id=run.agent_id).only("is_colsland_bot")
-    if agent is None or not getattr(agent, "is_colsland_bot", False):
-        return frozenset()
-    conv = await Conversation.get_or_none(id=run.conversation_id).only(
-        "is_internal_worker"
-    )
-    if conv is not None and getattr(conv, "is_internal_worker", False):
-        return frozenset()
-    return BOT_HIDDEN_SSE_EVENT_TYPES
 
 
 async def sse_events(

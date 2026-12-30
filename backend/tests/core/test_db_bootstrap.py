@@ -60,6 +60,7 @@ async def test_runtime_schema_reports_the_missing_tables():
             "todo_status_events",
             "colsland_bots",
             "bot_activities",
+            "bot_scheduled_events",
         )
     )
     assert "users" in str(error.value)
