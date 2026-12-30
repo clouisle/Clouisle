@@ -127,7 +127,7 @@ async def init_bot_activity_schema() -> None:
                 logger.info("Added bot_activities.auto_answer_count")
             if "last_mediated_tool_call_id" not in names:
                 await connection.execute_query(
-                    'ALTER TABLE bot_activities ADD COLUMN '
+                    "ALTER TABLE bot_activities ADD COLUMN "
                     '"last_mediated_tool_call_id" VARCHAR(128)'
                 )
                 logger.info("Added bot_activities.last_mediated_tool_call_id")

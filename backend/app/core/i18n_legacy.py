@@ -497,9 +497,17 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "en": "Bocha API key is not configured",
         "zh": "博查搜索 API Key 未配置",
     },
+    "bot_activity_auto_answered": {
+        "en": "Answered automatically, continuing…",
+        "zh": "已自动回复，继续执行…",
+    },
     "bot_activity_limit_reached": {
         "en": "Maximum concurrent background tasks reached. Please wait for an existing task to finish or cancel one.",
         "zh": "已达到最大并行后台任务数上限，请等待现有任务完成或先取消一个任务。",
+    },
+    "bot_activity_mediating_question": {
+        "en": "Handling a question from the task…",
+        "zh": "正在处理任务提问…",
     },
     "bot_activity_not_found": {
         "en": "Background activity not found",
@@ -523,19 +531,11 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "en": "Waiting for: {tool_name}",
         "zh": "等待处理：{tool_name}",
     },
-    "bot_activity_waiting_user_input": {"en": "User input", "zh": "用户输入"},
     "bot_activity_waiting_user_confirmation": {
         "en": "Waiting for your confirmation",
         "zh": "等待你的确认",
     },
-    "bot_activity_mediating_question": {
-        "en": "Handling a question from the task…",
-        "zh": "正在处理任务提问…",
-    },
-    "bot_activity_auto_answered": {
-        "en": "Answered automatically, continuing…",
-        "zh": "已自动回复，继续执行…",
-    },
+    "bot_activity_waiting_user_input": {"en": "User input", "zh": "用户输入"},
     "bot_activity_workflow_steer_unsupported": {
         "en": "Cannot steer a running workflow activity; cancel it or wait until it finishes.",
         "zh": "运行中的工作流活动暂不支持追加指令，请先取消或等待其完成后再继续。",

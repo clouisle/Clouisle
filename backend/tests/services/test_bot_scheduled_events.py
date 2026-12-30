@@ -110,9 +110,7 @@ async def test_create_list_cancel_and_sweep_once_and_cron():
             )
         assert past_exc.value.status_code == 400
 
-        with patch(
-            "app.services.audit_log.AuditLogService.log", new=AsyncMock()
-        ):
+        with patch("app.services.audit_log.AuditLogService.log", new=AsyncMock()):
             once_item = await svc.create_scheduled_event(
                 user=user,
                 bot_conversation_id=conv.id,
@@ -227,9 +225,7 @@ async def test_coordinator_schedule_tools_roundtrip():
     await _init_db()
     try:
         user, _other, _agent, conv = await _create_fixture()
-        with patch(
-            "app.services.audit_log.AuditLogService.log", new=AsyncMock()
-        ):
+        with patch("app.services.audit_log.AuditLogService.log", new=AsyncMock()):
             created = json.loads(
                 await execute_coordinator_tool(
                     COORDINATOR_SCHEDULE_TOOL,
@@ -475,9 +471,7 @@ async def test_schedule_rest_endpoints():
                 "app.services.colsland_bot.ensure_colsland_bot",
                 new=AsyncMock(return_value=(None, bot_agent)),
             ),
-            patch(
-                "app.services.audit_log.AuditLogService.log", new=AsyncMock()
-            ),
+            patch("app.services.audit_log.AuditLogService.log", new=AsyncMock()),
         ):
             created = await bot_api.create_my_bot_scheduled_event(
                 body=BotScheduledEventCreateIn(

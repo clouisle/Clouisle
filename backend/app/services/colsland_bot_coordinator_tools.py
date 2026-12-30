@@ -634,13 +634,9 @@ async def execute_coordinator_tool(
                 serialize_scheduled_event,
             )
 
-            event_id = _parse_optional_uuid(
-                args.get("event_id"), field_name="event_id"
-            )
+            event_id = _parse_optional_uuid(args.get("event_id"), field_name="event_id")
             if event_id is None:
-                return json.dumps(
-                    {"error": "event_id is required"}, ensure_ascii=False
-                )
+                return json.dumps({"error": "event_id is required"}, ensure_ascii=False)
             item = await cancel_scheduled_event(event_id=event_id, user=user)
             return json.dumps(serialize_scheduled_event(item), ensure_ascii=False)
 

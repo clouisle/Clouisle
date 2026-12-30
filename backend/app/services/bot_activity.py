@@ -1407,7 +1407,10 @@ async def sync_bot_activity_terminal(
                     existing.append(ref)
                     seen.add(key)
             updates["artifact_refs"] = existing
-        if status == BotActivityStatus.CANCELLED or activity.parent_activity_id is not None:
+        if (
+            status == BotActivityStatus.CANCELLED
+            or activity.parent_activity_id is not None
+        ):
             updates["callback_status"] = BotActivityCallbackStatus.SUPPRESSED
         updated = await BotActivity.filter(
             id=activity.id,
@@ -1442,7 +1445,12 @@ async def sync_bot_activity_terminal(
 
 
 async def _enqueue_callback(activity: BotActivity) -> None:
-    from app.services.bot_events import BotEvent, BotEventSource, BotEventType, emit_bot_event
+    from app.services.bot_events import (
+        BotEvent,
+        BotEventSource,
+        BotEventType,
+        emit_bot_event,
+    )
 
     await emit_bot_event(
         BotEvent(
@@ -1900,8 +1908,8 @@ async def synthesize_coordinator_callback_reply(
                     elif act == "escalate":
                         summary_parts.append("escalated_to_user")
                 if summary_parts:
-                    mediation_line = (
-                        "\nQuestion mediation log: " + "; ".join(summary_parts)
+                    mediation_line = "\nQuestion mediation log: " + "; ".join(
+                        summary_parts
                     )
             blocks.append(
                 f"### {item.title} [{status_val}]\n{detail or '(no output)'}{artifact_line}{mediation_line}"

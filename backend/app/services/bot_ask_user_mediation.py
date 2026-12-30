@@ -177,7 +177,7 @@ def _build_escalation_message(
         lines.append(f"关于「{_sanitize_untrusted(title, 120)}」，需要跟你确认一下：")
     else:
         lines.append(
-            f"Before I continue with \"{_sanitize_untrusted(title, 120)}\", could you confirm:"
+            f'Before I continue with "{_sanitize_untrusted(title, 120)}", could you confirm:'
         )
     for idx, item in enumerate(questions, start=1):
         q_text = _sanitize_untrusted(item.get("question") or "", 400)
@@ -263,9 +263,7 @@ async def _load_read_only_memory_facts(
 ) -> list[str]:
     if not getattr(bot_agent, "enable_memory", False):
         return []
-    query_text = " ".join(
-        str(item.get("question") or "") for item in questions
-    ).strip()
+    query_text = " ".join(str(item.get("question") or "") for item in questions).strip()
     if not query_text:
         return []
     try:
@@ -284,7 +282,9 @@ async def _load_read_only_memory_facts(
                 facts.append(f"- {name}: {desc}" if desc else f"- {name}")
         return facts
     except Exception:
-        logger.debug("Read-only memory lookup skipped during ask_user mediation", exc_info=True)
+        logger.debug(
+            "Read-only memory lookup skipped during ask_user mediation", exc_info=True
+        )
         return []
 
 
@@ -295,7 +295,10 @@ async def _resume_waiting_run(
     answers: dict[str, Any],
     skipped: bool = False,
 ) -> AgentRun | None:
-    from app.services.agent_run_store import submit_user_answers, transition_run_if_status
+    from app.services.agent_run_store import (
+        submit_user_answers,
+        transition_run_if_status,
+    )
     from app.services.agent_submission import dispatch_run
 
     resumed = await submit_user_answers(
@@ -428,7 +431,12 @@ async def enqueue_ask_user_mediation(
     tool_call_id: str,
 ) -> None:
     """Queue asynchronous Bot mediation via the unified Bot event processor."""
-    from app.services.bot_events import BotEvent, BotEventSource, BotEventType, emit_bot_event
+    from app.services.bot_events import (
+        BotEvent,
+        BotEventSource,
+        BotEventType,
+        emit_bot_event,
+    )
 
     await emit_bot_event(
         BotEvent(
@@ -890,9 +898,7 @@ async def answer_waiting_activity(
     return {
         "activity_id": str(activity.id),
         "status": (
-            BotActivityStatus.RUNNING.value
-            if updated == 1
-            else activity.status.value
+            BotActivityStatus.RUNNING.value if updated == 1 else activity.status.value
         ),
         "skipped": skipped,
     }

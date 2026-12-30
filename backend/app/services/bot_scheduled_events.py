@@ -199,14 +199,16 @@ def compute_next_cron_run_at(
             )
             continue
         if candidate.hour not in hours:
-            candidate = (candidate.astimezone(UTC) + timedelta(hours=1)).astimezone(
-                zone
-            ).replace(minute=0)
+            candidate = (
+                (candidate.astimezone(UTC) + timedelta(hours=1))
+                .astimezone(zone)
+                .replace(minute=0)
+            )
             continue
         if candidate.minute not in minutes:
-            candidate = (
-                candidate.astimezone(UTC) + timedelta(minutes=1)
-            ).astimezone(zone)
+            candidate = (candidate.astimezone(UTC) + timedelta(minutes=1)).astimezone(
+                zone
+            )
             continue
         return candidate.astimezone(UTC)
 
@@ -455,7 +457,9 @@ async def list_scheduled_events(
             )
         )
     return list(
-        await query.order_by("next_run_at", "-created_at").limit(max(1, min(limit, 100)))
+        await query.order_by("next_run_at", "-created_at").limit(
+            max(1, min(limit, 100))
+        )
     )
 
 

@@ -10,7 +10,14 @@ from uuid import uuid4
 import pytest
 from tortoise import Tortoise
 
-from app.models.agent import Agent, AgentStatus, Conversation, Message, MessageRole, MessageRoundRole
+from app.models.agent import (
+    Agent,
+    AgentStatus,
+    Conversation,
+    Message,
+    MessageRole,
+    MessageRoundRole,
+)
 from app.models.agent_run import AgentRun, AgentRunMode, AgentRunStatus
 from app.models.bot_activity import (
     BotActivity,
@@ -166,9 +173,15 @@ def test_mediation_pure_helpers():
 async def test_resolve_pending_interaction_includes_target_agent_id():
     await _init_db()
     try:
-        _user, _bot_agent, target_agent, _bot_conv, run, activity, tool_call_id = (
-            await _create_fixture()
-        )
+        (
+            _user,
+            _bot_agent,
+            target_agent,
+            _bot_conv,
+            run,
+            activity,
+            tool_call_id,
+        ) = await _create_fixture()
         pending = await resolve_pending_interaction_for_activity(activity)
         assert pending is not None
         assert pending["kind"] == "ask_user"
@@ -184,9 +197,15 @@ async def test_resolve_pending_interaction_includes_target_agent_id():
 async def test_mediate_auto_answers_silently_and_audits():
     await _init_db()
     try:
-        user, bot_agent, _target_agent, bot_conv, run, activity, tool_call_id = (
-            await _create_fixture()
-        )
+        (
+            user,
+            bot_agent,
+            _target_agent,
+            bot_conv,
+            run,
+            activity,
+            tool_call_id,
+        ) = await _create_fixture()
         llm_reply = SimpleNamespace(
             content=json.dumps(
                 {
@@ -262,9 +281,15 @@ async def test_mediate_auto_answers_silently_and_audits():
 async def test_mediate_escalates_high_risk_without_calling_llm():
     await _init_db()
     try:
-        _user, _bot_agent, _target_agent, bot_conv, run, activity, tool_call_id = (
-            await _create_fixture(question_text="是否确认删除生产环境的所有旧记录？")
-        )
+        (
+            _user,
+            _bot_agent,
+            _target_agent,
+            bot_conv,
+            run,
+            activity,
+            tool_call_id,
+        ) = await _create_fixture(question_text="是否确认删除生产环境的所有旧记录？")
         with (
             patch("app.llm.model_manager.chat", new=AsyncMock()) as mock_llm,
             patch(
@@ -303,9 +328,15 @@ async def test_mediate_escalates_high_risk_without_calling_llm():
 async def test_mediate_escalates_when_max_auto_answers_reached():
     await _init_db()
     try:
-        _user, _bot_agent, _target_agent, bot_conv, run, activity, tool_call_id = (
-            await _create_fixture()
-        )
+        (
+            _user,
+            _bot_agent,
+            _target_agent,
+            bot_conv,
+            run,
+            activity,
+            tool_call_id,
+        ) = await _create_fixture()
         activity.auto_answer_count = mediation.MAX_AUTO_ANSWERS_PER_ACTIVITY
         await activity.save(update_fields=["auto_answer_count"])
 
@@ -339,9 +370,15 @@ async def test_mediate_escalates_when_max_auto_answers_reached():
 async def test_coordinator_answer_activity_resumes_waiting_run():
     await _init_db()
     try:
-        user, _bot_agent, _target_agent, bot_conv, run, activity, _tool_call_id = (
-            await _create_fixture()
-        )
+        (
+            user,
+            _bot_agent,
+            _target_agent,
+            bot_conv,
+            run,
+            activity,
+            _tool_call_id,
+        ) = await _create_fixture()
         with (
             patch(
                 "app.services.agent_submission.dispatch_run",
@@ -383,9 +420,15 @@ async def test_coordinator_answer_activity_resumes_waiting_run():
 async def test_answer_waiting_activity_rejects_invalid_answers():
     await _init_db()
     try:
-        user, _bot_agent, _target_agent, _bot_conv, _run, activity, _tool_call_id = (
-            await _create_fixture()
-        )
+        (
+            user,
+            _bot_agent,
+            _target_agent,
+            _bot_conv,
+            _run,
+            activity,
+            _tool_call_id,
+        ) = await _create_fixture()
         with pytest.raises(BusinessError) as exc:
             await mediation.answer_waiting_activity(
                 activity_id=activity.id,
@@ -401,9 +444,15 @@ async def test_answer_waiting_activity_rejects_invalid_answers():
 async def test_sync_waiting_enqueues_mediation_and_child_suppresses_callback():
     await _init_db()
     try:
-        _user, _bot_agent, _target_agent, _bot_conv, run, activity, tool_call_id = (
-            await _create_fixture()
-        )
+        (
+            _user,
+            _bot_agent,
+            _target_agent,
+            _bot_conv,
+            run,
+            activity,
+            tool_call_id,
+        ) = await _create_fixture()
         activity.status = BotActivityStatus.RUNNING
         activity.parent_activity_id = uuid4()
         await activity.save(update_fields=["status", "parent_activity_id"])
@@ -446,9 +495,15 @@ async def test_injector_attaches_task_question_to_canonical_head_not_tool_step()
 
     await _init_db()
     try:
-        user, _bot_agent, _target_agent, bot_conv, _run, activity, _tc = (
-            await _create_fixture()
-        )
+        (
+            user,
+            _bot_agent,
+            _target_agent,
+            bot_conv,
+            _run,
+            activity,
+            _tc,
+        ) = await _create_fixture()
         canonical_head = await Message.create(
             conversation_id=bot_conv.id,
             role=MessageRole.ASSISTANT,
@@ -492,9 +547,15 @@ async def test_sse_events_filters_trace_only_for_foreground_bot():
 
     await _init_db()
     try:
-        user, bot_agent, target_agent, bot_conv, sub_run, _activity, _tc = (
-            await _create_fixture()
-        )
+        (
+            user,
+            bot_agent,
+            target_agent,
+            bot_conv,
+            sub_run,
+            _activity,
+            _tc,
+        ) = await _create_fixture()
         bot_run = await AgentRun.create(
             agent=bot_agent,
             conversation=bot_conv,
@@ -591,9 +652,15 @@ def test_sanitize_untrusted_case_insensitive():
 async def test_mediate_duplicate_claim_and_resume_failure_and_no_stale_overwrite():
     await _init_db()
     try:
-        user, bot_agent, _target_agent, _bot_conv, run, activity, tool_call_id = (
-            await _create_fixture()
-        )
+        (
+            user,
+            bot_agent,
+            _target_agent,
+            _bot_conv,
+            run,
+            activity,
+            tool_call_id,
+        ) = await _create_fixture()
         # Pre-claim the same tool_call_id as already mediating.
         activity.last_mediated_tool_call_id = tool_call_id
         activity.mediation_state = "none"
@@ -700,9 +767,15 @@ async def test_mediate_duplicate_claim_and_resume_failure_and_no_stale_overwrite
 async def test_mediate_timeout_low_confidence_invalid_and_memory_helper():
     await _init_db()
     try:
-        user, bot_agent, _target_agent, bot_conv, run, activity, tool_call_id = (
-            await _create_fixture()
-        )
+        (
+            user,
+            bot_agent,
+            _target_agent,
+            bot_conv,
+            run,
+            activity,
+            tool_call_id,
+        ) = await _create_fixture()
         bot_agent.enable_memory = True
         fake_entity = SimpleNamespace(name="format_pref", description="Markdown")
         with patch(
@@ -807,9 +880,15 @@ async def test_cancel_cascades_to_child_and_call_agent_dispatch_failure():
 
     await _init_db()
     try:
-        user, bot_agent, target_agent, bot_conv, child_run, _child_act, _tc = (
-            await _create_fixture()
-        )
+        (
+            user,
+            bot_agent,
+            target_agent,
+            bot_conv,
+            child_run,
+            _child_act,
+            _tc,
+        ) = await _create_fixture()
         parent_run = await AgentRun.create(
             agent=bot_agent,
             conversation=bot_conv,
@@ -839,9 +918,7 @@ async def test_cancel_cascades_to_child_and_call_agent_dispatch_failure():
 
         # Cancelling parent cascades to active child.
         with (
-            patch(
-                "app.services.audit_log.AuditLogService.log", new=AsyncMock()
-            ),
+            patch("app.services.audit_log.AuditLogService.log", new=AsyncMock()),
             patch(
                 "app.services.bot_activity.publish_bot_activity_event",
                 new=AsyncMock(),
@@ -876,7 +953,9 @@ async def test_cancel_cascades_to_child_and_call_agent_dispatch_failure():
         )
         ctx = SimpleNamespace(agent=bot_agent, user=user)
         with (
-            tool_identity_scope(RuntimeToolIdentity(run_id=parent_act2.underlying_run_id)),
+            tool_identity_scope(
+                RuntimeToolIdentity(run_id=parent_act2.underlying_run_id)
+            ),
             patch(
                 "app.services.colsland_bot_orchestration_tools.agents_api.check_agent_access",
                 new=AsyncMock(return_value=target_agent),
