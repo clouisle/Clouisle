@@ -131,6 +131,10 @@ async def init_bot_activity_schema() -> None:
                     '"last_mediated_tool_call_id" VARCHAR(128)'
                 )
                 logger.info("Added bot_activities.last_mediated_tool_call_id")
+            if "mediation_lease_until" not in names:
+                await connection.execute_query(
+                    "ALTER TABLE bot_activities ADD COLUMN mediation_lease_until TIMESTAMP"
+                )
             if "mediation_history" not in names:
                 await connection.execute_query(
                     'ALTER TABLE bot_activities ADD COLUMN "mediation_history" '
@@ -162,6 +166,7 @@ async def init_bot_activity_schema() -> None:
                 )
                 """
             )
+            await _ensure_scheduled_deliveries(connection, sqlite=True)
         return
 
     # PostgreSQL: check each table individually so this helper is safe both
@@ -170,7 +175,9 @@ async def init_bot_activity_schema() -> None:
         """
         SELECT table_name FROM information_schema.tables
         WHERE table_schema = current_schema()
-          AND table_name IN ('users', 'conversations', 'messages', 'bot_activities')
+          AND table_name IN (
+              'users', 'conversations', 'messages', 'bot_activities', 'bot_scheduled_events'
+          )
         """
     )
     present_tables = {row["table_name"] for row in existing}
@@ -225,7 +232,8 @@ async def init_bot_activity_schema() -> None:
                 ADD COLUMN IF NOT EXISTS mediation_state VARCHAR(32) NOT NULL DEFAULT 'none',
                 ADD COLUMN IF NOT EXISTS auto_answer_count INTEGER NOT NULL DEFAULT 0,
                 ADD COLUMN IF NOT EXISTS last_mediated_tool_call_id VARCHAR(128),
-                ADD COLUMN IF NOT EXISTS mediation_history JSONB NOT NULL DEFAULT '[]'::jsonb
+                ADD COLUMN IF NOT EXISTS mediation_history JSONB NOT NULL DEFAULT '[]'::jsonb,
+                ADD COLUMN IF NOT EXISTS mediation_lease_until TIMESTAMPTZ
             """,
         )
         # Keep the old constraint until the new one is valid. A concurrent
@@ -310,15 +318,42 @@ async def init_bot_activity_schema() -> None:
             )
             """,
         )
-        await _ensure_optional_index(
-            connection,
-            "idx_bot_scheduled_events_due",
-            """
-            CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_bot_scheduled_events_due
-                ON bot_scheduled_events (status, next_run_at)
-                WHERE status = 'active'
-            """,
+        if "bot_scheduled_events" not in present_tables:
+            # The new table is empty. A concurrent build could wait on a
+            # session blocked on the startup advisory lock held by this process.
+            await execute_startup_migration_query(
+                connection,
+                """
+                CREATE INDEX IF NOT EXISTS idx_bot_scheduled_events_due
+                    ON bot_scheduled_events (status, next_run_at)
+                    WHERE status = 'active'
+                """,
+            )
+
+        await _ensure_scheduled_deliveries(connection, sqlite=False)
+
+
+async def _ensure_scheduled_deliveries(connection, *, sqlite: bool) -> None:
+    id_type = "CHAR(36)" if sqlite else "UUID"
+    json_type = "TEXT" if sqlite else "JSONB"
+    datetime_type = "TIMESTAMP" if sqlite else "TIMESTAMPTZ"
+    create_table = f"""
+        CREATE TABLE IF NOT EXISTS bot_scheduled_deliveries (
+            id {id_type} PRIMARY KEY,
+            schedule_id {id_type} NOT NULL REFERENCES bot_scheduled_events(id) ON DELETE CASCADE,
+            event {json_type} NOT NULL,
+            retry_at {datetime_type} NOT NULL
         )
+        """
+    create_index = (
+        "CREATE INDEX IF NOT EXISTS idx_bot_scheduled_deliveries_retry "
+        "ON bot_scheduled_deliveries (retry_at)"
+    )
+    for statement in (create_table, create_index):
+        if sqlite:
+            await connection.execute_query(statement)
+        else:
+            await execute_startup_migration_query(connection, statement)
 
 
 __all__ = ["init_bot_activity_schema"]

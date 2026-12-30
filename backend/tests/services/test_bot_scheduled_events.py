@@ -12,8 +12,11 @@ import pytest
 from tortoise import Tortoise
 
 from app.core.config import settings
-from app.models.agent import Agent, AgentStatus, Conversation
+from app.models.agent import Agent, AgentStatus, Conversation, Message
+from app.models.agent_run import AgentRun, AgentRunMode, AgentRunStatus
+from app.models.bot_activity import BotActivity, BotActivityStatus
 from app.models.bot_scheduled_event import (
+    BotScheduledDelivery,
     BotScheduledEvent,
     BotScheduledEventStatus,
     BotScheduleKind,
@@ -36,6 +39,45 @@ async def _init_db() -> None:
         modules={"models": ["app.models"]},
     )
     await Tortoise.generate_schemas()
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    "interruption", [OSError("temporary failure"), KeyboardInterrupt()]
+)
+async def test_scheduled_delivery_retries_after_schedule_commit(interruption):
+    await _init_db()
+    try:
+        user, _, _, conv = await _create_fixture()
+        scheduled_at = datetime.now(UTC) + timedelta(minutes=1)
+        schedule = await svc.create_scheduled_event(
+            user=user,
+            bot_conversation_id=conv.id,
+            title="Reminder",
+            run_at=scheduled_at,
+        )
+
+        async def interrupt_after_delivery(event):
+            await dispatch_bot_event(event)
+            raise interruption
+
+        with patch.object(svc, "dispatch_bot_event", interrupt_after_delivery):
+            if isinstance(interruption, KeyboardInterrupt):
+                with pytest.raises(KeyboardInterrupt):
+                    await svc.sweep_due_bot_scheduled_events(now=scheduled_at)
+            else:
+                assert await svc.sweep_due_bot_scheduled_events(now=scheduled_at) == 0
+
+        await schedule.refresh_from_db()
+        assert schedule.status == BotScheduledEventStatus.COMPLETED
+        occurrence = await BotScheduledDelivery.get(schedule_id=schedule.id)
+        assert await svc.sweep_due_bot_scheduled_events(now=scheduled_at) == 0
+        assert await svc.sweep_due_bot_scheduled_events(now=occurrence.retry_at) == 1
+        assert not await BotScheduledDelivery.exists(id=occurrence.id)
+        messages = await Message.filter(conversation_id=conv.id, origin="proactive")
+        assert [message.id for message in messages] == [occurrence.id]
+    finally:
+        await Tortoise.close_connections()
 
 
 async def _create_fixture():
@@ -66,6 +108,108 @@ async def _create_fixture():
         is_internal_worker=False,
     )
     return user, other, agent, conv
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("failure_stage", ["prepare", "publish", "worker_loss"])
+async def test_scheduled_task_retries_the_same_prepared_run(failure_stage):
+    from app.services.agent_run_store import claim_queued_run
+    from app.services.agent_submission import RunSubmission
+
+    await _init_db()
+    try:
+        user, _, agent, conv = await _create_fixture()
+        due = datetime.now(UTC) + timedelta(minutes=1)
+        schedule = await svc.create_scheduled_event(
+            user=user,
+            bot_conversation_id=conv.id,
+            title="Report",
+            run_at=due,
+            event_type=BotEventType.PROACTIVE_TASK.value,
+            instruction="Draft a report",
+        )
+        preparations = 0
+
+        async def prepare(**kwargs):
+            nonlocal preparations
+            preparations += 1
+            run = await AgentRun.create(
+                agent=agent,
+                conversation_id=kwargs["conversation_id"],
+                user=user,
+                mode=AgentRunMode.SEND,
+                status=AgentRunStatus.QUEUED,
+            )
+            if preparations == 1 and failure_stage == "prepare":
+                raise OSError("startup failure")
+            return RunSubmission(
+                run=run,
+                payload={"run_id": str(run.id)},
+                agent_id=agent.id,
+                conversation_id=run.conversation_id,
+                user_message_id=uuid4(),
+                stream_url="",
+                prepared=kwargs["chat_in"],
+            )
+
+        attempts = 0
+
+        async def publish(payload, run):
+            nonlocal attempts
+            attempts += 1
+            if attempts == 1 and failure_stage == "publish":
+                raise OSError("broker unavailable")
+            if attempts == 1 and failure_stage == "worker_loss":
+                raise KeyboardInterrupt
+            assert await claim_queued_run(
+                run.id, expected_generation=payload["bot_dispatch_generation"]
+            )
+            assert (
+                await claim_queued_run(
+                    run.id, expected_generation=payload["bot_dispatch_generation"]
+                )
+                is None
+            )
+
+        with (
+            patch(
+                "app.services.bot_activity._resolve_target_agent",
+                new=AsyncMock(return_value=agent),
+            ),
+            patch("app.services.agent_submission.submit_chat_run", prepare),
+            patch("app.services.agent_submission.dispatch_run", publish),
+        ):
+            if failure_stage == "worker_loss":
+                with pytest.raises(KeyboardInterrupt):
+                    await svc.sweep_due_bot_scheduled_events(now=due)
+            else:
+                assert await svc.sweep_due_bot_scheduled_events(now=due) == 0
+            delivery = await BotScheduledDelivery.get(schedule_id=schedule.id)
+            if failure_stage == "prepare":
+                assert not await BotActivity.exists(user_id=user.id)
+                assert not await AgentRun.exists(user_id=user.id)
+            else:
+                pending = await BotActivity.get(user_id=user.id)
+                assert pending.status == BotActivityStatus.QUEUED
+                assert await AgentRun.exists(
+                    id=pending.underlying_run_id, status=AgentRunStatus.QUEUED
+                )
+            assert await svc.sweep_due_bot_scheduled_events(now=delivery.retry_at) == 1
+            # Redelivery of a pre-outbox Celery payload uses the same activity key.
+            await dispatch_bot_event(BotEvent.from_dict(delivery.event))
+
+        assert preparations == (2 if failure_stage == "prepare" else 1)
+        assert attempts == (1 if failure_stage == "prepare" else 2)
+        assert not await BotScheduledDelivery.exists(id=delivery.id)
+        assert await BotActivity.filter(user_id=user.id).count() == 1
+        assert (
+            await AgentRun.filter(
+                user_id=user.id, status=AgentRunStatus.RUNNING
+            ).count()
+            == 1
+        )
+    finally:
+        await Tortoise.close_connections()
 
 
 def test_resolve_effective_timezone_precedence(monkeypatch):
@@ -157,7 +301,7 @@ async def test_create_list_cancel_and_sweep_once_and_cron():
         assert {it.id for it in listed} == {once_item.id, cron_item.id}
 
         with patch(
-            "app.services.bot_scheduled_events.emit_bot_event",
+            "app.services.bot_scheduled_events.dispatch_bot_event",
             new=AsyncMock(),
         ) as mock_emit:
             count = await svc.sweep_due_bot_scheduled_events(
@@ -178,7 +322,7 @@ async def test_create_list_cancel_and_sweep_once_and_cron():
 
         # Second sweep triggers max_runs completion.
         with patch(
-            "app.services.bot_scheduled_events.emit_bot_event",
+            "app.services.bot_scheduled_events.dispatch_bot_event",
             new=AsyncMock(),
         ):
             count2 = await svc.sweep_due_bot_scheduled_events(
@@ -430,7 +574,7 @@ async def test_sweep_isolates_broken_row_and_rejects_non_bot_conversation():
         )
 
         with patch(
-            "app.services.bot_scheduled_events.emit_bot_event",
+            "app.services.bot_scheduled_events.dispatch_bot_event",
             new=AsyncMock(),
         ) as mock_emit:
             count = await svc.sweep_due_bot_scheduled_events()
@@ -730,7 +874,9 @@ async def test_scheduled_event_validation_idempotency_cancel_and_max_runs():
             run_count=0,
             max_runs=1,
         )
-        with patch("app.services.bot_scheduled_events.emit_bot_event", new=AsyncMock()):
+        with patch(
+            "app.services.bot_scheduled_events.dispatch_bot_event", new=AsyncMock()
+        ):
             assert await svc.sweep_due_bot_scheduled_events() == 1
         refreshed = await BotScheduledEvent.get(id=limited.id)
         assert refreshed.status == BotScheduledEventStatus.COMPLETED

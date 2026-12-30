@@ -6,7 +6,7 @@ from typing import Any
 from uuid import UUID
 
 from app.services.bot_events.registry import register_bot_event_handler
-from app.services.bot_events.types import BotEvent, BotEventType
+from app.services.bot_events.types import BotEvent, BotEventSource, BotEventType
 
 
 async def _handle_activity_terminal(event: BotEvent) -> dict[str, Any]:
@@ -56,6 +56,11 @@ async def _handle_proactive_reminder(event: BotEvent) -> dict[str, Any]:
         user_id=event.user_id,
         content=content,
         origin="proactive",
+        message_id=(
+            UUID(event.event_id)
+            if event.source == BotEventSource.SCHEDULER.value
+            else None
+        ),
         notify_title=str(title) if title else None,
         notify_content=content[:200],
     )
@@ -65,7 +70,10 @@ async def _handle_proactive_reminder(event: BotEvent) -> dict[str, Any]:
 async def _handle_proactive_task(event: BotEvent) -> dict[str, Any]:
     """Dispatch a background BotActivity for proactive follow-ups or cron jobs."""
     from app.models.user import User
-    from app.services.bot_activity import dispatch_bot_activity
+    from app.services.bot_activity import (
+        dispatch_bot_activity,
+        dispatch_prepared_bot_activity,
+    )
 
     instruction = str(
         event.payload.get("instruction") or event.payload.get("content") or ""
@@ -76,19 +84,45 @@ async def _handle_proactive_task(event: BotEvent) -> dict[str, Any]:
     if user is None or not user.is_active:
         return {"outcome": "skipped", "reason": "user_unavailable"}
     title = str(event.payload.get("title") or "Scheduled task").strip()[:200]
-    activity = await dispatch_bot_activity(
-        user=user,
-        bot_conversation_id=event.bot_conversation_id,
-        title=title,
-        instruction=instruction,
-        target_type=str(event.payload.get("target_type") or "default_worker"),
-        target_id=(
-            UUID(str(event.payload["target_id"]))
-            if event.payload.get("target_id")
-            else None
-        ),
-        idempotency_key=event.idempotency_key,
-    )
+    target_type = str(event.payload.get("target_type") or "default_worker")
+    raw_target_id = event.payload.get("target_id")
+
+    async def prepare(*, durable: bool):
+        return await dispatch_bot_activity(
+            user=user,
+            bot_conversation_id=event.bot_conversation_id,
+            title=title,
+            instruction=instruction,
+            target_type=target_type,
+            target_id=UUID(str(raw_target_id)) if raw_target_id else None,
+            idempotency_key=event.idempotency_key,
+            defer_dispatch=durable,
+        )
+
+    if event.source == BotEventSource.SCHEDULER.value and event.idempotency_key:
+        from tortoise.transactions import in_transaction
+
+        from app.models.bot_scheduled_event import BotScheduledDelivery
+
+        async with in_transaction() as conn:
+            # Serialize preparation of this occurrence, including a retry
+            # that reclaimed the delivery after its lease expired.
+            delivery = (
+                await BotScheduledDelivery.filter(id=UUID(event.event_id))
+                .using_db(conn)
+                .select_for_update()
+                .first()
+            )
+            if delivery is None:
+                # Older schedulers published directly without a delivery row.
+                activity = None
+            else:
+                activity = await prepare(durable=True)
+        if activity is not None:
+            await dispatch_prepared_bot_activity(activity)
+            return {"outcome": "dispatched", "activity_id": str(activity.id)}
+
+    activity = await prepare(durable=False)
     return {"outcome": "dispatched", "activity_id": str(activity.id)}
 
 

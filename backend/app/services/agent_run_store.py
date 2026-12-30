@@ -19,11 +19,13 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+from collections.abc import Awaitable, Callable
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 from uuid import UUID, uuid4
 
 from tortoise.transactions import in_transaction
+from tortoise.backends.base.client import BaseDBAsyncClient
 
 from app.core.redis import get_redis
 from app.core.timezone import now_utc
@@ -272,16 +274,16 @@ async def transition_run_if_status(
     return run
 
 
-async def claim_queued_run(run_id: UUID) -> AgentRun | None:
+async def claim_queued_run(
+    run_id: UUID, *, expected_generation: int | None = None
+) -> AgentRun | None:
     """Atomically claim a queued run for one worker."""
     claimed_at = now_utc()
     async with in_transaction() as conn:
-        run = await (
-            AgentRun.filter(id=run_id, status=AgentRunStatus.QUEUED)
-            .using_db(conn)
-            .select_for_update()
-            .first()
-        )
+        query = AgentRun.filter(id=run_id, status=AgentRunStatus.QUEUED)
+        if expected_generation is not None:
+            query = query.filter(worker_generation=expected_generation)
+        run = await query.using_db(conn).select_for_update().first()
         if run is None:
             return None
         run.status = AgentRunStatus.RUNNING
@@ -553,6 +555,7 @@ async def submit_user_answers(
     tool_call_id: str,
     answers: dict[str, Any],
     skipped: bool = False,
+    update_activity: Callable[[BaseDBAsyncClient], Awaitable[bool]] | None = None,
 ) -> AgentRun | None:
     """Consume one waiting interaction and persist its matching tool result.
 
@@ -576,6 +579,8 @@ async def submit_user_answers(
             return None
 
         validate_user_answers(run.pending_tool_input, answers, skipped=skipped)
+        if update_activity is not None and not await update_activity(conn):
+            return None
         await Message.create(
             conversation_id=run.conversation_id,
             role=MessageRole.TOOL,
@@ -591,6 +596,7 @@ async def submit_user_answers(
         )
 
         worker_payload = dict(run.worker_payload or {})
+        worker_payload.pop("bot_dispatch_generation", None)
         exclude_ids = list(worker_payload.get("exclude_message_ids") or [])
         if run.canonical_message_id:
             canonical_id = str(run.canonical_message_id)
@@ -626,6 +632,8 @@ async def submit_user_answers(
         )
         run.status = AgentRunStatus.QUEUED
         run.worker_generation += 1
+        if update_activity is not None:
+            worker_payload["bot_dispatch_generation"] = run.worker_generation
         run.worker_payload = worker_payload
         run.pending_tool_call_id = None
         run.pending_tool_name = None
@@ -828,6 +836,7 @@ async def queue_agent_run_approval_resume(
             return None
 
         payload = dict(run.worker_payload or {})
+        payload.pop("bot_dispatch_generation", None)
         tool_name = run.pending_tool_name
         tool_display_name = str(payload.get("pending_tool_display_name") or tool_name)
         round_id = run.pending_tool_round_id or run.active_round_id

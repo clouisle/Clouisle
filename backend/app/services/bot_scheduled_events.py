@@ -23,6 +23,7 @@ from app.core.config import settings
 from app.core.timezone import now_utc
 from app.models.agent import Conversation
 from app.models.bot_scheduled_event import (
+    BotScheduledDelivery,
     BotScheduledEvent,
     BotScheduledEventStatus,
     BotScheduleKind,
@@ -34,7 +35,7 @@ from app.services.bot_events import (
     BotEvent,
     BotEventSource,
     BotEventType,
-    emit_bot_event,
+    dispatch_bot_event,
 )
 
 logger = logging.getLogger(__name__)
@@ -506,10 +507,9 @@ async def sweep_due_bot_scheduled_events(
     limit: int = DEFAULT_SWEEP_LIMIT,
     now: datetime | None = None,
 ) -> int:
-    """Atomically claim due scheduled events, advance next_run_at, and emit them."""
+    """Record due occurrences durably, then attempt pending deliveries."""
     current = (now or now_utc()).astimezone(UTC)
     dialect = Tortoise.get_connection("default").capabilities.dialect
-    claimed_events: list[BotEvent] = []
 
     async with in_transaction() as conn:
         query = (
@@ -568,29 +568,47 @@ async def sweep_due_bot_scheduled_events(
                     "updated_at",
                 ],
             )
-            claimed_events.append(
-                BotEvent(
-                    event_type=row.event_type,
-                    source=BotEventSource.SCHEDULER.value,
-                    user_id=row.user_id,
-                    bot_conversation_id=row.bot_conversation_id,
-                    payload=dict(row.payload or {}),
-                    idempotency_key=f"scheduled:{row.id}:{next_count}",
-                    scheduled_for=current,
-                )
+            event = BotEvent(
+                event_type=row.event_type,
+                source=BotEventSource.SCHEDULER.value,
+                user_id=row.user_id,
+                bot_conversation_id=row.bot_conversation_id,
+                payload=dict(row.payload or {}),
+                idempotency_key=f"scheduled:{row.id}:{next_count}",
+                scheduled_for=current,
+            )
+            await BotScheduledDelivery.create(
+                id=UUID(event.event_id),
+                schedule_id=row.id,
+                event=event.to_dict(),
+                retry_at=current,
+                using_db=conn,
             )
 
-    for event in claimed_events:
+    pending = (
+        await BotScheduledDelivery.filter(retry_at__lte=current)
+        .order_by("retry_at", "id")
+        .limit(limit)
+    )
+    delivered = 0
+    for row in pending:
+        # Claim without holding database locks while a handler performs I/O.
+        lease_until = max(current, now_utc()) + timedelta(minutes=2)
+        claim = BotScheduledDelivery.filter(id=row.id, retry_at=row.retry_at)
+        if await claim.update(retry_at=lease_until) != 1:
+            continue
+        owned = BotScheduledDelivery.filter(id=row.id, retry_at=lease_until)
         try:
-            await emit_bot_event(event, queue="bot_callback")
+            await dispatch_bot_event(BotEvent.from_dict(row.event))
         except Exception:
             logger.warning(
-                "Failed emitting scheduled BotEvent type=%s key=%s",
-                event.event_type,
-                event.idempotency_key,
-                exc_info=True,
+                "Failed delivering scheduled Bot event %s", row.id, exc_info=True
             )
-    return len(claimed_events)
+            await owned.update(retry_at=max(current, now_utc()) + timedelta(seconds=30))
+        else:
+            await owned.delete()
+            delivered += 1
+    return delivered
 
 
 __all__ = [

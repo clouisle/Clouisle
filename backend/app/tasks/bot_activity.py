@@ -106,12 +106,6 @@ def process_bot_event_task(
     event = BotEvent.from_dict(event_data)
     try:
         result = _run_async(dispatch_bot_event(event))
-        return {
-            "event_id": result.event_id,
-            "event_type": result.event_type,
-            "outcome": result.outcome,
-            "detail": result.detail,
-        }
     except Exception as exc:
         logger.warning(
             "Bot event processing failed for type=%s id=%s",
@@ -120,6 +114,16 @@ def process_bot_event_task(
             exc_info=True,
         )
         raise self.retry(exc=exc)
+    if result.outcome == "mediation_busy":
+        from app.services.bot_ask_user_mediation import MEDIATION_LEASE
+
+        raise self.retry(countdown=MEDIATION_LEASE.total_seconds())
+    return {
+        "event_id": result.event_id,
+        "event_type": result.event_type,
+        "outcome": result.outcome,
+        "detail": result.detail,
+    }
 
 
 @shared_task(

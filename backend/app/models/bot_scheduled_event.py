@@ -117,3 +117,19 @@ class BotScheduledEvent(models.Model):
 
     def __str__(self) -> str:
         return f"BotScheduledEvent {self.id} ({self.schedule_kind.value}, {self.status.value})"
+
+
+class BotScheduledDelivery(models.Model):
+    """An occurrence persisted in the same transaction as its schedule advance."""
+
+    id = fields.UUIDField(primary_key=True)
+    schedule: fields.ForeignKeyRelation[BotScheduledEvent] = fields.ForeignKeyField(
+        "models.BotScheduledEvent",
+        related_name="pending_deliveries",
+        on_delete=fields.CASCADE,
+    )
+    event: dict = fields.JSONField()  # type: ignore[assignment]
+    retry_at = fields.DatetimeField(index=True)
+
+    class Meta:
+        table = "bot_scheduled_deliveries"

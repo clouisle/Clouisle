@@ -188,6 +188,7 @@ class BotActivity(models.Model):
         null=True,
         description="Idempotency key for the last ask_user tool_call_id mediated",
     )
+    mediation_lease_until = fields.DatetimeField(null=True)
     mediation_history: list[dict] = fields.JSONField(default=list)  # type: ignore[assignment]
 
     created_at = fields.DatetimeField(auto_now_add=True)

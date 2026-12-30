@@ -1051,6 +1051,10 @@ async def test_bot_activity_migration_sqlite_and_postgres():
         assert any("auto_answer_count" in q for q in queries)
         assert any("last_mediated_tool_call_id" in q for q in queries)
         assert any("mediation_history" in q for q in queries)
+        assert any("mediation_lease_until" in q for q in queries)
+        assert any(
+            "CREATE TABLE IF NOT EXISTS bot_scheduled_deliveries" in q for q in queries
+        )
         # Redundant duplicate index is skipped because Message.linked_activity_id has index=True.
         assert not any("idx_messages_linked_activity_id" in q for q in queries)
 
@@ -1071,6 +1075,7 @@ async def test_bot_activity_migration_sqlite_and_postgres():
                 {"name": "auto_answer_count"},
                 {"name": "last_mediated_tool_call_id"},
                 {"name": "mediation_history"},
+                {"name": "mediation_lease_until"},
             ]
         )
         with patch(
@@ -1137,7 +1142,19 @@ async def test_bot_activity_migration_sqlite_and_postgres():
             ) as mock_idx,
         ):
             await init_bot_activity_schema()
-        assert mock_exec.await_count == 8
+        migration_sql = [call.args[1] for call in mock_exec.await_args_list]
+        assert any(
+            "ADD COLUMN IF NOT EXISTS mediation_lease_until" in sql
+            for sql in migration_sql
+        )
+        assert any(
+            "CREATE TABLE IF NOT EXISTS bot_scheduled_deliveries" in sql
+            for sql in migration_sql
+        )
+        assert any(
+            "CREATE INDEX IF NOT EXISTS idx_bot_scheduled_events_due" in sql
+            for sql in migration_sql
+        )
         idx_names = [call.args[1] for call in mock_idx.await_args_list]
         assert "idx_conversations_internal_worker" in idx_names
         assert index_built
@@ -1944,10 +1961,32 @@ async def test_bot_activity_service_remaining_branches():
         )
         assert "成功 1，失败 1" in batch_msg
 
+        # The wire contract must still be consumable by a pre-event-bus worker.
+        from app.tasks.bot_activity import deliver_bot_activity_callback_task
+
+        assert deliver_bot_activity_callback_task.name == (
+            "app.tasks.bot_activity.deliver_bot_activity_callback"
+        )
+        with (
+            patch.object(deliver_bot_activity_callback_task, "apply_async") as publish,
+            patch(
+                "app.tasks.bot_activity.process_bot_event_task.apply_async"
+            ) as new_publish,
+        ):
+            await svc._enqueue_callback(act_live)
+            publish.assert_called_once_with(
+                kwargs={
+                    "bot_conversation_id": str(act_live.bot_conversation_id),
+                    "batch_id": None,
+                },
+                queue="bot_callback",
+            )
+            new_publish.assert_not_called()
+
         # _enqueue_callback falls back inline when apply_async raises
         with (
             patch(
-                "app.tasks.bot_activity.process_bot_event_task.apply_async",
+                "app.tasks.bot_activity.deliver_bot_activity_callback_task.apply_async",
                 side_effect=RuntimeError("broker down"),
             ),
             patch.object(

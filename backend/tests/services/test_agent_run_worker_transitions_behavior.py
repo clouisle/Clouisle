@@ -1309,6 +1309,47 @@ async def test_waiting_run_defers_to_the_decision_scheduler(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_bot_mediation_is_triggered_only_after_releasing_the_run_lock(
+    monkeypatch,
+):
+    from app.services import agent_run_worker as worker
+
+    async def park(current, **interaction):
+        current.status = AgentRunStatus.WAITING
+        current.pending_tool_call_id = interaction["tool_call_id"]
+        current.pending_tool_name = interaction["tool_name"]
+        current.pending_tool_input = interaction["tool_input"]
+
+    async def pause(context):
+        await context.pause_for_user(
+            tool_call_id="call-1",
+            tool_name="ask_user",
+            arguments={"questions": []},
+            round_id=context.round_id,
+            round_index=1,
+            iteration_index=0,
+        )
+
+    run, *_ = _prepare_round(
+        monkeypatch,
+        result=_round_result(waiting_for_user=True),
+        loop_callback=pause,
+    )
+    release = AsyncMock()
+
+    async def sync(*_args, **_kwargs):
+        release.assert_awaited_once()
+
+    sync_waiting = AsyncMock(side_effect=sync)
+    monkeypatch.setattr(worker.agent_run_store, "park_run_waiting", park)
+    monkeypatch.setattr(worker.agent_run_store, "release_run_lock", release)
+    monkeypatch.setattr(worker, "sync_bot_activity_waiting", sync_waiting)
+
+    assert (await run_agent_round(_round_payload(run)))["status"] == "waiting"
+    sync_waiting.assert_awaited_once()
+
+
+@pytest.mark.asyncio
 async def test_deferred_resume_returned_queued_then_dispatch_failure_fails_it(
     monkeypatch,
 ):

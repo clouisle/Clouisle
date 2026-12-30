@@ -121,6 +121,14 @@ Docker and Kubernetes must allow the namespace and mount syscalls used by Bubble
 
 Production compose includes a `sandbox-worker` service. Set `SANDBOX_WORKER_CONCURRENCY` to tune its Celery concurrency.
 
+## Colsland Bot events
+
+The schedule sweep records each due occurrence in `bot_scheduled_deliveries` in the same database transaction that advances the schedule. The sweep leases pending deliveries and retries failures or expired leases. Reminders reuse the occurrence ID as the message ID. Scheduled background tasks commit the activity and its underlying run before publishing to the broker. A retry publishes the same prepared run.
+
+The agent worker enqueues question mediation after releasing its conversation lock. An expired mediation lease can be reclaimed, and the activity watchdog requeues stalled questions. Escalation commits the question and the activity state together, then publishes the timeline update. Consuming an answer and updating the Bot activity share a transaction that commits before the next worker is dispatched. The run payload records the queued generation so the watchdog can republish unclaimed Bot runs. The agent worker claims a matching queued generation once and ignores duplicate or stale deliveries.
+
+Terminal activity callbacks use `app.tasks.bot_activity.deliver_bot_activity_callback` on `bot_callback` so worker versions can share the queue during a rolling upgrade.
+
 ## Common issues
 
 ### Task is queued but worker does not execute it

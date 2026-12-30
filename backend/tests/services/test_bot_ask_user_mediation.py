@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from datetime import timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 from uuid import uuid4
@@ -10,6 +11,7 @@ from uuid import uuid4
 import pytest
 from tortoise import Tortoise
 
+from app.core.timezone import now_utc
 from app.models.agent import (
     Agent,
     AgentStatus,
@@ -32,6 +34,7 @@ from app.services import bot_ask_user_mediation as mediation
 from app.services.bot_activity import (
     build_active_activities_ledger,
     resolve_pending_interaction_for_activity,
+    sweep_lost_bot_activities,
     sync_bot_activity_terminal,
     sync_bot_activity_waiting,
 )
@@ -47,6 +50,246 @@ async def _init_db() -> None:
         modules={"models": ["app.models"]},
     )
     await Tortoise.generate_schemas()
+
+
+@pytest.mark.anyio
+async def test_watchdog_recovers_a_waiting_question_with_no_celery_event():
+    await _init_db()
+    try:
+        _, _, _, _, run, activity, call_id = await _create_fixture()
+        await BotActivity.filter(id=activity.id).update(
+            updated_at=now_utc() - timedelta(minutes=5)
+        )
+        with (
+            patch(
+                "app.services.agent_run_store.is_run_lock_owner",
+                new=AsyncMock(side_effect=[True, False]),
+            ),
+            patch.object(
+                mediation, "enqueue_ask_user_mediation", new=AsyncMock()
+            ) as enqueue,
+        ):
+            await sweep_lost_bot_activities()
+            enqueue.assert_not_awaited()
+            await sweep_lost_bot_activities()
+            enqueue.assert_awaited_once_with(
+                activity_id=activity.id, run_id=run.id, tool_call_id=call_id
+            )
+    finally:
+        await Tortoise.close_connections()
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("leased", [False, True])
+async def test_mediation_retries_an_unfinished_claim(leased):
+    await _init_db()
+    try:
+        _, _, _, conv, run, activity, call_id = await _create_fixture(
+            question_text="Delete the records?"
+        )
+        kwargs = dict(activity_id=activity.id, run_id=run.id, tool_call_id=call_id)
+        if leased:
+            await BotActivity.filter(id=activity.id).update(
+                mediation_state="mediating",
+                last_mediated_tool_call_id=call_id,
+                mediation_lease_until=now_utc() + timedelta(minutes=1),
+            )
+            assert (await mediation.mediate_bot_ask_user(**kwargs))[
+                "outcome"
+            ] == "mediation_busy"
+            await BotActivity.filter(id=activity.id).update(
+                mediation_lease_until=now_utc() - timedelta(seconds=1)
+            )
+        else:
+            with patch.object(
+                Message,
+                "create",
+                new=AsyncMock(side_effect=OSError("temporary write failure")),
+            ):
+                with pytest.raises(OSError, match="temporary write failure"):
+                    await mediation.mediate_bot_ask_user(**kwargs)
+            await activity.refresh_from_db()
+            assert activity.mediation_state == "mediating"
+            assert activity.mediation_lease_until is None
+
+        assert (await mediation.mediate_bot_ask_user(**kwargs))[
+            "outcome"
+        ] == "escalated"
+        assert (
+            await Message.filter(
+                conversation_id=conv.id, origin="task_question"
+            ).count()
+            == 1
+        )
+    finally:
+        await Tortoise.close_connections()
+
+
+@pytest.mark.anyio
+async def test_watchdog_dispatches_a_committed_answer_after_worker_loss():
+    from app.services.agent_run_store import claim_queued_run
+    from app.services.agent_run_worker import run_agent_round
+
+    await _init_db()
+    try:
+        user, _, _, _, run, activity, call_id = await _create_fixture()
+        with patch(
+            "app.services.agent_submission.dispatch_run",
+            new=AsyncMock(side_effect=KeyboardInterrupt),
+        ):
+            with pytest.raises(KeyboardInterrupt):
+                await mediation.answer_waiting_activity(
+                    activity_id=activity.id, user=user, answers={"format": "PDF"}
+                )
+        await run.refresh_from_db()
+        assert run.status == AgentRunStatus.QUEUED
+        assert run.pending_tool_call_id is None
+        assert (
+            await Message.filter(
+                conversation_id=run.conversation_id,
+                tool_call_id=call_id,
+                role=MessageRole.TOOL,
+            ).count()
+            == 1
+        )
+        await AgentRun.filter(id=run.id).update(
+            updated_at=now_utc() - timedelta(minutes=5)
+        )
+
+        with patch(
+            "app.services.agent_submission.dispatch_run", new=AsyncMock()
+        ) as dispatch:
+            await sweep_lost_bot_activities()
+        dispatch.assert_awaited_once()
+        payload, queued_run = dispatch.await_args.args
+        assert queued_run.id == run.id
+        generation = payload["bot_dispatch_generation"]
+        assert await claim_queued_run(run.id, expected_generation=generation)
+        assert (await run_agent_round({**payload, "run_id": str(run.id)}))[
+            "status"
+        ] == "running"
+
+        await AgentRun.filter(id=run.id).update(
+            status=AgentRunStatus.QUEUED, worker_generation=generation + 2
+        )
+        assert (await run_agent_round({**payload, "run_id": str(run.id)}))[
+            "status"
+        ] == "queued"
+        await run.refresh_from_db()
+        assert run.worker_generation == generation + 2
+    finally:
+        await Tortoise.close_connections()
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("winner", ["answer", "cancel", "new_claim"])
+async def test_escalation_does_not_write_a_question_after_losing_its_claim(winner):
+    from app.services.bot_activity import BotTimelineInjector
+
+    await _init_db()
+    try:
+        user, _, _, conv, run, activity, call_id = await _create_fixture(
+            question_text="Delete the records?"
+        )
+        inject = BotTimelineInjector.inject_message
+
+        async def race_before_question(**message):
+            if winner == "answer":
+                await mediation.answer_waiting_activity(
+                    activity_id=activity.id, user=user, answers={"format": "PDF"}
+                )
+            elif winner == "cancel":
+                await BotActivity.filter(id=activity.id).update(
+                    status=BotActivityStatus.CANCELLED
+                )
+            else:
+                await BotActivity.filter(id=activity.id).update(
+                    mediation_lease_until=now_utc() + timedelta(minutes=2)
+                )
+            return await inject(**message)
+
+        with (
+            patch.object(BotTimelineInjector, "inject_message", race_before_question),
+            patch("app.services.agent_submission.dispatch_run", new=AsyncMock()),
+        ):
+            result = await mediation.mediate_bot_ask_user(
+                activity_id=activity.id, run_id=run.id, tool_call_id=call_id
+            )
+        assert result["outcome"] == (
+            "already_consumed" if winner == "answer" else "stale_claim"
+        )
+        assert not await Message.exists(conversation_id=conv.id, origin="task_question")
+    finally:
+        await Tortoise.close_connections()
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("automated", [False, True])
+async def test_answer_commits_activity_before_next_round_can_park(automated):
+    await _init_db()
+    try:
+        user, bot_agent, _, _, run, activity, call_id = await _create_fixture()
+        answers = {"format": "Markdown"}
+
+        async def dispatch_and_park_next_question(_payload, resumed):
+            await activity.refresh_from_db()
+            assert activity.status == BotActivityStatus.RUNNING
+            assert activity.mediation_history[-1]["tool_call_id"] == call_id
+            await AgentRun.filter(id=resumed.id).update(
+                status=AgentRunStatus.WAITING,
+                pending_tool_name="ask_user",
+                pending_tool_call_id="next-question",
+                pending_tool_input=_sample_questions(),
+            )
+            await sync_bot_activity_waiting(
+                resumed.id, is_approval=False, detail="Second question"
+            )
+
+        with (
+            patch(
+                "app.services.agent_submission.dispatch_run",
+                dispatch_and_park_next_question,
+            ),
+            patch.object(mediation, "enqueue_ask_user_mediation", new=AsyncMock()),
+            patch(
+                "app.services.colsland_bot.ensure_colsland_bot",
+                new=AsyncMock(return_value=(None, bot_agent)),
+            ),
+            patch(
+                "app.api.v1.endpoints.chat_helpers.resolve_agent_chat_model",
+                new=AsyncMock(return_value=SimpleNamespace(model_id="test")),
+            ),
+            patch(
+                "app.llm.model_manager.chat",
+                new=AsyncMock(
+                    return_value=SimpleNamespace(
+                        content=json.dumps(
+                            {
+                                "action": "auto_answer",
+                                "confidence": 1,
+                                "answers": answers,
+                            }
+                        )
+                    )
+                ),
+            ),
+        ):
+            if automated:
+                outcome = await mediation.mediate_bot_ask_user(
+                    activity_id=activity.id, run_id=run.id, tool_call_id=call_id
+                )
+                assert outcome["outcome"] == "auto_answered"
+            else:
+                await mediation.answer_waiting_activity(
+                    activity_id=activity.id, user=user, answers=answers
+                )
+        await activity.refresh_from_db()
+        assert activity.status == BotActivityStatus.WAITING_INPUT
+        assert activity.progress_summary == "Second question"
+        await run.refresh_from_db()
+        assert run.pending_tool_call_id == "next-question"
+    finally:
+        await Tortoise.close_connections()
 
 
 def _sample_questions(text: str = "Which output format do you prefer?") -> dict:
@@ -674,7 +917,7 @@ async def test_mediate_duplicate_claim_and_resume_failure_and_no_stale_overwrite
         )
         assert dup_res["outcome"] == "stale_claim"
 
-        # Reset for _resume_waiting_run failure -> syncs activity FAILED (no deadlock).
+        # Reset and verify that a broker failure preserves the queued resume.
         activity.last_mediated_tool_call_id = None
         activity.mediation_state = "none"
         await activity.save(
@@ -704,7 +947,7 @@ async def test_mediate_duplicate_claim_and_resume_failure_and_no_stale_overwrite
                 new=AsyncMock(return_value=llm_reply),
             ),
             patch(
-                "app.services.bot_ask_user_mediation._resume_waiting_run",
+                "app.services.agent_submission.dispatch_run",
                 new=AsyncMock(side_effect=RuntimeError("broker down")),
             ),
             patch(
@@ -721,22 +964,24 @@ async def test_mediate_duplicate_claim_and_resume_failure_and_no_stale_overwrite
                 run_id=run.id,
                 tool_call_id=tool_call_id,
             )
-        assert fail_res["outcome"] == "resume_failed"
-        failed_act = await BotActivity.get(id=activity.id)
-        assert failed_act.status == BotActivityStatus.FAILED
+        assert fail_res["outcome"] == "auto_answered"
+        await activity.refresh_from_db()
+        await run.refresh_from_db()
+        assert activity.status == BotActivityStatus.RUNNING
+        assert run.status == AgentRunStatus.QUEUED
+        assert run.worker_payload["bot_dispatch_generation"] == run.worker_generation
 
         # Stale RUNNING overwrite guard: activity already COMPLETED before update.
         _u2, _b2, _t2, _c2, run2, act2, tc2 = await _create_fixture()
 
-        async def _complete_during_resume(**_kw):
+        async def _complete_during_resume(*_args, **_kw):
             await BotActivity.filter(id=act2.id).update(
                 status=BotActivityStatus.COMPLETED
             )
-            return run2
 
         with (
             patch(
-                "app.services.bot_ask_user_mediation._resume_waiting_run",
+                "app.services.agent_submission.dispatch_run",
                 new=AsyncMock(side_effect=_complete_during_resume),
             ),
             patch(
@@ -754,9 +999,9 @@ async def test_mediate_duplicate_claim_and_resume_failure_and_no_stale_overwrite
                 answers={},
                 skipped=True,
             )
-        assert res2["status"] == BotActivityStatus.WAITING_INPUT.value
+        assert res2["status"] == BotActivityStatus.RUNNING.value
         assert (await BotActivity.get(id=act2.id)).status == BotActivityStatus.COMPLETED
-        mock_pub.assert_not_awaited()
+        mock_pub.assert_awaited_once()
         mock_audit.assert_awaited_once()
         assert mock_audit.await_args.kwargs["changes"]
     finally:
@@ -1130,16 +1375,11 @@ async def test_mediation_resume_escalate_and_guard_branches():
                 "app.services.agent_submission.dispatch_run",
                 new=AsyncMock(side_effect=RuntimeError("queue fail")),
             ),
-            patch(
-                "app.services.agent_run_store.transition_run_if_status",
-                new=AsyncMock(),
-            ) as mock_trans,
         ):
             with pytest.raises(RuntimeError, match="queue fail"):
                 await mediation._resume_waiting_run(
                     run=run, tool_call_id=tool_call_id, answers={}
                 )
-            mock_trans.assert_awaited_once()
 
         # _escalate_to_user: already_consumed and stale_claim.
         esc_consumed = await mediation._escalate_to_user(
@@ -1256,19 +1496,15 @@ async def test_mediation_resume_escalate_and_guard_branches():
                 )
             assert exc4.value.status_code == 409
 
-        # mediate_bot_ask_user: run missing -> already_consumed.
+        # mediate_bot_ask_user: stale question -> already_consumed.
         activity.last_mediated_tool_call_id = None
         activity.mediation_state = "none"
         await activity.save(
             update_fields=["last_mediated_tool_call_id", "mediation_state"]
         )
-        with patch(
-            "app.services.bot_ask_user_mediation.AgentRun.get_or_none",
-            new=AsyncMock(return_value=None),
-        ):
-            assert await mediation.mediate_bot_ask_user(
-                activity_id=activity.id, run_id=run.id, tool_call_id=tool_call_id
-            ) == {"outcome": "already_consumed"}
+        assert await mediation.mediate_bot_ask_user(
+            activity_id=activity.id, run_id=run.id, tool_call_id="older-question"
+        ) == {"outcome": "already_consumed"}
 
         # mediate_bot_ask_user: empty questions -> escalate invalid_questions_or_user.
         activity.last_mediated_tool_call_id = None

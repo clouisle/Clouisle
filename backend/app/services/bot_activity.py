@@ -23,10 +23,12 @@ import json
 import logging
 import re
 import time
+from collections.abc import Awaitable, Callable
 from datetime import timedelta
 from typing import Any
 from uuid import UUID, uuid4
 
+from tortoise.backends.base.client import BaseDBAsyncClient
 from tortoise.exceptions import IntegrityError
 from tortoise.expressions import Q, Subquery
 from tortoise.transactions import in_transaction
@@ -388,6 +390,7 @@ async def dispatch_bot_activity(
     idempotency_key: str | None = None,
     workflow_inputs: dict[str, Any] | None = None,
     budget_policy: dict[str, Any] | None = None,
+    defer_dispatch: bool = False,
 ) -> BotActivity:
     """Create and asynchronously enqueue one L2 background ``BotActivity``.
 
@@ -538,13 +541,14 @@ async def dispatch_bot_activity(
                 )
             for field_name, value in link_updates.items():
                 setattr(activity, field_name, value)
-            run_workflow_task.delay(
-                run_id=str(wf_run.id),
-                workflow_id=str(workflow.id),
-                inputs=effective_inputs,
-                user_id=str(user.id),
-                team_id=str(workflow.team_id) if workflow.team_id else None,
-            )
+            if not defer_dispatch:
+                run_workflow_task.delay(
+                    run_id=str(wf_run.id),
+                    workflow_id=str(workflow.id),
+                    inputs=effective_inputs,
+                    user_id=str(user.id),
+                    team_id=str(workflow.team_id) if workflow.team_id else None,
+                )
         except Exception as exc:
             if wf_run is not None:
                 wf_run.status = RunStatus.FAILED
@@ -663,7 +667,15 @@ async def dispatch_bot_activity(
             activity.underlying_run_type = "agent_run"
             activity.underlying_run_id = submission.run_id
             activity.updated_at = linked_at
-            await submission.dispatch()
+            if defer_dispatch:
+                run = submission.run
+                run.worker_payload = {
+                    **submission.payload,
+                    "bot_dispatch_generation": run.worker_generation,
+                }
+                await run.save(update_fields=["worker_payload"])
+            else:
+                await submission.dispatch()
         except Exception as exc:
             failed_at = now_utc()
             err_msg = _truncate(str(exc), MAX_SUMMARY_CHARS)
@@ -706,13 +718,58 @@ async def dispatch_bot_activity(
             ),
         },
     )
+    if not defer_dispatch:
+        await publish_bot_activity_event(
+            user.id,
+            bot_conversation_id,
+            "activity_created",
+            serialize_bot_activity(activity),
+        )
+    return activity
+
+
+async def dispatch_prepared_bot_activity(activity: BotActivity) -> None:
+    """Publish a scheduled activity whose preparation has already committed."""
+    if activity.status in TERMINAL_BOT_ACTIVITY_STATUSES:
+        return
+    if activity.underlying_run_type == "agent_run":
+        run = await AgentRun.get(id=activity.underlying_run_id)
+        await dispatch_pending_bot_run(run)
+    elif activity.underlying_run_type == "workflow_run":
+        from app.tasks.workflow import run_workflow_task
+
+        run = await WorkflowRun.get(id=activity.underlying_run_id).prefetch_related(
+            "workflow"
+        )
+        if run.status == RunStatus.PENDING:
+            run_workflow_task.delay(
+                run_id=str(run.id),
+                workflow_id=str(run.workflow_id),
+                inputs=run.inputs,
+                user_id=str(activity.user_id),
+                team_id=str(run.workflow.team_id) if run.workflow.team_id else None,
+            )
+    else:
+        raise RuntimeError("Scheduled Bot activity has no prepared run")
     await publish_bot_activity_event(
-        user.id,
-        bot_conversation_id,
+        activity.user_id,
+        activity.bot_conversation_id,
         "activity_created",
         serialize_bot_activity(activity),
     )
-    return activity
+
+
+async def dispatch_pending_bot_run(run: AgentRun) -> None:
+    """Republish only a queued generation explicitly marked for durable dispatch."""
+    from app.services.agent_submission import dispatch_run
+
+    payload = run.worker_payload
+    if (
+        run.status == AgentRunStatus.QUEUED
+        and isinstance(payload, dict)
+        and payload.get("bot_dispatch_generation") == run.worker_generation
+    ):
+        await dispatch_run(payload, run)
 
 
 async def steer_bot_activity(
@@ -1333,6 +1390,14 @@ async def sync_bot_activity_waiting(
                     WorkflowRun.filter(id=run_id, status=RunStatus.WAITING).values("id")
                 )
             )
+        elif not is_approval:
+            query = query.filter(
+                underlying_run_id__in=Subquery(
+                    AgentRun.filter(id=run_id, status=AgentRunStatus.WAITING).values(
+                        "id"
+                    )
+                )
+            )
         updated = await query.update(**updates)
         if updated != 1:
             return
@@ -1445,29 +1510,25 @@ async def sync_bot_activity_terminal(
 
 
 async def _enqueue_callback(activity: BotActivity) -> None:
-    from app.services.bot_events import (
-        BotEvent,
-        BotEventSource,
-        BotEventType,
-        emit_bot_event,
-    )
+    from app.tasks.bot_activity import deliver_bot_activity_callback_task
 
-    await emit_bot_event(
-        BotEvent(
-            event_type=BotEventType.ACTIVITY_TERMINAL.value,
-            source=BotEventSource.ACTIVITY.value,
-            user_id=activity.user_id,
-            bot_conversation_id=activity.bot_conversation_id,
-            payload={
+    # Both versions consume bot_callback during a rolling upgrade.
+    try:
+        deliver_bot_activity_callback_task.apply_async(
+            kwargs={
                 "bot_conversation_id": str(activity.bot_conversation_id),
                 "batch_id": str(activity.batch_id) if activity.batch_id else None,
             },
-            idempotency_key=(
-                f"activity_terminal:{activity.id}:{int(activity.worker_generation or 0)}"
-            ),
-        ),
-        queue="bot_callback",
-    )
+            queue="bot_callback",
+        )
+    except Exception:
+        logger.warning(
+            "Failed to enqueue Bot activity callback; delivering inline", exc_info=True
+        )
+        await deliver_bot_activity_callbacks(
+            bot_conversation_id=activity.bot_conversation_id,
+            batch_id=activity.batch_id,
+        )
 
 
 def _callback_target_key(item: BotActivity) -> tuple[str, int]:
@@ -1599,6 +1660,7 @@ class BotTimelineInjector:
         user_id: UUID,
         content: str,
         origin: str = "task_callback",
+        message_id: UUID | None = None,
         linked_activity_id: UUID | None = None,
         model_used: str | None = None,
         token_usage: dict[str, int] | None = None,
@@ -1607,8 +1669,11 @@ class BotTimelineInjector:
         notify_content: str | None = None,
         callback_targets: list[dict[str, Any]] | None = None,
         require_claimed_callbacks: bool = False,
+        before_insert: Callable[[BaseDBAsyncClient], Awaitable[None]] | None = None,
     ) -> Message:
         async with in_transaction() as conn:
+            if before_insert is not None:
+                await before_insert(conn)
             conversation = (
                 await Conversation.filter(id=bot_conversation_id, user_id=user_id)
                 .using_db(conn)
@@ -1617,6 +1682,13 @@ class BotTimelineInjector:
             )
             if conversation is None:
                 raise LookupError(f"Bot conversation {bot_conversation_id} not found")
+
+            if message_id is not None:
+                existing = await Message.get_or_none(
+                    id=message_id, conversation_id=bot_conversation_id, using_db=conn
+                )
+                if existing is not None:
+                    return existing
 
             if origin == "task_callback" and callback_targets:
                 target_keys = {
@@ -1686,7 +1758,7 @@ class BotTimelineInjector:
                 .first()
             )
             msg = await Message.create(
-                id=uuid4(),
+                id=message_id or uuid4(),
                 conversation_id=bot_conversation_id,
                 role=MessageRole.ASSISTANT,
                 content=content,
@@ -2206,7 +2278,9 @@ async def sweep_lost_bot_activities(max_age_seconds: int = 180) -> int:
                     if synced is not None and synced.status == BotActivityStatus.FAILED:
                         reconciled += 1
                     continue
-                if run.status == AgentRunStatus.COMPLETED:
+                if run.status == AgentRunStatus.QUEUED and run.updated_at <= cutoff:
+                    await dispatch_pending_bot_run(run)
+                elif run.status == AgentRunStatus.COMPLETED:
                     canonical = (
                         await Message.get_or_none(id=run.canonical_message_id)
                         if run.canonical_message_id
@@ -2241,6 +2315,24 @@ async def sweep_lost_bot_activities(max_age_seconds: int = 180) -> int:
                         and synced.status == BotActivityStatus.CANCELLED
                     ):
                         reconciled += 1
+                elif (
+                    run.status == AgentRunStatus.WAITING
+                    and run.pending_tool_name == "ask_user"
+                    and run.pending_tool_call_id
+                    and item.updated_at <= cutoff
+                    and (
+                        item.last_mediated_tool_call_id != run.pending_tool_call_id
+                        or item.mediation_state == "mediating"
+                    )
+                    and (
+                        item.mediation_lease_until is None
+                        or item.mediation_lease_until <= now_utc()
+                    )
+                ):
+                    from app.services.agent_run_store import is_run_lock_owner
+
+                    if not await is_run_lock_owner(run.id, run.conversation_id):
+                        await sync_bot_activity_waiting(run.id, is_approval=False)
                 continue
 
             if item.underlying_run_type == "workflow_run" and item.underlying_run_id:
