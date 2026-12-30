@@ -68,7 +68,6 @@ COLSLAND_BOT_L1_FAST_BUILTINS: tuple[str, ...] = (
     "calculate",
     "unit_convert",
     "web_search",
-    "fetch_webpage",
 )
 COLSLAND_BOT_L1_FAST_BUILTIN_SET: frozenset[str] = frozenset(
     COLSLAND_BOT_L1_FAST_BUILTINS

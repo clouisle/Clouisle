@@ -32,6 +32,7 @@ BOT_HIDDEN_SSE_EVENT_TYPES: frozenset[str] = frozenset(
         "reasoning_end",
         "tool_call",
         "tool_result",
+        "tool_progress",
     }
 )
 TERMINAL_STATUSES = {

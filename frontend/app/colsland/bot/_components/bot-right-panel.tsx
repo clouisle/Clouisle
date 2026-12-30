@@ -89,6 +89,14 @@ function ActivityIcon({ kind }: { kind: BotActivityItem['kind'] }) {
   return <Wrench className="size-4.5" aria-hidden="true" />
 }
 
+const MEDIATION_REASON_KEYS: Record<string, string> = {
+  max_auto_answers_reached: 'activityMediationReasonMaxAutoAnswers',
+  high_risk_or_sensitive_question: 'activityMediationReasonHighRiskOrSensitive',
+  invalid_json_decision: 'activityMediationReasonInvalidJsonDecision',
+  invalid_auto_answer_payload: 'activityMediationReasonInvalidAutoAnswerPayload',
+  mediation_error_or_timeout: 'activityMediationReasonMediationErrorOrTimeout',
+}
+
 export function BotRightPanel({
   bot,
   botDisplayName,
@@ -859,7 +867,11 @@ export function BotRightPanel({
                               <p className="text-foreground/90">{answerValues}</p>
                             )}
                             {entry.reason && (
-                              <p className="text-muted-foreground">{entry.reason}</p>
+                              <p className="text-muted-foreground">
+                                {Object.hasOwn(MEDIATION_REASON_KEYS, entry.reason)
+                                  ? t(MEDIATION_REASON_KEYS[entry.reason])
+                                  : entry.reason}
+                              </p>
                             )}
                           </div>
                         )

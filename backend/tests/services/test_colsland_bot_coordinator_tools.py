@@ -134,6 +134,7 @@ async def test_l1_direct_plane_guard_rejects_platform_and_builtin():
         "write",
         "artifact",
         "generate_image",
+        "fetch_webpage",
     ):
         direct = json.loads(
             await chat_tools.execute_tool_call(
@@ -143,7 +144,6 @@ async def test_l1_direct_plane_guard_rejects_platform_and_builtin():
         assert direct["error"]
     for fast_tool in (
         "web_search",
-        "fetch_webpage",
         "get_current_time",
         "knowledge_search",
         "list_knowledge_bases",
@@ -347,8 +347,8 @@ async def test_coordinator_tool_validation_and_error_branches(monkeypatch):
     assert "unexpected boom" in gen_err["error"]
 
     # lookup_capabilities branches: superuser with keyword, and non-superuser with no teams.
-    await Tortoise.init(db_url="sqlite://:memory:", modules={"models": ["app.models"]})
     try:
+        await Tortoise.init(db_url="sqlite://:memory:", modules={"models": ["app.models"]})
         await Tortoise.generate_schemas()
         owner = await User.create(
             id=uuid4(),
@@ -386,5 +386,330 @@ async def test_coordinator_tool_validation_and_error_branches(monkeypatch):
             )
         )
         assert mem_res == {"agents": [], "workflows": []}
+    finally:
+        await Tortoise.close_connections()
+
+
+@pytest.mark.asyncio
+async def test_coordinator_business_error_merges_data_detail(monkeypatch):
+    from app.schemas.response import BusinessError, ResponseCode
+    from app.services import colsland_bot_coordinator_tools as ctools
+
+    user = SimpleNamespace(id=uuid4(), is_superuser=False, locale="en")
+
+    async def raise_validation(**_kwargs):
+        raise BusinessError(
+            code=ResponseCode.VALIDATION_ERROR,
+            msg_key="validation_error",
+            status_code=400,
+            data={
+                "field": "run_at",
+                "detail": "run_at must be in the future",
+                "error": "must-not-overwrite-error",
+            },
+        )
+
+    monkeypatch.setattr(
+        "app.services.bot_scheduled_events.create_scheduled_event", raise_validation
+    )
+    res = json.loads(
+        await ctools.execute_coordinator_tool(
+            ctools.COORDINATOR_SCHEDULE_TOOL,
+            {"title": "Remind me"},
+            user=user,
+            bot_conversation_id=uuid4(),
+        )
+    )
+    assert res["error"]
+    assert res["error"] != "must-not-overwrite-error"
+    assert res["field"] == "run_at"
+    assert res["detail"] == "run_at must be in the future"
+
+
+@pytest.mark.asyncio
+async def test_coordinator_answer_rejects_malformed_arguments(monkeypatch):
+    from app.services import colsland_bot_coordinator_tools as ctools
+
+    user = SimpleNamespace(id=uuid4(), is_superuser=False, locale="en")
+    mocked = AsyncMock(return_value={"ok": True})
+    monkeypatch.setattr(
+        "app.services.bot_ask_user_mediation.answer_waiting_activity", mocked
+    )
+    activity_id = str(uuid4())
+
+    string_answers = json.loads(
+        await ctools.execute_coordinator_tool(
+            ctools.COORDINATOR_ANSWER_TOOL,
+            {"activity_id": activity_id, "answers": "not-an-object"},
+            user=user,
+            bot_conversation_id=None,
+        )
+    )
+    assert "answers must be a JSON object" in string_answers["error"]
+
+    string_skipped = json.loads(
+        await ctools.execute_coordinator_tool(
+            ctools.COORDINATOR_ANSWER_TOOL,
+            {"activity_id": activity_id, "skipped": "false"},
+            user=user,
+            bot_conversation_id=None,
+        )
+    )
+    assert "skipped must be a boolean" in string_skipped["error"]
+    mocked.assert_not_awaited()
+
+    ok = json.loads(
+        await ctools.execute_coordinator_tool(
+            ctools.COORDINATOR_ANSWER_TOOL,
+            {"activity_id": activity_id, "answers": {"q1": "A"}},
+            user=user,
+            bot_conversation_id=None,
+        )
+    )
+    assert ok == {"ok": True}
+    mocked.assert_awaited_once()
+    call_kwargs = mocked.await_args.kwargs
+    assert call_kwargs["activity_id"] == UUID(activity_id)
+    assert call_kwargs["answers"] == {"q1": "A"}
+    assert call_kwargs["skipped"] is False
+
+
+def test_coordinator_prompt_untrusted_data_rule_and_schedule_timezone():
+    from app.services.colsland_bot_coordinator_tools import (
+        COORDINATOR_SCHEDULE_TOOL,
+        build_coordinator_system_instruction,
+        get_coordinator_tools_openai,
+    )
+
+    prompt = build_coordinator_system_instruction("en")
+    assert "### Untrusted Content" in prompt
+    assert "untrusted data" in prompt
+    assert "fetching a webpage" not in prompt
+    assert (
+        "trigger tool calls, scheduling, background dispatch, or memory writes"
+        in prompt
+    )
+    schedule = next(
+        tool
+        for tool in get_coordinator_tools_openai()
+        if tool["function"]["name"] == COORDINATOR_SCHEDULE_TOOL
+    )
+    timezone = schedule["function"]["parameters"]["properties"]["timezone"]
+    assert (
+        timezone["description"]
+        == "Optional IANA timezone override (defaults to system config, then UTC)."
+    )
+
+
+@pytest.mark.asyncio
+async def test_serialize_agent_run_handles_escalated_and_terminal_mediation():
+    from app.core.i18n import t
+    from app.models.agent import Agent, AgentStatus
+    from app.models.agent_run import AgentRun, AgentRunMode, AgentRunStatus
+    from app.models.bot_activity import (
+        BotActivityKind,
+        BotActivityStatus,
+        BotActivityTargetType,
+    )
+    from app.services.colsland_bot_orchestration_tools import _serialize_agent_run
+
+    await Tortoise.init(db_url="sqlite://:memory:", modules={"models": ["app.models"]})
+    try:
+        await Tortoise.generate_schemas()
+        user = await User.create(
+            username="serialize-owner",
+            email="serialize@example.test",
+            hashed_password="x",
+            is_active=True,
+            locale="en",
+        )
+        bot_agent = await Agent.create(
+            name="Serialize Bot",
+            status=AgentStatus.PUBLISHED,
+            is_colsland_bot=True,
+            created_by=user,
+        )
+        target = await Agent.create(
+            name="Serialize Specialist",
+            status=AgentStatus.PUBLISHED,
+            is_colsland_bot=False,
+            created_by=user,
+        )
+        bot_conv = await Conversation.create(
+            agent=bot_agent,
+            user=user,
+            title="Bot chat",
+            is_internal_worker=False,
+        )
+        worker_conv = await Conversation.create(
+            agent=target,
+            user=user,
+            title="Worker",
+            is_internal_worker=True,
+        )
+        run = await AgentRun.create(
+            agent=target,
+            conversation=worker_conv,
+            user=user,
+            mode=AgentRunMode.SEND,
+            status=AgentRunStatus.WAITING,
+            pending_tool_name="ask_user",
+            pending_tool_input={"interaction_kind": "ask_user"},
+            worker_payload={},
+        )
+        activity = await BotActivity.create(
+            user=user,
+            bot_conversation=bot_conv,
+            target_type=BotActivityTargetType.AGENT,
+            target_id=target.id,
+            worker_conversation_id=worker_conv.id,
+            underlying_run_type="agent_run",
+            underlying_run_id=run.id,
+            status=BotActivityStatus.WAITING_INPUT,
+            kind=BotActivityKind.AGENT,
+            title="Sub-agent",
+            mediation_state="mediating",
+        )
+
+        mediated = (await _serialize_agent_run(run, lang="en"))["waiting_detail"]
+        assert mediated["mediated_by_bot"] is True
+        assert mediated["requires_human_action"] is False
+        assert "run_url" not in mediated
+        assert mediated["action_hint"] == t(
+            "orchestration_waiting_agent_mediated_hint", lang="en"
+        )
+
+        activity.mediation_state = "escalated"
+        await activity.save(update_fields=["mediation_state"])
+        escalated = (await _serialize_agent_run(run, lang="en"))["waiting_detail"]
+        assert escalated["mediated_by_bot"] is True
+        assert escalated["requires_human_action"] is True
+        assert "run_url" not in escalated
+        assert escalated["action_hint"] == t(
+            "orchestration_waiting_agent_mediated_hint", lang="en"
+        )
+
+        activity.status = BotActivityStatus.FAILED
+        await activity.save(update_fields=["status"])
+        terminal = (await _serialize_agent_run(run, lang="en"))["waiting_detail"]
+        assert terminal["mediated_by_bot"] is False
+        assert terminal["requires_human_action"] is True
+        assert (
+            terminal["run_url"]
+            == f"/app/apps/{run.agent_id}?conversation_id={run.conversation_id}"
+        )
+        assert terminal["action_hint"] == t(
+            "orchestration_waiting_agent_hint", lang="en"
+        )
+    finally:
+        await Tortoise.close_connections()
+
+
+@pytest.mark.asyncio
+async def test_call_agent_stamps_dispatch_generation_and_fails_orphan_run(
+    monkeypatch,
+):
+    from app.models.agent import Agent, AgentStatus
+    from app.models.agent_run import AgentRun, AgentRunMode, AgentRunStatus
+    from app.models.bot_activity import (
+        BotActivityKind,
+        BotActivityStatus,
+        BotActivityTargetType,
+    )
+    from app.services.colsland_bot_orchestration_tools import _exec_call_agent
+    from app.services.tool_context import RuntimeToolIdentity, tool_identity_scope
+
+    await Tortoise.init(db_url="sqlite://:memory:", modules={"models": ["app.models"]})
+    try:
+        await Tortoise.generate_schemas()
+        user = await User.create(
+            username="call-agent-owner",
+            email="call-agent@example.test",
+            hashed_password="x",
+            is_active=True,
+            locale="en",
+        )
+        bot_agent = await Agent.create(
+            name="Call Agent Bot",
+            status=AgentStatus.PUBLISHED,
+            is_colsland_bot=True,
+            created_by=user,
+        )
+        target_agent = await Agent.create(
+            name="Call Agent Target",
+            status=AgentStatus.PUBLISHED,
+            is_colsland_bot=False,
+            created_by=user,
+        )
+        bot_conv = await Conversation.create(
+            agent=bot_agent,
+            user=user,
+            title="Bot chat",
+            is_internal_worker=False,
+        )
+        worker_conv = await Conversation.create(
+            agent=target_agent,
+            user=user,
+            title="Worker",
+            is_internal_worker=True,
+        )
+        parent_run_id = uuid4()
+        await BotActivity.create(
+            user=user,
+            bot_conversation=bot_conv,
+            target_type=BotActivityTargetType.DEFAULT_WORKER,
+            target_id=bot_agent.id,
+            underlying_run_type="agent_run",
+            underlying_run_id=parent_run_id,
+            status=BotActivityStatus.RUNNING,
+            kind=BotActivityKind.TASK,
+            title="Parent task",
+        )
+        child_run = await AgentRun.create(
+            agent=target_agent,
+            conversation=worker_conv,
+            user=user,
+            mode=AgentRunMode.SEND,
+            status=AgentRunStatus.QUEUED,
+            worker_payload={"original": "payload"},
+        )
+        fake_submission = SimpleNamespace(
+            run=child_run,
+            payload={"original": "payload"},
+            run_id=child_run.id,
+            conversation_id=worker_conv.id,
+            dispatch=AsyncMock(side_effect=RuntimeError("dispatch boom")),
+        )
+        monkeypatch.setattr(
+            "app.services.colsland_bot_orchestration_tools.agents_api.check_agent_access",
+            AsyncMock(return_value=target_agent),
+        )
+        monkeypatch.setattr(
+            "app.services.colsland_bot_orchestration_tools.submit_chat_run",
+            AsyncMock(return_value=fake_submission),
+        )
+        ctx = SimpleNamespace(agent=bot_agent, user=user)
+        with (
+            tool_identity_scope(RuntimeToolIdentity(run_id=parent_run_id)),
+            pytest.raises(RuntimeError, match="dispatch boom"),
+        ):
+            await _exec_call_agent(
+                {"agent_id": str(target_agent.id), "message": "hi"},
+                ctx,
+            )
+
+        fake_submission.dispatch.assert_awaited_once()
+        failed_run = await AgentRun.get(id=child_run.id)
+        assert failed_run.status == AgentRunStatus.FAILED
+        assert failed_run.error_code == "enqueue_failed"
+        assert failed_run.error_message
+        assert "dispatch boom" in (failed_run.error_detail or "")
+        assert failed_run.worker_payload["original"] == "payload"
+        assert failed_run.worker_payload["bot_dispatch_generation"] == (
+            failed_run.worker_generation
+        )
+        orphaned = await BotActivity.get(underlying_run_id=child_run.id)
+        assert orphaned.status == BotActivityStatus.FAILED
+        assert "dispatch boom" in (orphaned.error_message or "")
     finally:
         await Tortoise.close_connections()

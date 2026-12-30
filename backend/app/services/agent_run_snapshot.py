@@ -10,6 +10,10 @@ from app.models.agent_run_event import AgentRunEvent
 
 _projection_reader: Any = None
 
+_REASONING_EVENT_TYPES: frozenset[str] = frozenset(
+    {"reasoning_start", "reasoning_delta", "reasoning_end"}
+)
+
 
 def register_projection_reader(reader: Any) -> None:
     """Register the collector method used by the current worker process."""
@@ -22,6 +26,32 @@ async def live_run_snapshot(run_id: UUID) -> dict[str, Any] | None:
     if reader is None:
         return None
     return await reader(run_id)
+
+
+def filter_projection_visibility(
+    projection: dict[str, Any],
+    hidden_event_types: frozenset[str],
+) -> dict[str, Any]:
+    """Strip hidden reasoning/tool parts and reasoning text from a projection."""
+    if not hidden_event_types:
+        return projection
+    hidden_part_types = set(hidden_event_types)
+    hide_reasoning = "reasoning" in hidden_part_types or bool(
+        hidden_part_types & _REASONING_EVENT_TYPES
+    )
+    if hide_reasoning:
+        hidden_part_types.add("reasoning")
+    filtered = dict(projection)
+    if hide_reasoning:
+        filtered.pop("reasoning", None)
+    parts = filtered.get("parts")
+    if isinstance(parts, list):
+        filtered["parts"] = [
+            part
+            for part in parts
+            if not (isinstance(part, dict) and part.get("type") in hidden_part_types)
+        ]
+    return filtered
 
 
 async def durable_snapshot_floor(run_id: UUID) -> tuple[dict[str, Any], int]:

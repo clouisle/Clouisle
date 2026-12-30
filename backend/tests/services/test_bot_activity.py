@@ -420,7 +420,7 @@ async def test_l1_coordinator_vs_l2_worker_tools_and_prompt():
         l1_names = {t["function"]["name"] for t in l1_tools}
         assert COORDINATOR_TOOL_NAMES.issubset(l1_names)
         assert "web_search" in l1_names
-        assert "fetch_webpage" in l1_names
+        assert "fetch_webpage" not in l1_names
         assert "get_current_time" in l1_names
         assert "bash" not in l1_names
         assert "write" not in l1_names
@@ -1149,10 +1149,6 @@ async def test_bot_activity_migration_sqlite_and_postgres():
         )
         assert any(
             "CREATE TABLE IF NOT EXISTS bot_scheduled_deliveries" in sql
-            for sql in migration_sql
-        )
-        assert any(
-            "CREATE INDEX IF NOT EXISTS idx_bot_scheduled_events_due" in sql
             for sql in migration_sql
         )
         idx_names = [call.args[1] for call in mock_idx.await_args_list]
@@ -2140,6 +2136,229 @@ async def test_bot_activity_service_remaining_branches():
         assert swept[7].status == BotActivityStatus.FAILED
         assert swept[7].error_message == "Task failed to start before timeout."
         assert swept[7].progress_summary is None
+    finally:
+        await Tortoise.close_connections()
+
+
+@pytest.mark.anyio
+async def test_sweep_redispatches_stale_pending_workflow_activity():
+    from app.models.workflow import (
+        RunStatus,
+        TriggerType,
+        Workflow,
+        WorkflowRun,
+        WorkflowStatus,
+    )
+    from app.services import bot_activity as svc
+
+    await _init_db()
+    try:
+        alice = await User.create(
+            id=uuid4(),
+            username="sweep_wf",
+            email="sweep_wf@example.com",
+            hashed_password="x",
+            is_active=True,
+            is_superuser=True,
+            locale="zh",
+        )
+        _, bot_agent = await ensure_colsland_bot(alice)
+        conv = await Conversation.create(
+            id=uuid4(),
+            agent_id=bot_agent.id,
+            user_id=alice.id,
+            title="Primary",
+            is_internal_worker=False,
+        )
+        team = await Team.create(id=uuid4(), name="SweepWFTeam")
+        workflow = await Workflow.create(
+            id=uuid4(),
+            name="PendingWF",
+            team=team,
+            created_by=alice,
+            status=WorkflowStatus.PUBLISHED,
+        )
+        old_run = await WorkflowRun.create(
+            id=uuid4(),
+            workflow=workflow,
+            trigger_type=TriggerType.MANUAL,
+            status=RunStatus.PENDING,
+            triggered_by=alice,
+            inputs={"input": "run"},
+        )
+        fresh_run = await WorkflowRun.create(
+            id=uuid4(),
+            workflow=workflow,
+            trigger_type=TriggerType.MANUAL,
+            status=RunStatus.PENDING,
+            triggered_by=alice,
+            inputs={"input": "fresh"},
+        )
+        old_ts = now_utc() - timedelta(seconds=600)
+        old_activity = await BotActivity.create(
+            id=uuid4(),
+            user_id=alice.id,
+            bot_conversation_id=conv.id,
+            target_type=BotActivityTargetType.WORKFLOW,
+            target_id=workflow.id,
+            underlying_run_type="workflow_run",
+            underlying_run_id=old_run.id,
+            status=BotActivityStatus.RUNNING,
+            kind=BotActivityKind.WORKFLOW,
+            title="Stale workflow",
+        )
+        await BotActivity.filter(id=old_activity.id).update(updated_at=old_ts)
+        fresh_activity = await BotActivity.create(
+            id=uuid4(),
+            user_id=alice.id,
+            bot_conversation_id=conv.id,
+            target_type=BotActivityTargetType.WORKFLOW,
+            target_id=workflow.id,
+            underlying_run_type="workflow_run",
+            underlying_run_id=fresh_run.id,
+            status=BotActivityStatus.RUNNING,
+            kind=BotActivityKind.WORKFLOW,
+            title="Fresh workflow",
+        )
+        with (
+            patch("app.tasks.workflow.run_workflow_task.delay") as publish_run,
+            patch.object(svc, "publish_bot_activity_event", new=AsyncMock()),
+        ):
+            reconciled = await svc.sweep_lost_bot_activities(max_age_seconds=180)
+        assert reconciled == 0
+        publish_run.assert_called_once_with(
+            run_id=str(old_run.id),
+            workflow_id=str(workflow.id),
+            inputs={"input": "run"},
+            user_id=str(alice.id),
+            team_id=str(team.id),
+        )
+        await fresh_activity.refresh_from_db()
+        assert fresh_activity.status == BotActivityStatus.RUNNING
+    finally:
+        await Tortoise.close_connections()
+
+
+@pytest.mark.anyio
+async def test_cancel_cascade_runs_on_terminal_sync_and_repeat_cancel():
+    from app.services import bot_activity as svc
+
+    await _init_db()
+    try:
+        alice = await _create_user("cascade_alice")
+        _, bot_agent = await ensure_colsland_bot(alice)
+        conv = await Conversation.create(
+            id=uuid4(),
+            agent_id=bot_agent.id,
+            user_id=alice.id,
+            title="Primary",
+            is_internal_worker=False,
+        )
+        worker_conv = await Conversation.create(
+            id=uuid4(),
+            agent_id=bot_agent.id,
+            user_id=alice.id,
+            title="Worker",
+            is_internal_worker=True,
+        )
+        parent_run = await AgentRun.create(
+            id=uuid4(),
+            agent=bot_agent,
+            conversation=worker_conv,
+            user=alice,
+            mode=AgentRunMode.SEND,
+            status=AgentRunStatus.RUNNING,
+        )
+        parent = await BotActivity.create(
+            id=uuid4(),
+            user_id=alice.id,
+            bot_conversation_id=conv.id,
+            worker_conversation_id=worker_conv.id,
+            underlying_run_type="agent_run",
+            underlying_run_id=parent_run.id,
+            status=BotActivityStatus.RUNNING,
+            kind=BotActivityKind.TASK,
+            title="Parent task",
+        )
+        child_run = await AgentRun.create(
+            id=uuid4(),
+            agent=bot_agent,
+            conversation=worker_conv,
+            user=alice,
+            mode=AgentRunMode.SEND,
+            status=AgentRunStatus.RUNNING,
+        )
+        child = await BotActivity.create(
+            id=uuid4(),
+            user_id=alice.id,
+            bot_conversation_id=conv.id,
+            worker_conversation_id=worker_conv.id,
+            parent_activity_id=parent.id,
+            underlying_run_type="agent_run",
+            underlying_run_id=child_run.id,
+            status=BotActivityStatus.RUNNING,
+            kind=BotActivityKind.TASK,
+            title="Child task",
+        )
+        enqueue_stop = AsyncMock()
+        with (
+            patch("app.services.agent_run_store.enqueue_input", new=enqueue_stop),
+            patch("app.services.audit_log.AuditLogService.log", new=AsyncMock()),
+            patch.object(svc, "publish_bot_activity_event", new=AsyncMock()),
+        ):
+            synced = await svc.sync_bot_activity_terminal(
+                parent_run.id,
+                status=BotActivityStatus.CANCELLED,
+            )
+        assert synced is not None
+        assert synced.status == BotActivityStatus.CANCELLED
+        child = await BotActivity.get(id=child.id)
+        assert child.status == BotActivityStatus.CANCELLED
+        assert child.callback_status == BotActivityCallbackStatus.SUPPRESSED
+        enqueue_stop.assert_awaited_once_with(
+            run_id=child_run.id,
+            kind=AgentRunInputKind.STOP,
+            content=None,
+        )
+
+        active_child = await BotActivity.create(
+            id=uuid4(),
+            user_id=alice.id,
+            bot_conversation_id=conv.id,
+            parent_activity_id=parent.id,
+            status=BotActivityStatus.QUEUED,
+            kind=BotActivityKind.TASK,
+            title="Late child task",
+        )
+        with (
+            patch("app.services.audit_log.AuditLogService.log", new=AsyncMock()),
+            patch.object(svc, "publish_bot_activity_event", new=AsyncMock()),
+        ):
+            repeat = await cancel_bot_activity(activity_id=parent.id, user=alice)
+        assert repeat.status == BotActivityStatus.CANCELLED
+        active_child = await BotActivity.get(id=active_child.id)
+        assert active_child.status == BotActivityStatus.CANCELLED
+
+        # Cascade failures are logged and never escape terminal sync/cancel.
+        failing_child = await BotActivity.create(
+            id=uuid4(),
+            user_id=alice.id,
+            bot_conversation_id=conv.id,
+            parent_activity_id=parent.id,
+            status=BotActivityStatus.RUNNING,
+            kind=BotActivityKind.TASK,
+            title="Failing cascade child",
+        )
+        with patch.object(
+            svc, "cancel_bot_activity", side_effect=RuntimeError("child cancel down")
+        ):
+            await svc._cascade_cancel_active_children(parent, alice)
+        with patch.object(
+            svc.BotActivity, "filter", side_effect=RuntimeError("lookup down")
+        ):
+            await svc._cascade_cancel_active_children(parent, alice)
+        failing_child = await BotActivity.get(id=failing_child.id)
+        assert failing_child.status == BotActivityStatus.RUNNING
     finally:
         await Tortoise.close_connections()
 

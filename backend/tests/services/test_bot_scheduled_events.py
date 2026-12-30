@@ -214,18 +214,26 @@ async def test_scheduled_task_retries_the_same_prepared_run(failure_stage):
 
 def test_resolve_effective_timezone_precedence(monkeypatch):
     monkeypatch.setattr(settings, "TIMEZONE", "America/New_York")
-    user_with_tz = SimpleNamespace(timezone="Europe/London")
-    user_without_tz = SimpleNamespace(timezone=None)
 
-    assert svc.resolve_effective_timezone(user_with_tz, "Asia/Tokyo") == "Asia/Tokyo"
-    assert svc.resolve_effective_timezone(user_with_tz, None) == "Europe/London"
-    assert svc.resolve_effective_timezone(user_without_tz, None) == "America/New_York"
+    assert svc.resolve_effective_timezone("Asia/Tokyo") == "Asia/Tokyo"
+    assert svc.resolve_effective_timezone(None) == "America/New_York"
+    assert svc.resolve_effective_timezone("   ") == "America/New_York"
 
     monkeypatch.setattr(settings, "TIMEZONE", "Invalid/Zone")
-    assert svc.resolve_effective_timezone(user_without_tz, None) == "UTC"
+    assert svc.resolve_effective_timezone(None) == "UTC"
 
-    with pytest.raises(BusinessError):
-        svc.resolve_effective_timezone(user_without_tz, "Bad/Timezone")
+    monkeypatch.setattr(settings, "TIMEZONE", "/etc/passwd")
+    assert svc.resolve_effective_timezone(None) == "UTC"
+
+    for invalid in ("Bad/Timezone", "/etc/passwd", "../UTC"):
+        with pytest.raises(BusinessError) as exc:
+            svc.resolve_effective_timezone(invalid)
+        assert exc.value.status_code == 400
+
+    # Non-string explicit timezone must fail validation, not AttributeError.
+    with pytest.raises(BusinessError) as exc:
+        svc.resolve_effective_timezone(123)  # type: ignore[arg-type]
+    assert exc.value.status_code == 400
 
 
 def test_compute_next_cron_run_at_respects_timezone():
@@ -516,6 +524,17 @@ def test_cron_dst_fallback_preserves_repeated_hour():
     assert nxt == datetime(2026, 11, 1, 6, 0, tzinfo=UTC)
 
 
+def test_cron_dst_sub_hour_spring_forward():
+    # Australia/Lord_Howe springs forward 30 minutes at 2026-10-04 02:00
+    # (+10:30 -> +11:00), so 02:00-02:29 local does not exist and 02:30 is
+    # the first valid local time in that hour.
+    base = datetime(2026, 10, 3, 14, 0, tzinfo=UTC)  # 2026-10-04 00:30 +10:30
+    nxt = svc.compute_next_cron_run_at(
+        "30 2 * * *", "Australia/Lord_Howe", base_time=base
+    )
+    assert nxt == datetime(2026, 10, 3, 15, 30, tzinfo=UTC)
+
+
 @pytest.mark.anyio
 async def test_sweep_isolates_broken_row_and_rejects_non_bot_conversation():
     await _init_db()
@@ -592,6 +611,91 @@ async def test_sweep_isolates_broken_row_and_rejects_non_bot_conversation():
         await Tortoise.close_connections()
 
 
+@pytest.mark.anyio
+async def test_cancel_clears_pending_deliveries_and_sweep_skips_cancelled():
+    await _init_db()
+    try:
+        user, _other, _agent, conv = await _create_fixture()
+        now = datetime.now(UTC)
+
+        def _event() -> dict:
+            return BotEvent(
+                event_type=BotEventType.PROACTIVE_REMINDER.value,
+                source="scheduler",
+                user_id=user.id,
+                bot_conversation_id=conv.id,
+                payload={"title": "Ping", "content": "Ping"},
+            ).to_dict()
+
+        with patch("app.services.audit_log.AuditLogService.log", new=AsyncMock()):
+            schedule = await svc.create_scheduled_event(
+                user=user,
+                bot_conversation_id=conv.id,
+                title="Ping",
+                schedule_kind=BotScheduleKind.ONCE,
+                run_at=now + timedelta(minutes=5),
+            )
+            delivery = await BotScheduledDelivery.create(
+                id=uuid4(),
+                schedule_id=schedule.id,
+                event=_event(),
+                retry_at=now - timedelta(seconds=1),
+            )
+            cancelled = await svc.cancel_scheduled_event(
+                event_id=schedule.id, user=user
+            )
+            assert cancelled.status == BotScheduledEventStatus.CANCELLED
+            assert not await BotScheduledDelivery.exists(id=delivery.id)
+
+        # A stale pending row on a cancelled schedule must never dispatch.
+        stale = await BotScheduledDelivery.create(
+            id=uuid4(),
+            schedule_id=schedule.id,
+            event=_event(),
+            retry_at=now - timedelta(seconds=1),
+        )
+        with patch(
+            "app.services.bot_scheduled_events.dispatch_bot_event",
+            new=AsyncMock(),
+        ) as mock_dispatch:
+            assert await svc.sweep_due_bot_scheduled_events(now=now) == 0
+        mock_dispatch.assert_not_awaited()
+        assert await BotScheduledDelivery.exists(id=stale.id)
+
+        # COMPLETED schedule without pending deliveries keeps existing no-op behavior.
+        completed = await BotScheduledEvent.create(
+            id=uuid4(),
+            user=user,
+            bot_conversation=conv,
+            schedule_kind=BotScheduleKind.ONCE,
+            run_at=now - timedelta(minutes=1),
+            timezone="UTC",
+            event_type=BotEventType.PROACTIVE_REMINDER.value,
+            title="Completed",
+            payload={"title": "Completed", "content": "Completed"},
+            status=BotScheduledEventStatus.COMPLETED,
+            next_run_at=None,
+            run_count=1,
+        )
+        with patch("app.services.audit_log.AuditLogService.log", new=AsyncMock()):
+            noop = await svc.cancel_scheduled_event(event_id=completed.id, user=user)
+            assert noop.status == BotScheduledEventStatus.COMPLETED
+
+            pending_completed = await BotScheduledDelivery.create(
+                id=uuid4(),
+                schedule_id=completed.id,
+                event=_event(),
+                retry_at=now - timedelta(seconds=1),
+            )
+            transitioned = await svc.cancel_scheduled_event(
+                event_id=completed.id, user=user
+            )
+            assert transitioned.status == BotScheduledEventStatus.CANCELLED
+            assert not await BotScheduledDelivery.exists(id=pending_completed.id)
+    finally:
+        await Tortoise.close_connections()
+
+
 def test_sweep_due_bot_scheduled_events_task_wrapper():
     from app.tasks.bot_activity import sweep_due_bot_scheduled_events_task
 
@@ -600,6 +704,24 @@ def test_sweep_due_bot_scheduled_events_task_wrapper():
         new=AsyncMock(return_value=3),
     ):
         assert sweep_due_bot_scheduled_events_task.run() == {"dispatched": 3}
+
+
+def test_schema_normalizes_idempotency_key():
+    from app.schemas.colsland import BotScheduledEventCreateIn
+
+    assert BotScheduledEventCreateIn(title="x").idempotency_key is None
+    assert (
+        BotScheduledEventCreateIn(title="x", idempotency_key="").idempotency_key
+        is None
+    )
+    assert (
+        BotScheduledEventCreateIn(title="x", idempotency_key="   ").idempotency_key
+        is None
+    )
+    assert (
+        BotScheduledEventCreateIn(title="x", idempotency_key=" key ").idempotency_key
+        == "key"
+    )
 
 
 @pytest.mark.anyio
@@ -634,7 +756,7 @@ async def test_schedule_rest_endpoints():
                 include_inactive=False,
                 current_user=user,
             )
-            assert len(listed["data"]["items"]) == 1
+            assert len(listed["data"].items) == 1
 
             cancelled = await bot_api.cancel_my_bot_scheduled_event(
                 event_id=event_id,
@@ -779,6 +901,18 @@ async def test_scheduled_event_validation_idempotency_cancel_and_max_runs():
                 run_at=datetime.now(UTC) + timedelta(minutes=5),
                 event_type=BotEventType.PROACTIVE_TASK.value,
             )
+        # Non-int, bool, and < 1 max_runs values are rejected.
+        for bad_max_runs in (0, -1, "2", 2.5, True):
+            with pytest.raises(BusinessError) as max_exc:
+                await svc.create_scheduled_event(
+                    user=user,
+                    bot_conversation_id=bot_conv.id,
+                    title="bad max_runs",
+                    schedule_kind=BotScheduleKind.CRON,
+                    cron_expr="0 9 * * *",
+                    max_runs=bad_max_runs,
+                )
+            assert max_exc.value.status_code == 400
 
         with patch("app.services.audit_log.AuditLogService.log", new=AsyncMock()):
             created = await svc.create_scheduled_event(
@@ -798,6 +932,28 @@ async def test_scheduled_event_validation_idempotency_cancel_and_max_runs():
                 idempotency_key="idem-1",
             )
             assert again.id == created.id
+
+            # Blank/whitespace idempotency keys normalize to None and never
+            # collide on the nullable UNIQUE(user, idempotency_key) constraint.
+            blank_first = await svc.create_scheduled_event(
+                user=user,
+                bot_conversation_id=bot_conv.id,
+                title="Blank key one",
+                schedule_kind=BotScheduleKind.ONCE,
+                run_at=datetime.now(UTC) + timedelta(minutes=5),
+                idempotency_key="",
+            )
+            blank_second = await svc.create_scheduled_event(
+                user=user,
+                bot_conversation_id=bot_conv.id,
+                title="Blank key two",
+                schedule_kind=BotScheduleKind.ONCE,
+                run_at=datetime.now(UTC) + timedelta(minutes=5),
+                idempotency_key="   ",
+            )
+            assert blank_second.id != blank_first.id
+            assert blank_first.idempotency_key is None
+            assert blank_second.idempotency_key is None
 
             # IntegrityError race falls back to existing idempotency row.
             with patch(

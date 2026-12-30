@@ -145,8 +145,8 @@ async def init_bot_activity_schema() -> None:
                 """
                 CREATE TABLE IF NOT EXISTS bot_scheduled_events (
                     id CHAR(36) PRIMARY KEY,
-                    user_id CHAR(36) NOT NULL,
-                    bot_conversation_id CHAR(36) NOT NULL,
+                    user_id CHAR(36) NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                    bot_conversation_id CHAR(36) NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
                     schedule_kind VARCHAR(16) NOT NULL DEFAULT 'once',
                     run_at TIMESTAMP,
                     cron_expr VARCHAR(120),
@@ -318,18 +318,6 @@ async def init_bot_activity_schema() -> None:
             )
             """,
         )
-        if "bot_scheduled_events" not in present_tables:
-            # The new table is empty. A concurrent build could wait on a
-            # session blocked on the startup advisory lock held by this process.
-            await execute_startup_migration_query(
-                connection,
-                """
-                CREATE INDEX IF NOT EXISTS idx_bot_scheduled_events_due
-                    ON bot_scheduled_events (status, next_run_at)
-                    WHERE status = 'active'
-                """,
-            )
-
         await _ensure_scheduled_deliveries(connection, sqlite=False)
 
 
@@ -345,15 +333,10 @@ async def _ensure_scheduled_deliveries(connection, *, sqlite: bool) -> None:
             retry_at {datetime_type} NOT NULL
         )
         """
-    create_index = (
-        "CREATE INDEX IF NOT EXISTS idx_bot_scheduled_deliveries_retry "
-        "ON bot_scheduled_deliveries (retry_at)"
-    )
-    for statement in (create_table, create_index):
-        if sqlite:
-            await connection.execute_query(statement)
-        else:
-            await execute_startup_migration_query(connection, statement)
+    if sqlite:
+        await connection.execute_query(create_table)
+    else:
+        await execute_startup_migration_query(connection, create_table)
 
 
 __all__ = ["init_bot_activity_schema"]

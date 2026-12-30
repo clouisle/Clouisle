@@ -2,9 +2,8 @@
 
 Timezone resolution follows strict precedence:
 1. Explicit ``timezone`` argument (validated IANA name)
-2. User preference (``user.timezone`` when present and valid)
-3. Backend system configuration (``settings.TIMEZONE``)
-4. ``UTC`` fallback if no configured value is valid
+2. Backend system configuration (``settings.TIMEZONE``)
+3. ``UTC`` fallback if no configured value is valid
 """
 
 from __future__ import annotations
@@ -55,30 +54,33 @@ def _try_zone(raw: Any) -> str | None:
     name = raw.strip()
     try:
         ZoneInfo(name)
-    except ZoneInfoNotFoundError:
+    except (ZoneInfoNotFoundError, ValueError):
         return None
     return name
 
 
 def resolve_effective_timezone(
-    user: User | None = None,
     explicit_timezone: str | None = None,
 ) -> str:
-    """Resolve IANA timezone: explicit > user preference > system config > UTC."""
-    if explicit_timezone is not None and explicit_timezone.strip():
-        valid = _try_zone(explicit_timezone)
-        if valid is None:
+    """Resolve IANA timezone: explicit > system config > UTC."""
+    if explicit_timezone is not None:
+        if not isinstance(explicit_timezone, str):
             raise BusinessError(
                 code=ResponseCode.VALIDATION_ERROR,
                 msg_key="validation_error",
                 status_code=400,
                 data={"detail": f"Invalid timezone: {explicit_timezone}"},
             )
-        return valid
-
-    user_tz = _try_zone(getattr(user, "timezone", None)) if user is not None else None
-    if user_tz:
-        return user_tz
+        if explicit_timezone.strip():
+            valid = _try_zone(explicit_timezone)
+            if valid is None:
+                raise BusinessError(
+                    code=ResponseCode.VALIDATION_ERROR,
+                    msg_key="validation_error",
+                    status_code=400,
+                    data={"detail": f"Invalid timezone: {explicit_timezone}"},
+                )
+            return valid
 
     system_tz = _try_zone(getattr(settings, "TIMEZONE", None))
     if system_tz:
@@ -174,44 +176,41 @@ def compute_next_cron_run_at(
     candidate = (
         anchor_local.replace(second=0, microsecond=0).astimezone(UTC)
         + timedelta(minutes=1)
-    ).astimezone(zone)
+    )
     deadline = candidate + timedelta(days=366 * 4)
     while candidate <= deadline:
-        if candidate.month not in months:
-            if candidate.month == 12:
-                candidate = candidate.replace(
-                    year=candidate.year + 1, month=1, day=1, hour=0, minute=0, fold=0
-                )
+        local = candidate.astimezone(zone)
+        if local.month not in months:
+            if local.month == 12:
+                year, month = local.year + 1, 1
             else:
-                candidate = candidate.replace(
-                    month=candidate.month + 1, day=1, hour=0, minute=0, fold=0
-                )
+                year, month = local.year, local.month + 1
+            candidate = datetime(year, month, 1, tzinfo=zone).astimezone(UTC)
             continue
-        dom_match = candidate.day in days
-        dow_match = candidate.weekday() in weekdays
+        dom_match = local.day in days
+        dow_match = local.weekday() in weekdays
         day_matches = (
             (dom_match or dow_match)
             if (dom_restricted and dow_restricted)
             else (dom_match and dow_match)
         )
         if not day_matches:
-            candidate = (candidate + timedelta(days=1)).replace(
-                hour=0, minute=0, fold=0
-            )
+            next_date = local.date() + timedelta(days=1)
+            candidate = datetime(
+                next_date.year, next_date.month, next_date.day, tzinfo=zone
+            ).astimezone(UTC)
             continue
-        if candidate.hour not in hours:
-            candidate = (
-                (candidate.astimezone(UTC) + timedelta(hours=1))
-                .astimezone(zone)
-                .replace(minute=0)
+        if local.hour not in hours:
+            next_hour = (
+                local.replace(minute=0, second=0, microsecond=0, fold=0)
+                + timedelta(hours=1)
             )
+            candidate = next_hour.astimezone(UTC)
             continue
-        if candidate.minute not in minutes:
-            candidate = (candidate.astimezone(UTC) + timedelta(minutes=1)).astimezone(
-                zone
-            )
+        if local.minute not in minutes:
+            candidate += timedelta(minutes=1)
             continue
-        return candidate.astimezone(UTC)
+        return candidate
 
     raise BusinessError(
         code=ResponseCode.VALIDATION_ERROR,
@@ -286,6 +285,8 @@ async def create_scheduled_event(
     """Create a persistent one-shot or recurring Bot scheduled event."""
     await _ensure_bot_conversation_owned(bot_conversation_id, user.id)
 
+    idempotency_key = (idempotency_key or "").strip() or None
+
     cleaned_title = title.strip()[:200]
     if not cleaned_title:
         raise BusinessError(
@@ -293,6 +294,16 @@ async def create_scheduled_event(
             msg_key="validation_error",
             status_code=400,
             data={"detail": "title must not be empty"},
+        )
+
+    if max_runs is not None and (
+        isinstance(max_runs, bool) or not isinstance(max_runs, int) or max_runs < 1
+    ):
+        raise BusinessError(
+            code=ResponseCode.VALIDATION_ERROR,
+            msg_key="validation_error",
+            status_code=400,
+            data={"detail": f"max_runs must be a positive integer: {max_runs!r}"},
         )
 
     if idempotency_key:
@@ -326,7 +337,7 @@ async def create_scheduled_event(
             data={"detail": f"Unsupported event_type: {normalized_type}"},
         )
 
-    effective_tz = resolve_effective_timezone(user, timezone)
+    effective_tz = resolve_effective_timezone(timezone)
     run_at_utc: datetime | None = None
     next_run_at: datetime | None = None
     cleaned_cron: str | None = None
@@ -470,35 +481,52 @@ async def cancel_scheduled_event(
     user: User,
 ) -> BotScheduledEvent:
     """Cancel a scheduled Bot event owned by ``user``."""
-    item = await BotScheduledEvent.get_or_none(id=event_id, user_id=user.id)
-    if item is None:
-        raise BusinessError(
-            code=ResponseCode.NOT_FOUND,
-            msg_key="not_found",
-            status_code=404,
+    dialect = Tortoise.get_connection("default").capabilities.dialect
+    before: dict[str, Any] | None = None
+    async with in_transaction() as conn:
+        query = BotScheduledEvent.filter(id=event_id, user_id=user.id).using_db(conn)
+        if dialect != "sqlite":
+            query = query.select_for_update()
+        item = await query.first()
+        if item is None:
+            raise BusinessError(
+                code=ResponseCode.NOT_FOUND,
+                msg_key="not_found",
+                status_code=404,
+            )
+
+        pending_deleted = await (
+            BotScheduledDelivery.filter(schedule_id=item.id)
+            .using_db(conn)
+            .delete()
         )
-    if item.status not in (
-        BotScheduledEventStatus.COMPLETED,
-        BotScheduledEventStatus.CANCELLED,
-    ):
+        if item.status == BotScheduledEventStatus.CANCELLED or (
+            item.status == BotScheduledEventStatus.COMPLETED and not pending_deleted
+        ):
+            return item
+
         before = {
             "status": item.status.value,
             "next_run_at": item.next_run_at.isoformat() if item.next_run_at else None,
         }
         item.status = BotScheduledEventStatus.CANCELLED
         item.next_run_at = None
-        await item.save(update_fields=["status", "next_run_at", "updated_at"])
-        after = {"status": item.status.value, "next_run_at": None}
-        await AuditLogService.log(
-            user=user,
-            action="cancel_bot_scheduled_event",
-            resource_type="bot_scheduled_event",
-            resource_id=item.id,
-            resource_name=item.title,
-            operation="update",
-            status="success",
-            changes=AuditLogService.build_changes(before, after),
+        await item.save(
+            using_db=conn, update_fields=["status", "next_run_at", "updated_at"]
         )
+
+    assert before is not None
+    after = {"status": item.status.value, "next_run_at": None}
+    await AuditLogService.log(
+        user=user,
+        action="cancel_bot_scheduled_event",
+        resource_type="bot_scheduled_event",
+        resource_id=item.id,
+        resource_name=item.title,
+        operation="update",
+        status="success",
+        changes=AuditLogService.build_changes(before, after),
+    )
     return item
 
 
@@ -586,7 +614,14 @@ async def sweep_due_bot_scheduled_events(
             )
 
     pending = (
-        await BotScheduledDelivery.filter(retry_at__lte=current)
+        await BotScheduledDelivery.filter(
+            retry_at__lte=current,
+            schedule__status__in=(
+                BotScheduledEventStatus.ACTIVE,
+                BotScheduledEventStatus.PAUSED,
+                BotScheduledEventStatus.COMPLETED,
+            ),
+        )
         .order_by("retry_at", "id")
         .limit(limit)
     )

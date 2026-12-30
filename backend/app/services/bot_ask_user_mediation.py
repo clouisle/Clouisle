@@ -23,6 +23,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import math
 import re
 from datetime import timedelta
 from typing import Any
@@ -145,6 +146,8 @@ def _parse_mediation_decision(raw_text: str) -> dict[str, Any]:
     try:
         confidence = float(parsed.get("confidence", 0.0))
     except (TypeError, ValueError):
+        confidence = 0.0
+    if not math.isfinite(confidence) or not 0.0 <= confidence <= 1.0:
         confidence = 0.0
     answers = parsed.get("answers")
     reason = _sanitize_untrusted(parsed.get("reason") or "", 300)

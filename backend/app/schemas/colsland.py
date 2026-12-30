@@ -6,7 +6,7 @@ from datetime import date, datetime
 from typing import Any, Literal, Optional
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 DEFAULT_PROJECT_ROLE = "editor"
 
@@ -727,6 +727,13 @@ class BotScheduledEventCreateIn(BaseModel):
     max_runs: Optional[int] = Field(default=None, ge=1)
     idempotency_key: Optional[str] = Field(default=None, max_length=128)
 
+    @field_validator("idempotency_key", mode="after")
+    @classmethod
+    def _normalize_idempotency_key(cls, value: Optional[str]) -> Optional[str]:
+        if value is None:
+            return None
+        return value.strip() or None
+
 
 class BotScheduledEventOut(BaseModel):
     """Serialized durable Bot scheduled event."""
@@ -748,3 +755,9 @@ class BotScheduledEventOut(BaseModel):
     max_runs: Optional[int] = None
     created_at: Optional[datetime] = None
     updated_at: Optional[datetime] = None
+
+
+class BotScheduledEventListOut(BaseModel):
+    """List of durable Bot scheduled events."""
+
+    items: list[BotScheduledEventOut] = Field(default_factory=list)

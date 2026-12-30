@@ -102,8 +102,10 @@ class BotEvent:
         payload = data.get("payload")
         return cls(
             event_id=str(data.get("event_id") or uuid4()),
-            event_type=str(data.get("event_type") or ""),
-            source=str(data.get("source") or BotEventSource.SYSTEM.value),
+            event_type=_normalize_str(data.get("event_type") or ""),
+            source=_normalize_str(
+                data.get("source") or BotEventSource.SYSTEM.value
+            ),
             user_id=_parse_optional_uuid(data.get("user_id")),
             bot_conversation_id=_parse_optional_uuid(data.get("bot_conversation_id")),
             payload=dict(payload) if isinstance(payload, dict) else {},

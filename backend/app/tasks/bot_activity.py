@@ -57,39 +57,6 @@ def deliver_bot_activity_callback_task(
 
 
 @shared_task(
-    name="app.tasks.bot_activity.mediate_bot_ask_user",
-    bind=True,
-    max_retries=1,
-    default_retry_delay=2,
-)
-def mediate_bot_ask_user_task(
-    self,
-    *,
-    activity_id: str,
-    run_id: str,
-    tool_call_id: str,
-) -> dict:
-    """Mediate a waiting sub-agent ``ask_user`` call through the owning Bot."""
-    from app.services.bot_ask_user_mediation import mediate_bot_ask_user
-
-    try:
-        return _run_async(
-            mediate_bot_ask_user(
-                activity_id=UUID(activity_id),
-                run_id=UUID(run_id),
-                tool_call_id=tool_call_id,
-            )
-        )
-    except Exception as exc:
-        logger.warning(
-            "Bot ask_user mediation task failed for activity %s",
-            activity_id,
-            exc_info=True,
-        )
-        raise self.retry(exc=exc)
-
-
-@shared_task(
     name="app.tasks.bot_activity.process_bot_event",
     bind=True,
     max_retries=2,

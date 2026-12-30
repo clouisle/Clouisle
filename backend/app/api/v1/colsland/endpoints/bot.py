@@ -25,6 +25,7 @@ from app.schemas.colsland import (
     BotActivityOut,
     BotActivitySteerIn,
     BotScheduledEventCreateIn,
+    BotScheduledEventListOut,
     BotScheduledEventOut,
     ColslandBotOut,
     ColslandBotUpdate,
@@ -346,7 +347,7 @@ async def steer_my_bot_activity(
     return success(data=result)
 
 
-@router.get("/schedules")
+@router.get("/schedules", response_model=Response[BotScheduledEventListOut])
 async def list_my_bot_scheduled_events(
     conversation_id: UUID | None = None,
     include_inactive: bool = False,
@@ -364,16 +365,16 @@ async def list_my_bot_scheduled_events(
         include_inactive=include_inactive,
     )
     return success(
-        data={
-            "items": [
+        data=BotScheduledEventListOut(
+            items=[
                 BotScheduledEventOut.model_validate(serialize_scheduled_event(item))
                 for item in items
             ]
-        }
+        )
     )
 
 
-@router.post("/schedules")
+@router.post("/schedules", response_model=Response[BotScheduledEventOut])
 async def create_my_bot_scheduled_event(
     body: BotScheduledEventCreateIn,
     current_user: User = Depends(deps.get_current_active_user),
@@ -416,7 +417,9 @@ async def create_my_bot_scheduled_event(
     )
 
 
-@router.post("/schedules/{event_id}/cancel")
+@router.post(
+    "/schedules/{event_id}/cancel", response_model=Response[BotScheduledEventOut]
+)
 async def cancel_my_bot_scheduled_event(
     event_id: UUID,
     current_user: User = Depends(deps.get_current_active_user),

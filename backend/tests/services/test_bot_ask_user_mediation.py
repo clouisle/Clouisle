@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from datetime import timedelta
 from types import SimpleNamespace
@@ -402,6 +403,11 @@ def test_mediation_pure_helpers():
     )
     assert parsed["action"] == "auto_answer"
     assert parsed["confidence"] == 0.9
+    for bad_confidence in ("NaN", "Infinity", "-Infinity", "1.5", "-0.2"):
+        bad = mediation._parse_mediation_decision(
+            f'{{"action":"auto_answer","answers":{{"q1":"yes"}},"confidence":{bad_confidence}}}'
+        )
+        assert bad["confidence"] == 0.0
     msg = mediation._build_escalation_message(
         title="整理报告",
         questions=[{"id": "q1", "question": "用哪种格式？", "options": ["MD", "PDF"]}],
@@ -516,6 +522,17 @@ async def test_mediate_auto_answers_silently_and_audits():
 
         refreshed_run = await AgentRun.get(id=run.id)
         assert refreshed_run.status == AgentRunStatus.QUEUED
+        tool_msg = await Message.filter(
+            conversation_id=refreshed_run.conversation_id,
+            role=MessageRole.TOOL,
+            tool_call_id=tool_call_id,
+        ).first()
+        assert tool_msg is not None
+        assert json.loads(tool_msg.content) == {"answers": {"format": "Markdown"}}
+        assert json.loads(
+            refreshed_run.worker_payload["resume_tool_result"]["result"]
+        ) == {"answers": {"format": "Markdown"}}
+        assert refreshed_run.worker_payload["history_override"][-1]["tool_call_id"] == tool_call_id
     finally:
         await Tortoise.close_connections()
 
@@ -655,6 +672,15 @@ async def test_coordinator_answer_activity_resumes_waiting_run():
         assert refreshed.mediation_history[-1]["action"] == "human_answer"
         refreshed_run = await AgentRun.get(id=run.id)
         assert refreshed_run.status == AgentRunStatus.QUEUED
+        tool_msg = await Message.filter(
+            conversation_id=refreshed_run.conversation_id,
+            role=MessageRole.TOOL,
+        ).first()
+        assert tool_msg is not None
+        assert json.loads(tool_msg.content) == {"answers": {"format": "PDF"}}
+        assert json.loads(
+            refreshed_run.worker_payload["resume_tool_result"]["result"]
+        ) == {"answers": {"format": "PDF"}}
     finally:
         await Tortoise.close_connections()
 
@@ -1000,7 +1026,19 @@ async def test_mediate_duplicate_claim_and_resume_failure_and_no_stale_overwrite
                 skipped=True,
             )
         assert res2["status"] == BotActivityStatus.RUNNING.value
+        assert res2["skipped"] is True
         assert (await BotActivity.get(id=act2.id)).status == BotActivityStatus.COMPLETED
+        refreshed_run2 = await AgentRun.get(id=run2.id)
+        skipped_msg = await Message.filter(
+            conversation_id=refreshed_run2.conversation_id,
+            role=MessageRole.TOOL,
+        ).first()
+        assert skipped_msg is not None
+        assert json.loads(skipped_msg.content) == {"answers": {}, "skipped": True}
+        assert json.loads(
+            refreshed_run2.worker_payload["resume_tool_result"]["result"]
+        ) == {"answers": {}, "skipped": True}
+        assert refreshed_run2.worker_payload["history_override"][-1]["content"] == skipped_msg.content
         mock_pub.assert_awaited_once()
         mock_audit.assert_awaited_once()
         assert mock_audit.await_args.kwargs["changes"]
@@ -1096,22 +1134,171 @@ async def test_mediate_timeout_low_confidence_invalid_and_memory_helper():
         await Tortoise.close_connections()
 
 
-def test_mediate_bot_ask_user_task_wrapper():
-    from app.tasks.bot_activity import mediate_bot_ask_user_task
-
-    activity_id = uuid4()
-    run_id = uuid4()
-    with patch(
-        "app.services.bot_ask_user_mediation.mediate_bot_ask_user",
-        new=AsyncMock(return_value={"outcome": "skipped"}),
-    ) as mock_med:
-        out = mediate_bot_ask_user_task.run(
-            activity_id=str(activity_id),
-            run_id=str(run_id),
-            tool_call_id="tc-1",
+@pytest.mark.anyio
+async def test_mediate_timeout_escalates_with_single_question_message():
+    await _init_db()
+    try:
+        (
+            _user,
+            bot_agent,
+            _target_agent,
+            bot_conv,
+            run,
+            activity,
+            tool_call_id,
+        ) = await _create_fixture()
+        with (
+            patch(
+                "app.services.colsland_bot.ensure_colsland_bot",
+                new=AsyncMock(return_value=(None, bot_agent)),
+            ),
+            patch(
+                "app.api.v1.endpoints.chat_helpers.resolve_agent_chat_model",
+                new=AsyncMock(return_value=SimpleNamespace(model_id="m")),
+            ),
+            patch(
+                "app.llm.model_manager.chat",
+                new=AsyncMock(side_effect=asyncio.TimeoutError()),
+            ),
+            patch(
+                "app.services.bot_activity.publish_bot_activity_event",
+                new=AsyncMock(),
+            ),
+        ):
+            result = await mediation.mediate_bot_ask_user(
+                activity_id=activity.id,
+                run_id=run.id,
+                tool_call_id=tool_call_id,
+            )
+        assert result == {
+            "outcome": "escalated",
+            "reason": "mediation_error_or_timeout",
+        }
+        assert (
+            await Message.filter(
+                conversation_id=bot_conv.id, origin="task_question"
+            ).count()
+            == 1
         )
-    assert out == {"outcome": "skipped"}
-    mock_med.assert_awaited_once()
+    finally:
+        await Tortoise.close_connections()
+
+
+@pytest.mark.anyio
+async def test_mediate_invalid_auto_answer_payload_escalates():
+    await _init_db()
+    try:
+        (
+            _user,
+            bot_agent,
+            _target_agent,
+            bot_conv,
+            run,
+            activity,
+            tool_call_id,
+        ) = await _create_fixture()
+        invalid_reply = SimpleNamespace(
+            content=json.dumps(
+                {
+                    "action": "auto_answer",
+                    "confidence": 0.95,
+                    "answers": {"wrong": "x"},
+                }
+            )
+        )
+        with (
+            patch(
+                "app.services.colsland_bot.ensure_colsland_bot",
+                new=AsyncMock(return_value=(None, bot_agent)),
+            ),
+            patch(
+                "app.api.v1.endpoints.chat_helpers.resolve_agent_chat_model",
+                new=AsyncMock(return_value=SimpleNamespace(model_id="m")),
+            ),
+            patch(
+                "app.llm.model_manager.chat",
+                new=AsyncMock(return_value=invalid_reply),
+            ),
+            patch(
+                "app.services.bot_activity.publish_bot_activity_event",
+                new=AsyncMock(),
+            ),
+        ):
+            result = await mediation.mediate_bot_ask_user(
+                activity_id=activity.id,
+                run_id=run.id,
+                tool_call_id=tool_call_id,
+            )
+        assert result == {
+            "outcome": "escalated",
+            "reason": "invalid_auto_answer_payload",
+        }
+        refreshed = await BotActivity.get(id=activity.id)
+        assert refreshed.mediation_state == "escalated"
+        assert (
+            await Message.filter(
+                conversation_id=bot_conv.id, origin="task_question"
+            ).count()
+            == 1
+        )
+    finally:
+        await Tortoise.close_connections()
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("bad_confidence", ["NaN", "Infinity", "-Infinity", "1.5", "-0.2"])
+async def test_mediate_non_finite_or_out_of_range_confidence_escalates(bad_confidence):
+    await _init_db()
+    try:
+        (
+            _user,
+            bot_agent,
+            _target_agent,
+            bot_conv,
+            run,
+            activity,
+            tool_call_id,
+        ) = await _create_fixture()
+        reply = SimpleNamespace(
+            content=(
+                '{"action":"auto_answer","answers":{"format":"Markdown"},'
+                f'"confidence":{bad_confidence},"reason":"bad confidence"}}'
+            )
+        )
+        with (
+            patch(
+                "app.services.colsland_bot.ensure_colsland_bot",
+                new=AsyncMock(return_value=(None, bot_agent)),
+            ),
+            patch(
+                "app.api.v1.endpoints.chat_helpers.resolve_agent_chat_model",
+                new=AsyncMock(return_value=SimpleNamespace(model_id="m")),
+            ),
+            patch(
+                "app.llm.model_manager.chat",
+                new=AsyncMock(return_value=reply),
+            ),
+            patch(
+                "app.services.bot_activity.publish_bot_activity_event",
+                new=AsyncMock(),
+            ),
+        ):
+            result = await mediation.mediate_bot_ask_user(
+                activity_id=activity.id,
+                run_id=run.id,
+                tool_call_id=tool_call_id,
+            )
+        assert result["outcome"] == "escalated"
+        assert (
+            await Message.filter(
+                conversation_id=bot_conv.id, origin="task_question"
+            ).count()
+            == 1
+        )
+        refreshed = await BotActivity.get(id=activity.id)
+        assert refreshed.mediation_state == "escalated"
+    finally:
+        await Tortoise.close_connections()
 
 
 @pytest.mark.anyio
@@ -1190,10 +1377,19 @@ async def test_cancel_cascades_to_child_and_call_agent_dispatch_failure():
             title="Parent 2",
             callback_status=BotActivityCallbackStatus.PENDING,
         )
-        failing_run_id = uuid4()
+        failing_run = await AgentRun.create(
+            agent=target_agent,
+            conversation=bot_conv,
+            user=user,
+            mode=AgentRunMode.SEND,
+            status=AgentRunStatus.QUEUED,
+        )
+        failing_run_id = failing_run.id
         fake_submission = SimpleNamespace(
+            run=failing_run,
             run_id=failing_run_id,
-            conversation_id=uuid4(),
+            conversation_id=failing_run.conversation_id,
+            payload={"locale": "zh"},
             dispatch=AsyncMock(side_effect=RuntimeError("dispatch boom")),
         )
         ctx = SimpleNamespace(agent=bot_agent, user=user)
@@ -1218,6 +1414,13 @@ async def test_cancel_cascades_to_child_and_call_agent_dispatch_failure():
         orphaned = await BotActivity.get(underlying_run_id=failing_run_id)
         assert orphaned.status == BotActivityStatus.FAILED
         assert "dispatch boom" in (orphaned.error_message or "")
+        failed_run = await AgentRun.get(id=failing_run_id)
+        assert failed_run.status == AgentRunStatus.FAILED
+        assert failed_run.error_code == "enqueue_failed"
+        assert (
+            failed_run.worker_payload["bot_dispatch_generation"]
+            == failing_run.worker_generation
+        )
     finally:
         await Tortoise.close_connections()
 

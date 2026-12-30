@@ -45,11 +45,15 @@ async def _handle_activity_ask_user(event: BotEvent) -> dict[str, Any]:
 
 async def _handle_proactive_reminder(event: BotEvent) -> dict[str, Any]:
     """Deliver a proactive reminder directly into the user's Bot timeline."""
+    from app.models.user import User
     from app.services.bot_activity import BotTimelineInjector
 
     content = str(event.payload.get("content") or "").strip()
     if event.user_id is None or event.bot_conversation_id is None or not content:
         return {"outcome": "skipped", "reason": "incomplete_reminder_payload"}
+    user = await User.get_or_none(id=event.user_id)
+    if user is None or not user.is_active:
+        return {"outcome": "skipped", "reason": "user_unavailable"}
     title = event.payload.get("title")
     msg = await BotTimelineInjector.inject_message(
         bot_conversation_id=event.bot_conversation_id,

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import threading
 from collections.abc import Awaitable, Callable
 from datetime import datetime
 from enum import Enum
@@ -19,6 +20,8 @@ logger = logging.getLogger(__name__)
 _HANDLERS: dict[str, BotEventHandler] = {}
 _MIDDLEWARES: list[BotEventMiddleware] = []
 _BUILTINS_LOADED = False
+_BUILTINS_LOCK = threading.RLock()
+_LOADING_STATE = threading.local()
 
 
 def _key(event_type: str | Enum) -> str:
@@ -28,12 +31,21 @@ def _key(event_type: str | Enum) -> str:
 
 def _ensure_builtin_handlers() -> None:
     global _BUILTINS_LOADED
-    if _BUILTINS_LOADED:
+    if _BUILTINS_LOADED or getattr(_LOADING_STATE, "active", False):
         return
-    _BUILTINS_LOADED = True
-    from app.services.bot_events.handlers import register_builtin_bot_event_handlers
+    with _BUILTINS_LOCK:
+        if _BUILTINS_LOADED or getattr(_LOADING_STATE, "active", False):
+            return
+        _LOADING_STATE.active = True
+        try:
+            from app.services.bot_events.handlers import (
+                register_builtin_bot_event_handlers,
+            )
 
-    register_builtin_bot_event_handlers()
+            register_builtin_bot_event_handlers()
+            _BUILTINS_LOADED = True
+        finally:
+            _LOADING_STATE.active = False
 
 
 def register_bot_event_handler(
@@ -46,6 +58,7 @@ def register_bot_event_handler(
     normalized = _key(event_type)
     if not normalized:
         raise ValueError("event_type must not be empty")
+    _ensure_builtin_handlers()
     if normalized in _HANDLERS and not replace:
         raise ValueError(f"Bot event handler already registered for '{normalized}'")
     _HANDLERS[normalized] = handler
@@ -54,6 +67,7 @@ def register_bot_event_handler(
 
 def unregister_bot_event_handler(event_type: str | Enum) -> None:
     """Remove a registered handler (useful for plugins and tests)."""
+    _ensure_builtin_handlers()
     _HANDLERS.pop(_key(event_type), None)
 
 

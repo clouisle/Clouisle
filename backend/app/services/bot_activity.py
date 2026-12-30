@@ -1105,12 +1105,45 @@ async def steer_bot_activity(
     return {"mode": "continued", "activity": serialize_bot_activity(activity)}
 
 
+async def _cascade_cancel_active_children(
+    activity: BotActivity,
+    user: User,
+) -> None:
+    """Best-effort cancel of active child activities when a parent is cancelled."""
+    try:
+        child_ids = list(
+            await BotActivity.filter(
+                parent_activity_id=activity.id,
+                user_id=user.id,
+                status__in=ACTIVE_BOT_ACTIVITY_STATUSES,
+            ).values_list("id", flat=True)
+        )
+    except Exception:
+        logger.warning(
+            "Failed loading child activities for cancel cascade from activity %s",
+            activity.id,
+            exc_info=True,
+        )
+        return
+    for child_id in child_ids:
+        try:
+            await cancel_bot_activity(activity_id=child_id, user=user)
+        except Exception:
+            logger.warning(
+                "Failed cascading cancel from activity %s to child %s",
+                activity.id,
+                child_id,
+                exc_info=True,
+            )
+
+
 async def cancel_bot_activity(
     *,
     activity_id: UUID,
     user: User,
 ) -> BotActivity:
     """Cancel an active or waiting BotActivity and its underlying run."""
+    already_terminal: BotActivity | None = None
     async with in_transaction() as conn:
         activity = (
             await BotActivity.filter(id=activity_id, user_id=user.id)
@@ -1125,24 +1158,29 @@ async def cancel_bot_activity(
                 status_code=404,
             )
         if activity.status in TERMINAL_BOT_ACTIVITY_STATUSES:
-            return activity
+            already_terminal = activity
+        else:
+            run_type = activity.underlying_run_type
+            run_id = activity.underlying_run_id
+            activity.status = BotActivityStatus.CANCELLED
+            activity.finished_at = now_utc()
+            activity.callback_status = BotActivityCallbackStatus.SUPPRESSED
+            activity.worker_generation = int(activity.worker_generation or 0) + 1
+            await activity.save(
+                using_db=conn,
+                update_fields=[
+                    "status",
+                    "finished_at",
+                    "callback_status",
+                    "worker_generation",
+                    "updated_at",
+                ],
+            )
 
-        run_type = activity.underlying_run_type
-        run_id = activity.underlying_run_id
-        activity.status = BotActivityStatus.CANCELLED
-        activity.finished_at = now_utc()
-        activity.callback_status = BotActivityCallbackStatus.SUPPRESSED
-        activity.worker_generation = int(activity.worker_generation or 0) + 1
-        await activity.save(
-            using_db=conn,
-            update_fields=[
-                "status",
-                "finished_at",
-                "callback_status",
-                "worker_generation",
-                "updated_at",
-            ],
-        )
+    if already_terminal is not None:
+        if already_terminal.status == BotActivityStatus.CANCELLED:
+            await _cascade_cancel_active_children(already_terminal, user)
+        return already_terminal
 
     if run_type == "agent_run" and run_id:
         run = await AgentRun.get_or_none(id=run_id)
@@ -1185,23 +1223,7 @@ async def cancel_bot_activity(
         serialize_bot_activity(activity),
     )
 
-    child_ids = list(
-        await BotActivity.filter(
-            parent_activity_id=activity.id,
-            user_id=user.id,
-            status__in=ACTIVE_BOT_ACTIVITY_STATUSES,
-        ).values_list("id", flat=True)
-    )
-    for child_id in child_ids:
-        try:
-            await cancel_bot_activity(activity_id=child_id, user=user)
-        except Exception:
-            logger.warning(
-                "Failed cascading cancel from activity %s to child %s",
-                activity.id,
-                child_id,
-                exc_info=True,
-            )
+    await _cascade_cancel_active_children(activity, user)
     return activity
 
 
@@ -1501,6 +1523,17 @@ async def sync_bot_activity_terminal(
             and activity.parent_activity_id is None
         ):
             await _enqueue_callback(activity)
+        if status == BotActivityStatus.CANCELLED:
+            try:
+                owner = await User.get_or_none(id=activity.user_id)
+                if owner is not None:
+                    await _cascade_cancel_active_children(activity, owner)
+            except Exception:
+                logger.warning(
+                    "Failed cascading cancel from terminal activity %s",
+                    activity.id,
+                    exc_info=True,
+                )
         return activity
     except Exception:
         logger.warning(
@@ -2390,6 +2423,12 @@ async def sweep_lost_bot_activities(max_age_seconds: int = 180) -> int:
                     await sync_bot_activity_progress(
                         wf_run.id, status=BotActivityStatus.RUNNING
                     )
+                elif (
+                    wf_run.status == RunStatus.PENDING
+                    and item.updated_at is not None
+                    and item.updated_at <= cutoff
+                ):
+                    await dispatch_prepared_bot_activity(item)
                 continue
 
             # Unlinked queued activity stuck past cutoff

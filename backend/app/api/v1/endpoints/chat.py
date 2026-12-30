@@ -2554,8 +2554,10 @@ async def get_run_snapshot(
     """Return a durable visible projection with its event cursor."""
     from app.services.agent_run_snapshot import (
         durable_snapshot_floor,
+        filter_projection_visibility,
         live_run_snapshot,
     )
+    from app.services.agent_run_stream import _resolve_excluded_sse_event_types
 
     current_user, api_key = _split_run_auth(auth_result)
     await deps.check_api_key_agent_access(api_key, agent_id)
@@ -2566,6 +2568,8 @@ async def get_run_snapshot(
         projection["through_sequence"] = through_sequence
     projection_through = int(projection.get("through_sequence") or 0)
     projection["through_sequence"] = projection_through
+    hidden_event_types = await _resolve_excluded_sse_event_types(run_id)
+    projection = filter_projection_visibility(projection, hidden_event_types)
     return success(
         data={
             **projection,
@@ -2591,9 +2595,17 @@ async def get_run_events(
     current_user, api_key = _split_run_auth(auth_result)
     await deps.check_api_key_agent_access(api_key, agent_id)
     await _load_owned_run(agent_id, run_id, current_user, api_key=api_key)
-    from app.services.agent_run_stream import AgentRunStream
+    from app.services.agent_run_stream import (
+        AgentRunStream,
+        _resolve_excluded_sse_event_types,
+    )
 
     events = await AgentRunStream(run_id).get_events(after_sequence, limit)
+    hidden_event_types = await _resolve_excluded_sse_event_types(run_id)
+    if hidden_event_types:
+        events = [
+            event for event in events if event.get("type") not in hidden_event_types
+        ]
     return success(data=[RunEventOut(**event) for event in events])
 
 

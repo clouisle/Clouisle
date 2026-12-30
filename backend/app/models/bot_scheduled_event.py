@@ -73,7 +73,7 @@ class BotScheduledEvent(models.Model):
     timezone = fields.CharField(
         max_length=64,
         default="UTC",
-        description="IANA timezone resolved from user preference or backend config",
+        description="IANA timezone resolved from explicit input or backend config",
     )
 
     event_type = fields.CharField(
@@ -91,7 +91,6 @@ class BotScheduledEvent(models.Model):
     )
     next_run_at = fields.DatetimeField(
         null=True,
-        index=True,
         description="Next UTC trigger time scanned by Celery Beat",
     )
     last_run_at = fields.DatetimeField(null=True)

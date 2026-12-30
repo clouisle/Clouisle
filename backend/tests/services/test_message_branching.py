@@ -862,3 +862,123 @@ async def test_canonical_path_newest_by_root_superseding_branches():
         )
     # Verify m_v2 was kept and m_v1 was dropped
     assert message_filter.call_args_list[1].kwargs["round_id__in"] == [round2]
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("origin", ["task_callback", "task_question", "proactive"])
+async def test_activate_branch_preserves_injected_child_for_each_origin(origin):
+    conversation_id = uuid4()
+    db = MagicMock()
+    canonical = message(conversation_id=conversation_id)
+    injected = message(
+        conversation_id=conversation_id,
+        branch_parent_id=canonical.id,
+        origin=origin,
+    )
+    injected_query = query(all=[injected])
+    tail_query = query(all=[])
+    active_query = query(all=[canonical])
+    activate_query = query(update=1)
+
+    with (
+        patch.object(
+            branching.Message,
+            "filter",
+            side_effect=[injected_query, tail_query, active_query, activate_query],
+        ) as message_filter,
+        patch.object(branching.Conversation, "filter", return_value=query(update=1)),
+    ):
+        await branching.activate_conversation_branch(
+            conversation_id, [canonical], using_db=db
+        )
+
+    assert message_filter.call_args_list[0] == call(
+        conversation_id=conversation_id,
+        is_round_canonical=True,
+        origin__in=["task_callback", "task_question", "proactive"],
+        branch_parent_id__in=[canonical.id],
+    )
+    assert message_filter.call_args_list[1] == call(
+        conversation_id=conversation_id,
+        is_round_canonical=True,
+        origin__in=["task_callback", "task_question", "proactive"],
+        branch_parent_id__in=[injected.id],
+    )
+    assert set(message_filter.call_args_list[3].kwargs["id__in"]) == {injected.id}
+    activate_query.update.assert_awaited_once_with(is_active=True)
+
+
+@pytest.mark.anyio
+async def test_activate_branch_preserves_recursive_injected_chain_excludes_sibling():
+    conversation_id = uuid4()
+    db = MagicMock()
+    root = message(conversation_id=conversation_id)
+    child = message(conversation_id=conversation_id, branch_parent_id=root.id)
+    sibling = message(conversation_id=conversation_id, branch_parent_id=child.id)
+    injected_one = message(
+        conversation_id=conversation_id,
+        branch_parent_id=child.id,
+        origin="task_callback",
+    )
+    injected_two = message(
+        conversation_id=conversation_id,
+        branch_parent_id=injected_one.id,
+        origin="task_question",
+    )
+    injected_three = message(
+        conversation_id=conversation_id,
+        branch_parent_id=injected_two.id,
+        origin="proactive",
+    )
+    hop_one = query(all=[injected_one])
+    hop_two = query(all=[injected_two])
+    hop_three = query(all=[injected_three])
+    hop_end = query(all=[])
+    active_query = query(all=[root, child, sibling, injected_one, injected_two])
+    deactivate_query = query(update=1)
+    activate_query = query(update=1)
+
+    with (
+        patch.object(
+            branching.Message,
+            "filter",
+            side_effect=[
+                hop_one,
+                hop_two,
+                hop_three,
+                hop_end,
+                active_query,
+                deactivate_query,
+                activate_query,
+            ],
+        ) as message_filter,
+        patch.object(branching.Conversation, "filter", return_value=query(update=1)),
+    ):
+        await branching.activate_conversation_branch(
+            conversation_id, [root, child], using_db=db
+        )
+
+    expected_origin_filter = {
+        "conversation_id": conversation_id,
+        "is_round_canonical": True,
+        "origin__in": ["task_callback", "task_question", "proactive"],
+    }
+    assert message_filter.call_args_list[1:4] == [
+        call(**expected_origin_filter, branch_parent_id__in=[injected_one.id]),
+        call(**expected_origin_filter, branch_parent_id__in=[injected_two.id]),
+        call(**expected_origin_filter, branch_parent_id__in=[injected_three.id]),
+    ]
+    first_call = message_filter.call_args_list[0]
+    assert first_call.kwargs == {
+        **expected_origin_filter,
+        "branch_parent_id__in": first_call.kwargs["branch_parent_id__in"],
+    }
+    assert set(first_call.kwargs["branch_parent_id__in"]) == {root.id, child.id}
+    # The non-injected sibling is deactivated; the recursive injected chain is
+    # preserved in both the active set and the activation update.
+    assert message_filter.call_args_list[5].kwargs["id__in"] == [sibling.id]
+    deactivate_query.update.assert_awaited_once_with(is_active=False)
+    assert set(message_filter.call_args_list[6].kwargs["id__in"]) == {
+        injected_three.id,
+    }
+    activate_query.update.assert_awaited_once_with(is_active=True)

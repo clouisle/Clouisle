@@ -839,6 +839,91 @@ describe('Dedicated Colsland Bot messenger page', () => {
     expect(cancelSpy).toHaveBeenCalledWith('act-1')
   })
 
+  test('localizes known mediation reason codes while preserving free-form reasons', async () => {
+    globalThis.localStorage = storage()
+    globalThis.localStorage.setItem('access_token', 'tok')
+    spyOn(authApi, 'getCurrentUser').mockResolvedValue({} as User)
+    spyOn(colslandApi, 'getBot').mockResolvedValue({
+      id: 'bot-1',
+      agent_id: 'agent-1',
+      conversation_id: 'conv-1',
+      name: 'Colsland Bot',
+      created_at: '2026-12-29T00:00:00Z',
+      updated_at: '2026-12-29T00:00:00Z',
+    })
+    getAgent.mockResolvedValue({
+      id: 'agent-1',
+      name: 'Colsland Bot',
+      enable_attachments: false,
+    })
+    getConversation.mockResolvedValue({ messages: [] })
+    spyOn(colslandApi, 'listActivities').mockResolvedValue({
+      active_count: 0,
+      items: [
+        {
+          id: 'act-mediation',
+          user_id: 'user-1',
+          bot_conversation_id: 'conv-1',
+          target_type: 'default_worker',
+          status: 'completed',
+          kind: 'task',
+          title: 'Question handling',
+          artifact_refs: [],
+          callback_status: 'delivered',
+          mediation_history: [
+            {
+              source: 'bot_proxy',
+              action: 'escalate',
+              reason: 'max_auto_answers_reached',
+              tool_call_id: 'tc-1',
+              created_at: '2026-12-29T01:00:00Z',
+            },
+            {
+              source: 'bot_proxy',
+              action: 'escalate',
+              reason: 'Question needs a human because it mentions legal advice',
+              tool_call_id: 'tc-2',
+              created_at: '2026-12-29T01:01:00Z',
+            },
+          ],
+          created_at: '2026-12-29T01:00:00Z',
+        },
+      ],
+    })
+    spyOn(colslandApi, 'streamActivities').mockReturnValue({
+      stream: Promise.resolve(new Response('', { status: 503 })),
+      abort: () => {},
+    })
+
+    await act(async () => {
+      renderer = renderPage()
+      await flush()
+    })
+
+    await act(async () => {
+      const openBtn = document.querySelector('[data-testid="bot-panel-open"]') as HTMLButtonElement | null
+      expect(openBtn).not.toBeNull()
+      openBtn!.click()
+      await flush()
+    })
+
+    await act(async () => {
+      const activityItem = document.querySelector('[data-testid="bot-activity-item"]') as HTMLElement | null
+      expect(activityItem).not.toBeNull()
+      const detailBtn = activityItem!.querySelector('button') as HTMLButtonElement | null
+      expect(detailBtn).not.toBeNull()
+      detailBtn!.click()
+      await flush()
+    })
+
+    const mediationLog = document.querySelector('[data-testid="bot-activity-mediation-log"]')
+    expect(mediationLog).not.toBeNull()
+    const logText = mediationLog!.textContent ?? ''
+    expect(logText).toContain('Automatic answer limit reached')
+    expect(logText).not.toContain('max_auto_answers_reached')
+    expect(logText).toContain('Question needs a human because it mentions legal advice')
+  })
+
   test('skips listActivities without a conversation id and clears activities on reset', async () => {
     globalThis.localStorage = storage()
     globalThis.localStorage.setItem('access_token', 'tok')

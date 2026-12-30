@@ -142,6 +142,50 @@ export interface BotActivityDetail extends BotActivity {
   worker_messages: BotActivityWorkerMessage[]
 }
 
+export type BotScheduleKind = 'once' | 'cron'
+
+export type BotScheduledEventStatus = 'active' | 'paused' | 'completed' | 'cancelled'
+
+export type BotScheduledEventType = 'proactive.reminder' | 'proactive.task'
+
+export interface BotScheduledEvent {
+  id: string
+  user_id: string
+  bot_conversation_id: string
+  schedule_kind: BotScheduleKind
+  run_at?: string | null
+  cron_expr?: string | null
+  timezone: string
+  event_type: BotScheduledEventType
+  title: string
+  payload: Record<string, unknown>
+  status: BotScheduledEventStatus
+  next_run_at?: string | null
+  last_run_at?: string | null
+  run_count: number
+  max_runs?: number | null
+  created_at?: string | null
+  updated_at?: string | null
+}
+
+export interface BotScheduledEventCreateInput {
+  conversation_id?: string | null
+  title: string
+  schedule_kind?: BotScheduleKind
+  run_at?: string | null
+  cron_expr?: string | null
+  timezone?: string | null
+  event_type?: BotScheduledEventType
+  content?: string | null
+  instruction?: string | null
+  max_runs?: number | null
+  idempotency_key?: string | null
+}
+
+export interface BotScheduledEventListResponse {
+  items: BotScheduledEvent[]
+}
+
 export interface Project {
   id: string
   team: TeamBrief
@@ -1128,5 +1172,20 @@ export const colslandApi = {
       signal: controller.signal,
     })
     return { stream, abort: () => controller.abort() }
+  },
+
+  listScheduledEvents(conversationId?: string, includeInactive = false) {
+    const params: Record<string, string | boolean> = {}
+    if (conversationId) params.conversation_id = conversationId
+    if (includeInactive) params.include_inactive = true
+    return api.get<BotScheduledEventListResponse>('/colsland/bot/schedules', { params })
+  },
+
+  createScheduledEvent(input: BotScheduledEventCreateInput) {
+    return api.post<BotScheduledEvent>('/colsland/bot/schedules', input)
+  },
+
+  cancelScheduledEvent(eventId: string) {
+    return api.post<BotScheduledEvent>(`/colsland/bot/schedules/${eventId}/cancel`)
   },
 }

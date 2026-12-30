@@ -23,6 +23,21 @@ from app.services.bot_events import (
     register_bot_event_middleware,
     unregister_bot_event_handler,
 )
+from app.services.bot_events import registry as bot_event_registry
+
+
+@pytest.fixture
+def isolated_bot_event_registry():
+    saved_handlers = dict(bot_event_registry._HANDLERS)
+    saved_loaded = bot_event_registry._BUILTINS_LOADED
+    bot_event_registry._HANDLERS.clear()
+    bot_event_registry._BUILTINS_LOADED = False
+    try:
+        yield bot_event_registry
+    finally:
+        bot_event_registry._HANDLERS.clear()
+        bot_event_registry._HANDLERS.update(saved_handlers)
+        bot_event_registry._BUILTINS_LOADED = saved_loaded
 
 
 def test_bot_event_roundtrip_and_validation():
@@ -102,10 +117,16 @@ async def test_builtin_handlers_registered_and_dispatch():
         )
 
     fake_msg = SimpleNamespace(id=uuid4())
-    with patch(
-        "app.services.bot_activity.BotTimelineInjector.inject_message",
-        new=AsyncMock(return_value=fake_msg),
-    ) as mock_inject:
+    with (
+        patch(
+            "app.models.user.User.get_or_none",
+            new=AsyncMock(return_value=SimpleNamespace(is_active=True)),
+        ),
+        patch(
+            "app.services.bot_activity.BotTimelineInjector.inject_message",
+            new=AsyncMock(return_value=fake_msg),
+        ) as mock_inject,
+    ):
         res = await dispatch_bot_event(
             BotEvent(
                 event_type=BotEventType.PROACTIVE_REMINDER.value,
@@ -285,3 +306,104 @@ async def test_builtin_handler_skip_and_type_branches():
     assert typed.scheduled_for == now
     with pytest.raises(ValueError):
         register_bot_event_handler("  ", AsyncMock())
+
+
+def test_bot_event_from_dict_normalizes_enum_members():
+    restored = BotEvent.from_dict(
+        {
+            "event_type": BotEventType.PROACTIVE_REMINDER,
+            "source": BotEventSource.SCHEDULER,
+        }
+    )
+    assert restored.event_type == "proactive.reminder"
+    assert restored.source == "scheduler"
+
+    defaulted = BotEvent.from_dict({"event_type": BotEventType.PROACTIVE_TASK})
+    assert defaulted.event_type == "proactive.task"
+    assert defaulted.source == BotEventSource.SYSTEM.value
+
+
+@pytest.mark.anyio
+async def test_custom_handler_for_builtin_type_registered_before_first_lookup(
+    isolated_bot_event_registry,
+):
+    async def custom_handler(event: BotEvent):
+        return {"outcome": "custom_handled"}
+
+    handler = register_bot_event_handler(
+        BotEventType.EXTERNAL_TRIGGER, custom_handler, replace=True
+    )
+    assert handler is custom_handler
+    assert get_bot_event_handler(BotEventType.EXTERNAL_TRIGGER) is custom_handler
+    # Registering ensured the other built-ins were loaded first.
+    assert get_bot_event_handler(BotEventType.PROACTIVE_TASK) is not None
+
+    result = await dispatch_bot_event(
+        BotEvent(
+            event_type=BotEventType.EXTERNAL_TRIGGER.value,
+            source=BotEventSource.EXTERNAL.value,
+        )
+    )
+    assert result.outcome == "custom_handled"
+
+
+def test_unregister_builtin_before_first_lookup_stays_unregistered(
+    isolated_bot_event_registry,
+):
+    unregister_bot_event_handler(BotEventType.EXTERNAL_TRIGGER)
+
+    assert get_bot_event_handler(BotEventType.EXTERNAL_TRIGGER) is None
+    assert BotEventType.EXTERNAL_TRIGGER.value not in list_registered_bot_event_types()
+    assert get_bot_event_handler(BotEventType.PROACTIVE_TASK) is not None
+
+
+def test_failed_builtin_load_can_retry(isolated_bot_event_registry):
+    with patch(
+        "app.services.bot_events.handlers.register_builtin_bot_event_handlers",
+        side_effect=RuntimeError("boom"),
+    ):
+        with pytest.raises(RuntimeError):
+            get_bot_event_handler(BotEventType.PROACTIVE_TASK)
+
+    assert isolated_bot_event_registry._BUILTINS_LOADED is False
+
+    registered = list_registered_bot_event_types()
+    assert BotEventType.PROACTIVE_TASK.value in registered
+    assert isolated_bot_event_registry._BUILTINS_LOADED is True
+
+
+@pytest.mark.anyio
+async def test_proactive_reminder_requires_active_user():
+    uid = uuid4()
+    cid = uuid4()
+    event = BotEvent(
+        event_type=BotEventType.PROACTIVE_REMINDER.value,
+        source=BotEventSource.SCHEDULER.value,
+        user_id=uid,
+        bot_conversation_id=cid,
+        payload={"title": "提醒", "content": "该开会了"},
+    )
+    fake_msg = SimpleNamespace(id=uuid4())
+    with patch(
+        "app.services.bot_activity.BotTimelineInjector.inject_message",
+        new=AsyncMock(return_value=fake_msg),
+    ) as mock_inject:
+        for user in (None, SimpleNamespace(is_active=False)):
+            with patch(
+                "app.models.user.User.get_or_none",
+                new=AsyncMock(return_value=user),
+            ):
+                res = await dispatch_bot_event(event)
+            assert res.outcome == "skipped"
+            assert res.detail["reason"] == "user_unavailable"
+        mock_inject.assert_not_awaited()
+
+        with patch(
+            "app.models.user.User.get_or_none",
+            new=AsyncMock(return_value=SimpleNamespace(is_active=True)),
+        ):
+            delivered = await dispatch_bot_event(event)
+
+    assert delivered.outcome == "delivered"
+    assert delivered.detail["message_id"] == str(fake_msg.id)
+    mock_inject.assert_awaited_once()
