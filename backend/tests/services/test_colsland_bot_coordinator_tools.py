@@ -288,3 +288,103 @@ async def test_coordinator_dispatch_stores_source_message_and_transfers_attachme
         assert chat_in.file_urls[0].asset_ref is None
     finally:
         await Tortoise.close_connections()
+
+
+@pytest.mark.asyncio
+async def test_coordinator_tool_validation_and_error_branches(monkeypatch):
+    from app.schemas.response import BusinessError, ResponseCode
+    from app.services import colsland_bot_coordinator_tools as ctools
+
+    user = SimpleNamespace(id=uuid4(), is_superuser=False, locale="en")
+    for tool_name, args, expected in (
+        (ctools.COORDINATOR_ANSWER_TOOL, {}, "activity_id is required"),
+        (ctools.COORDINATOR_CANCEL_TOOL, {}, "activity_id is required"),
+        (ctools.COORDINATOR_DETAIL_TOOL, {}, "activity_id is required"),
+        (ctools.COORDINATOR_SCHEDULE_TOOL, {"title": "x"}, "Missing bot conversation"),
+        (ctools.COORDINATOR_CANCEL_SCHEDULE_TOOL, {}, "event_id is required"),
+        ("nonexistent_coord_tool", {}, "Unknown coordinator tool"),
+    ):
+        res = json.loads(
+            await ctools.execute_coordinator_tool(
+                tool_name,
+                args,
+                user=user,
+                bot_conversation_id=None,
+            )
+        )
+        assert expected in res["error"]
+
+    monkeypatch.setattr(
+        "app.services.bot_activity.cancel_bot_activity",
+        AsyncMock(
+            side_effect=BusinessError(
+                code=ResponseCode.NOT_FOUND, msg_key="not_found", status_code=404
+            )
+        ),
+    )
+    biz_err = json.loads(
+        await ctools.execute_coordinator_tool(
+            ctools.COORDINATOR_CANCEL_TOOL,
+            {"activity_id": str(uuid4())},
+            user=user,
+            bot_conversation_id=uuid4(),
+        )
+    )
+    assert biz_err["error"]
+
+    monkeypatch.setattr(
+        "app.services.bot_activity.cancel_bot_activity",
+        AsyncMock(side_effect=RuntimeError("unexpected boom")),
+    )
+    gen_err = json.loads(
+        await ctools.execute_coordinator_tool(
+            ctools.COORDINATOR_CANCEL_TOOL,
+            {"activity_id": str(uuid4())},
+            user=user,
+            bot_conversation_id=uuid4(),
+        )
+    )
+    assert "unexpected boom" in gen_err["error"]
+
+    # lookup_capabilities branches: superuser with keyword, and non-superuser with no teams.
+    await Tortoise.init(db_url="sqlite://:memory:", modules={"models": ["app.models"]})
+    try:
+        await Tortoise.generate_schemas()
+        owner = await User.create(
+            id=uuid4(),
+            username="cap-owner",
+            email="cap-owner@example.test",
+            hashed_password="x",
+            is_active=True,
+            is_superuser=True,
+            locale="en",
+        )
+        member = await User.create(
+            id=uuid4(),
+            username="cap-member",
+            email="cap-member@example.test",
+            hashed_password="x",
+            is_active=True,
+            is_superuser=False,
+            locale="en",
+        )
+        su_res = json.loads(
+            await ctools.execute_coordinator_tool(
+                ctools.COORDINATOR_CAPABILITIES_TOOL,
+                {"query": "missing"},
+                user=owner,
+                bot_conversation_id=None,
+            )
+        )
+        assert su_res == {"agents": [], "workflows": []}
+        mem_res = json.loads(
+            await ctools.execute_coordinator_tool(
+                ctools.COORDINATOR_CAPABILITIES_TOOL,
+                {},
+                user=member,
+                bot_conversation_id=None,
+            )
+        )
+        assert mem_res == {"agents": [], "workflows": []}
+    finally:
+        await Tortoise.close_connections()

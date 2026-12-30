@@ -211,3 +211,77 @@ def test_process_bot_event_task_runs_event():
     out = process_bot_event_task.run(event_data=ev.to_dict())
     assert out["event_type"] == BotEventType.EXTERNAL_TRIGGER.value
     assert out["outcome"] == "ignored"
+
+
+@pytest.mark.anyio
+async def test_builtin_handler_skip_and_type_branches():
+    uid = uuid4()
+    cid = uuid4()
+    # Missing bot_conversation_id / incomplete payloads.
+    r1 = await dispatch_bot_event(
+        BotEvent(
+            event_type=BotEventType.ACTIVITY_TERMINAL.value,
+            source=BotEventSource.ACTIVITY.value,
+        )
+    )
+    assert r1.outcome == "skipped"
+
+    r2 = await dispatch_bot_event(
+        BotEvent(
+            event_type=BotEventType.ACTIVITY_ASK_USER.value,
+            source=BotEventSource.ACTIVITY.value,
+            payload={"activity_id": str(uuid4())},
+        )
+    )
+    assert r2.outcome == "skipped"
+
+    r3 = await dispatch_bot_event(
+        BotEvent(
+            event_type=BotEventType.PROACTIVE_REMINDER.value,
+            source=BotEventSource.SCHEDULER.value,
+            user_id=uid,
+            bot_conversation_id=cid,
+            payload={"content": "   "},
+        )
+    )
+    assert r3.outcome == "skipped"
+
+    r4 = await dispatch_bot_event(
+        BotEvent(
+            event_type=BotEventType.PROACTIVE_TASK.value,
+            source=BotEventSource.SCHEDULER.value,
+            user_id=uid,
+            bot_conversation_id=cid,
+            payload={},
+        )
+    )
+    assert r4.outcome == "skipped"
+
+    with patch("app.models.user.User.get_or_none", new=AsyncMock(return_value=None)):
+        r5 = await dispatch_bot_event(
+            BotEvent(
+                event_type=BotEventType.PROACTIVE_TASK.value,
+                source=BotEventSource.SCHEDULER.value,
+                user_id=uid,
+                bot_conversation_id=cid,
+                payload={"instruction": "run daily summary"},
+            )
+        )
+        assert r5.outcome == "skipped"
+        assert r5.detail["reason"] == "user_unavailable"
+
+    # BotEvent.from_dict with UUID/datetime objects already typed, and registry empty key.
+    now = datetime(2026, 12, 31, 10, 0, tzinfo=UTC)
+    typed = BotEvent.from_dict(
+        {
+            "event_type": "custom.typed",
+            "user_id": uid,
+            "bot_conversation_id": cid,
+            "scheduled_for": now,
+            "created_at": now,
+        }
+    )
+    assert typed.user_id == uid
+    assert typed.scheduled_for == now
+    with pytest.raises(ValueError):
+        register_bot_event_handler("  ", AsyncMock())

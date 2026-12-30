@@ -497,5 +497,243 @@ async def test_schedule_rest_endpoints():
                 current_user=user,
             )
             assert cancelled["data"].status == "cancelled"
+
+            # Explicit conversation_id bypasses lookup.
+            explicit = await bot_api.create_my_bot_scheduled_event(
+                body=BotScheduledEventCreateIn(
+                    conversation_id=bot_conv.id,
+                    title="Explicit conv reminder",
+                    schedule_kind="once",
+                    run_at=datetime.now(UTC) + timedelta(minutes=15),
+                    content="Ping",
+                ),
+                current_user=user,
+            )
+            assert explicit["data"].bot_conversation_id == bot_conv.id
+
+        # Missing latest conversation returns 404.
+        with (
+            patch(
+                "app.services.colsland_bot.ensure_colsland_bot",
+                new=AsyncMock(return_value=(None, bot_agent)),
+            ),
+            patch(
+                "app.api.v1.colsland.endpoints.bot._latest_conversation_id",
+                new=AsyncMock(return_value=None),
+            ),
+        ):
+            with pytest.raises(BusinessError) as exc:
+                await bot_api.create_my_bot_scheduled_event(
+                    body=BotScheduledEventCreateIn(
+                        title="No conv",
+                        schedule_kind="once",
+                        run_at=datetime.now(UTC) + timedelta(minutes=10),
+                        content="x",
+                    ),
+                    current_user=user,
+                )
+            assert exc.value.status_code == 404
+    finally:
+        await Tortoise.close_connections()
+
+
+def test_parse_iso_and_cron_error_branches():
+    # Z suffix and naive datetime use tz_name.
+    z_dt = svc._parse_iso_to_utc("2026-12-31T08:00:00Z", "UTC")
+    assert z_dt == datetime(2026, 12, 31, 8, 0, tzinfo=UTC)
+    naive_dt = svc._parse_iso_to_utc("2026-12-31T16:00:00", "Asia/Shanghai")
+    assert naive_dt == datetime(2026, 12, 31, 8, 0, tzinfo=UTC)
+    with pytest.raises(BusinessError):
+        svc._parse_iso_to_utc("not-a-date", "UTC")
+
+    # Wrong field count, empty part, reversed range, and impossible date hitting deadline.
+    with pytest.raises(BusinessError):
+        svc.compute_next_cron_run_at("0 9 * *", "UTC")
+    with pytest.raises(BusinessError):
+        svc.compute_next_cron_run_at("1,,2 * * * *", "UTC")
+    with pytest.raises(BusinessError):
+        svc.compute_next_cron_run_at("5-2 * * * *", "UTC")
+    with pytest.raises(BusinessError):
+        svc.compute_next_cron_run_at(
+            "0 9 31 2 *", "UTC", base_time=datetime(2026, 1, 1, 0, 0, tzinfo=UTC)
+        )
+
+    # Non-December month jump and cron DOW=7 (Sunday).
+    nxt = svc.compute_next_cron_run_at(
+        "0 9 1 6 *", "UTC", base_time=datetime(2026, 1, 10, 0, 0, tzinfo=UTC)
+    )
+    assert nxt == datetime(2026, 6, 1, 9, 0, tzinfo=UTC)
+    sun = svc.compute_next_cron_run_at(
+        "0 9 * * 7", "UTC", base_time=datetime(2026, 12, 30, 8, 0, tzinfo=UTC)
+    )
+    assert sun.weekday() == 6
+
+
+@pytest.mark.anyio
+async def test_scheduled_event_validation_idempotency_cancel_and_max_runs():
+    from tortoise.exceptions import IntegrityError
+
+    await _init_db()
+    try:
+        user, _other, _agent, bot_conv = await _create_fixture()
+        # Blank title.
+        with pytest.raises(BusinessError):
+            await svc.create_scheduled_event(
+                user=user,
+                bot_conversation_id=bot_conv.id,
+                title="   ",
+            )
+        # Invalid schedule_kind.
+        with pytest.raises(BusinessError):
+            await svc.create_scheduled_event(
+                user=user,
+                bot_conversation_id=bot_conv.id,
+                title="bad kind",
+                schedule_kind="weekly",
+            )
+        # Unsupported event_type.
+        with pytest.raises(BusinessError):
+            await svc.create_scheduled_event(
+                user=user,
+                bot_conversation_id=bot_conv.id,
+                title="bad type",
+                event_type="custom.unknown",
+            )
+        # ONCE missing run_at / past run_at.
+        with pytest.raises(BusinessError):
+            await svc.create_scheduled_event(
+                user=user,
+                bot_conversation_id=bot_conv.id,
+                title="missing run_at",
+                schedule_kind=BotScheduleKind.ONCE,
+                run_at="  ",
+            )
+        with pytest.raises(BusinessError):
+            await svc.create_scheduled_event(
+                user=user,
+                bot_conversation_id=bot_conv.id,
+                title="past run_at",
+                schedule_kind=BotScheduleKind.ONCE,
+                run_at=datetime.now(UTC) - timedelta(minutes=5),
+            )
+        # CRON missing cron_expr.
+        with pytest.raises(BusinessError):
+            await svc.create_scheduled_event(
+                user=user,
+                bot_conversation_id=bot_conv.id,
+                title="missing cron",
+                schedule_kind=BotScheduleKind.CRON,
+                cron_expr="  ",
+            )
+        # PROACTIVE_TASK missing instruction and content.
+        with pytest.raises(BusinessError):
+            await svc.create_scheduled_event(
+                user=user,
+                bot_conversation_id=bot_conv.id,
+                title="empty task",
+                schedule_kind=BotScheduleKind.ONCE,
+                run_at=datetime.now(UTC) + timedelta(minutes=5),
+                event_type=BotEventType.PROACTIVE_TASK.value,
+            )
+
+        with patch("app.services.audit_log.AuditLogService.log", new=AsyncMock()):
+            created = await svc.create_scheduled_event(
+                user=user,
+                bot_conversation_id=bot_conv.id,
+                title="Idempotent reminder",
+                schedule_kind=BotScheduleKind.ONCE,
+                run_at=datetime.now(UTC) + timedelta(minutes=5),
+                idempotency_key="idem-1",
+            )
+            again = await svc.create_scheduled_event(
+                user=user,
+                bot_conversation_id=bot_conv.id,
+                title="Idempotent reminder",
+                schedule_kind=BotScheduleKind.ONCE,
+                run_at=datetime.now(UTC) + timedelta(minutes=5),
+                idempotency_key="idem-1",
+            )
+            assert again.id == created.id
+
+            # IntegrityError race falls back to existing idempotency row.
+            with patch(
+                "app.services.bot_scheduled_events.BotScheduledEvent.create",
+                new=AsyncMock(side_effect=IntegrityError("dup")),
+            ):
+                raced = await svc.create_scheduled_event(
+                    user=user,
+                    bot_conversation_id=bot_conv.id,
+                    title="Idempotent reminder",
+                    schedule_kind=BotScheduleKind.ONCE,
+                    run_at=datetime.now(UTC) + timedelta(minutes=5),
+                    idempotency_key="idem-1",
+                )
+                assert raced.id == created.id
+
+            # IntegrityError without idempotency_key or without matching row re-raises.
+            with patch(
+                "app.services.bot_scheduled_events.BotScheduledEvent.create",
+                new=AsyncMock(side_effect=IntegrityError("dup")),
+            ):
+                with pytest.raises(IntegrityError):
+                    await svc.create_scheduled_event(
+                        user=user,
+                        bot_conversation_id=bot_conv.id,
+                        title="No key dup",
+                        schedule_kind=BotScheduleKind.ONCE,
+                        run_at=datetime.now(UTC) + timedelta(minutes=5),
+                    )
+                with pytest.raises(IntegrityError):
+                    await svc.create_scheduled_event(
+                        user=user,
+                        bot_conversation_id=bot_conv.id,
+                        title="Missing key dup",
+                        schedule_kind=BotScheduleKind.ONCE,
+                        run_at=datetime.now(UTC) + timedelta(minutes=5),
+                        idempotency_key="nonexistent-key",
+                    )
+
+            # cancel_scheduled_event 404 and already-cancelled no-op.
+            with pytest.raises(BusinessError) as not_found:
+                await svc.cancel_scheduled_event(event_id=uuid4(), user=user)
+            assert not_found.value.status_code == 404
+
+            await svc.cancel_scheduled_event(event_id=created.id, user=user)
+            noop = await svc.cancel_scheduled_event(event_id=created.id, user=user)
+            assert noop.status == BotScheduledEventStatus.CANCELLED
+
+            # list_scheduled_events with include_inactive=True and no conversation filter.
+            all_rows = await svc.list_scheduled_events(
+                user_id=user.id,
+                bot_conversation_id=None,
+                include_inactive=True,
+            )
+            assert any(row.id == created.id for row in all_rows)
+
+        # Empty sweep returns 0.
+        assert await svc.sweep_due_bot_scheduled_events() == 0
+
+        # Cron row reaching max_runs transitions to COMPLETED.
+        due = datetime.now(UTC) - timedelta(seconds=5)
+        limited = await BotScheduledEvent.create(
+            id=uuid4(),
+            user=user,
+            bot_conversation=bot_conv,
+            schedule_kind=BotScheduleKind.CRON,
+            cron_expr="0 9 * * *",
+            timezone="UTC",
+            event_type=BotEventType.PROACTIVE_REMINDER.value,
+            title="Last cron run",
+            payload={"title": "Last cron run", "content": "final"},
+            status=BotScheduledEventStatus.ACTIVE,
+            next_run_at=due,
+            run_count=0,
+            max_runs=1,
+        )
+        with patch("app.services.bot_scheduled_events.emit_bot_event", new=AsyncMock()):
+            assert await svc.sweep_due_bot_scheduled_events() == 1
+        refreshed = await BotScheduledEvent.get(id=limited.id)
+        assert refreshed.status == BotScheduledEventStatus.COMPLETED
+        assert refreshed.next_run_at is None
     finally:
         await Tortoise.close_connections()

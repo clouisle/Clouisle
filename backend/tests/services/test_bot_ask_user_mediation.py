@@ -975,3 +975,325 @@ async def test_cancel_cascades_to_child_and_call_agent_dispatch_failure():
         assert "dispatch boom" in (orphaned.error_message or "")
     finally:
         await Tortoise.close_connections()
+
+
+def test_mediation_helper_edge_branches():
+    # _sanitize_untrusted truncation branch.
+    assert mediation._sanitize_untrusted("abcdef", max_chars=4) == "abc…"
+
+    # _extract_questions edge shapes.
+    assert mediation._extract_questions(None) == []
+    assert mediation._extract_questions({"questions": "not-a-list"}) == []
+    assert mediation._extract_questions(
+        {"questions": ["skip-me", {"id": "q1", "question": "ok?"}]}
+    ) == [{"id": "q1", "question": "ok?"}]
+
+    # _has_high_risk_question checking options list and non-list options.
+    assert mediation._has_high_risk_question(
+        [{"question": "pick one", "options": ["keep", "delete all data"]}]
+    )
+    assert not mediation._has_high_risk_question(
+        [{"question": "pick color", "options": "red"}]
+    )
+
+    # _parse_mediation_decision edge branches.
+    assert (
+        mediation._parse_mediation_decision("not json")["reason"]
+        == "invalid_json_decision"
+    )
+    assert (
+        mediation._parse_mediation_decision('["a"]')["reason"]
+        == "invalid_decision_shape"
+    )
+    assert (
+        mediation._parse_mediation_decision('{"action":"maybe"}')["reason"]
+        == "unknown_decision_action"
+    )
+    fenced = (
+        '```json\n{"action":"auto_answer","confidence":"bad","answers":"nope"}\n```'
+    )
+    parsed = mediation._parse_mediation_decision(fenced)
+    assert parsed["action"] == "auto_answer"
+    assert parsed["confidence"] == 0.0
+    assert parsed["answers"] == {}
+
+    # _build_escalation_message: direct user_prompt, EN with/without options, blank question skipped.
+    assert (
+        mediation._build_escalation_message(
+            title="t", questions=[], user_prompt="custom ask", is_zh=False
+        )
+        == "custom ask"
+    )
+    msg_en = mediation._build_escalation_message(
+        title="Export",
+        questions=[
+            {"question": ""},
+            {"question": "Format?", "options": ["CSV", "PDF"]},
+            {"question": "Any note?"},
+        ],
+        user_prompt="",
+        is_zh=False,
+    )
+    assert 'Before I continue with "Export"' in msg_en
+    assert "(options: CSV / PDF)" in msg_en
+    assert "Any note?" in msg_en
+
+    # _build_mediation_messages with instruction_summary, memory_lines, blank/string-role transcript.
+    fake_act = SimpleNamespace(title="Task", instruction_summary="Summarize report")
+    fake_msgs = [
+        SimpleNamespace(role="user", content="  "),
+        SimpleNamespace(role="assistant", content="Prefer concise notes"),
+    ]
+    built = mediation._build_mediation_messages(
+        activity=fake_act,
+        questions=[{"id": "q1", "question": "Style?", "options": ["Short", "Long"]}],
+        recent_messages=fake_msgs,
+        memory_lines=["- format: Markdown"],
+    )
+    assert "Original instruction: Summarize report" in built[1]["content"]
+    assert "Memory facts:" in built[1]["content"]
+    assert "[assistant] Prefer concise notes" in built[1]["content"]
+
+
+@pytest.mark.anyio
+async def test_mediation_resume_escalate_and_guard_branches():
+    from app.schemas.response import BusinessError
+
+    await _init_db()
+    try:
+        (
+            user,
+            bot_agent,
+            _target_agent,
+            bot_conv,
+            run,
+            activity,
+            tool_call_id,
+        ) = await _create_fixture()
+
+        # _load_read_only_memory_facts edge branches.
+        bot_agent.enable_memory = False
+        assert (
+            await mediation._load_read_only_memory_facts(
+                bot_agent=bot_agent, user_id=user.id, questions=[{"question": "x"}]
+            )
+            == []
+        )
+        bot_agent.enable_memory = True
+        assert (
+            await mediation._load_read_only_memory_facts(
+                bot_agent=bot_agent, user_id=user.id, questions=[{"question": "   "}]
+            )
+            == []
+        )
+        with patch(
+            "app.services.memory.MemoryService.search_entities",
+            new=AsyncMock(
+                return_value=[
+                    SimpleNamespace(name="", description="ignored"),
+                    SimpleNamespace(name="tone", description=""),
+                ]
+            ),
+        ):
+            assert await mediation._load_read_only_memory_facts(
+                bot_agent=bot_agent,
+                user_id=user.id,
+                questions=[{"question": "tone?"}],
+            ) == ["- tone"]
+
+        # _resume_waiting_run edge branches.
+        with patch(
+            "app.services.agent_run_store.submit_user_answers",
+            new=AsyncMock(return_value=None),
+        ):
+            assert (
+                await mediation._resume_waiting_run(
+                    run=run, tool_call_id=tool_call_id, answers={}
+                )
+                is None
+            )
+        with patch(
+            "app.services.agent_run_store.submit_user_answers",
+            new=AsyncMock(return_value=SimpleNamespace(worker_payload=None)),
+        ):
+            with pytest.raises(RuntimeError, match="missing"):
+                await mediation._resume_waiting_run(
+                    run=run, tool_call_id=tool_call_id, answers={}
+                )
+        resumed_obj = SimpleNamespace(id=run.id, worker_payload={"locale": "en"})
+        with (
+            patch(
+                "app.services.agent_run_store.submit_user_answers",
+                new=AsyncMock(return_value=resumed_obj),
+            ),
+            patch(
+                "app.services.agent_submission.dispatch_run",
+                new=AsyncMock(side_effect=RuntimeError("queue fail")),
+            ),
+            patch(
+                "app.services.agent_run_store.transition_run_if_status",
+                new=AsyncMock(),
+            ) as mock_trans,
+        ):
+            with pytest.raises(RuntimeError, match="queue fail"):
+                await mediation._resume_waiting_run(
+                    run=run, tool_call_id=tool_call_id, answers={}
+                )
+            mock_trans.assert_awaited_once()
+
+        # _escalate_to_user: already_consumed and stale_claim.
+        esc_consumed = await mediation._escalate_to_user(
+            activity=activity,
+            run=run,
+            tool_call_id="other-tc",
+            questions=[],
+            reason="r",
+            user_prompt="",
+            user_locale="en",
+        )
+        assert esc_consumed == {"outcome": "already_consumed"}
+        esc_stale = await mediation._escalate_to_user(
+            activity=activity,
+            run=run,
+            tool_call_id=tool_call_id,
+            questions=[],
+            reason="r",
+            user_prompt="",
+            user_locale="en",
+        )
+        assert esc_stale == {"outcome": "stale_claim"}
+
+        # mediate_bot_ask_user early guards.
+        assert await mediation.mediate_bot_ask_user(
+            activity_id=uuid4(), run_id=run.id, tool_call_id=tool_call_id
+        ) == {"outcome": "skipped"}
+        assert await mediation.mediate_bot_ask_user(
+            activity_id=activity.id, run_id=uuid4(), tool_call_id=tool_call_id
+        ) == {"outcome": "skipped"}
+        activity.last_mediated_tool_call_id = tool_call_id
+        activity.mediation_state = "escalated"
+        await activity.save(
+            update_fields=["last_mediated_tool_call_id", "mediation_state"]
+        )
+        assert await mediation.mediate_bot_ask_user(
+            activity_id=activity.id, run_id=run.id, tool_call_id=tool_call_id
+        ) == {"outcome": "already_mediated"}
+
+        # mediate_bot_ask_user LLM exception escalates safely.
+        activity.last_mediated_tool_call_id = None
+        activity.mediation_state = "none"
+        await activity.save(
+            update_fields=["last_mediated_tool_call_id", "mediation_state"]
+        )
+        with (
+            patch(
+                "app.services.colsland_bot.ensure_colsland_bot",
+                new=AsyncMock(return_value=(None, bot_agent)),
+            ),
+            patch(
+                "app.api.v1.endpoints.chat_helpers.resolve_agent_chat_model",
+                new=AsyncMock(return_value=SimpleNamespace(model_id="m")),
+            ),
+            patch(
+                "app.llm.model_manager.chat",
+                new=AsyncMock(side_effect=RuntimeError("llm boom")),
+            ),
+            patch(
+                "app.services.bot_activity.publish_bot_activity_event",
+                new=AsyncMock(),
+            ),
+        ):
+            llm_err_res = await mediation.mediate_bot_ask_user(
+                activity_id=activity.id, run_id=run.id, tool_call_id=tool_call_id
+            )
+        assert llm_err_res["outcome"] == "escalated"
+
+        # answer_waiting_activity error branches.
+        activity.status = BotActivityStatus.RUNNING
+        await activity.save(update_fields=["status"])
+        with pytest.raises(BusinessError) as exc1:
+            await mediation.answer_waiting_activity(
+                activity_id=activity.id, user=user, answers={}
+            )
+        assert exc1.value.status_code == 409
+
+        activity.status = BotActivityStatus.WAITING_INPUT
+        await activity.save(update_fields=["status"])
+        run.pending_tool_name = "other_tool"
+        await run.save(update_fields=["pending_tool_name"])
+        with pytest.raises(BusinessError) as exc2:
+            await mediation.answer_waiting_activity(
+                activity_id=activity.id, user=user, answers={}
+            )
+        assert exc2.value.status_code == 409
+
+        run.pending_tool_name = "ask_user"
+        await run.save(update_fields=["pending_tool_name"])
+        with patch(
+            "app.services.agent_run_store.validate_user_answers",
+            side_effect=ValueError("missing required answer"),
+        ):
+            with pytest.raises(BusinessError) as exc3:
+                await mediation.answer_waiting_activity(
+                    activity_id=activity.id, user=user, answers={}
+                )
+            assert exc3.value.status_code == 400
+
+        # answer_waiting_activity when _resume_waiting_run returns None -> 409 mismatch.
+        with (
+            patch(
+                "app.services.agent_run_store.validate_user_answers",
+                return_value=None,
+            ),
+            patch(
+                "app.services.bot_ask_user_mediation._resume_waiting_run",
+                new=AsyncMock(return_value=None),
+            ),
+        ):
+            with pytest.raises(BusinessError) as exc4:
+                await mediation.answer_waiting_activity(
+                    activity_id=activity.id, user=user, answers={}
+                )
+            assert exc4.value.status_code == 409
+
+        # mediate_bot_ask_user: run missing -> already_consumed.
+        activity.last_mediated_tool_call_id = None
+        activity.mediation_state = "none"
+        await activity.save(
+            update_fields=["last_mediated_tool_call_id", "mediation_state"]
+        )
+        with patch(
+            "app.services.bot_ask_user_mediation.AgentRun.get_or_none",
+            new=AsyncMock(return_value=None),
+        ):
+            assert await mediation.mediate_bot_ask_user(
+                activity_id=activity.id, run_id=run.id, tool_call_id=tool_call_id
+            ) == {"outcome": "already_consumed"}
+
+        # mediate_bot_ask_user: empty questions -> escalate invalid_questions_or_user.
+        activity.last_mediated_tool_call_id = None
+        activity.mediation_state = "none"
+        await activity.save(
+            update_fields=["last_mediated_tool_call_id", "mediation_state"]
+        )
+        run.pending_tool_input = {"questions": []}
+        await run.save(update_fields=["pending_tool_input"])
+        with patch(
+            "app.services.bot_activity.publish_bot_activity_event",
+            new=AsyncMock(),
+        ):
+            no_q = await mediation.mediate_bot_ask_user(
+                activity_id=activity.id, run_id=run.id, tool_call_id=tool_call_id
+            )
+        assert no_q["outcome"] == "escalated"
+
+        # _build_mediation_messages with no instruction_summary, no memory, only blank messages.
+        minimal = mediation._build_mediation_messages(
+            activity=SimpleNamespace(title="Bare task", instruction_summary=""),
+            questions=[{"id": "q", "question": "ok?"}],
+            recent_messages=[SimpleNamespace(role="user", content="   ")],
+            memory_lines=[],
+        )
+        assert "Recent conversation:" not in minimal[1]["content"]
+    finally:
+        await Tortoise.close_connections()
