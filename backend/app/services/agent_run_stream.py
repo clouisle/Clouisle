@@ -25,6 +25,15 @@ TERMINAL_EVENT_GRACE_SECONDS = 5.0
 REPLAY_PAGE_SIZE = 256
 SSE_HEARTBEAT_INTERVAL_SECONDS = 15.0
 TERMINAL_EVENT_TYPES = {"run_end"}
+BOT_HIDDEN_SSE_EVENT_TYPES: frozenset[str] = frozenset(
+    {
+        "reasoning_start",
+        "reasoning_delta",
+        "reasoning_end",
+        "tool_call",
+        "tool_result",
+    }
+)
 TERMINAL_STATUSES = {
     AgentRunStatus.COMPLETED,
     AgentRunStatus.STOPPED,
@@ -301,14 +310,41 @@ class AgentRunStream(EventSink):
         }
 
 
+async def _resolve_excluded_sse_event_types(run_id: UUID) -> frozenset[str]:
+    """Hide reasoning/tool trace events only on foreground Colsland Bot streams.
+
+    Regular Agent chat and internal worker runs continue to receive every event.
+    """
+    from app.models.agent import Agent, Conversation
+
+    run = await AgentRun.get_or_none(id=run_id).only("agent_id", "conversation_id")
+    if run is None:
+        return frozenset()
+    agent = await Agent.get_or_none(id=run.agent_id).only("is_colsland_bot")
+    if agent is None or not getattr(agent, "is_colsland_bot", False):
+        return frozenset()
+    conv = await Conversation.get_or_none(id=run.conversation_id).only(
+        "is_internal_worker"
+    )
+    if conv is not None and getattr(conv, "is_internal_worker", False):
+        return frozenset()
+    return BOT_HIDDEN_SSE_EVENT_TYPES
+
+
 async def sse_events(
     run_id: UUID,
     from_sequence: int = 0,
     heartbeat_interval: float = SSE_HEARTBEAT_INTERVAL_SECONDS,
     known_sequence: int = 0,
     stream_epoch: UUID | str | None = None,
+    excluded_event_types: frozenset[str] | None = None,
 ) -> AsyncIterator[str]:
     """Replay from PostgreSQL then follow durable events until run completion."""
+    hidden_events = (
+        excluded_event_types
+        if excluded_event_types is not None
+        else await _resolve_excluded_sse_event_types(run_id)
+    )
     stream = AgentRunStream(run_id)
     event_queue: asyncio.Queue[dict[str, Any] | Exception | None] = asyncio.Queue(
         maxsize=64
@@ -321,6 +357,8 @@ async def sse_events(
                 known_sequence=known_sequence,
                 stream_epoch=stream_epoch,
             ):
+                if hidden_events and event.get("type") in hidden_events:
+                    continue
                 await event_queue.put(event)
             await event_queue.put(None)
         except Exception as exc:

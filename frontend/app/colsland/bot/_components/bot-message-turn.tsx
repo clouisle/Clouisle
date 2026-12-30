@@ -6,10 +6,8 @@ import {
   AlertCircle,
   AudioLines,
   Check,
-  ChevronDown,
   ChevronLeft,
   ChevronRight,
-  ChevronUp,
   Copy,
   Download,
   Eye,
@@ -36,16 +34,12 @@ import { getImageAssetUrl, getVideoAssetUrl } from '@/lib/utils/tool-result'
 import {
   isFilePart,
   isImagePart,
-  isMcpToolCallPart,
   isMediaResultPart,
-  isReasoningPart,
   isStoppedPart,
   isTextPart,
-  isToolCallPart,
   type ChatMessage,
   type ChatPreviewPayload,
   type FilePart,
-  type MessagePart,
 } from '@/components/chat/types'
 import {
   collectExtraArtifactFiles,
@@ -204,157 +198,6 @@ function BotBubbleMarkdown({
   )
 }
 
-function BotTraceDisclosure({ parts }: { parts: MessagePart[] }) {
-  const t = useTranslations('platform.colslandBot')
-  const [open, setOpen] = React.useState(false)
-
-  const reasoningText = parts
-    .filter(isReasoningPart)
-    .map((part) => part.text.trim())
-    .filter(Boolean)
-    .join('\n\n')
-
-  const toolCalls = parts.filter(
-    (part) => isToolCallPart(part) || isMcpToolCallPart(part),
-  )
-
-  const isRunning = parts.some(
-    (part) =>
-      (isReasoningPart(part) && part.state === 'streaming') ||
-      ((isToolCallPart(part) || isMcpToolCallPart(part)) &&
-        (part.state === 'pending' || part.state === 'running')),
-  )
-
-  if (!reasoningText && toolCalls.length === 0) return null
-
-  return (
-    <div className="max-w-[85%] sm:max-w-[78%]">
-      <button
-        type="button"
-        aria-expanded={open}
-        onClick={() => setOpen((value) => !value)}
-        className="inline-flex items-center gap-1.5 rounded-full bg-[#f2f2f3]/80 px-3 py-1 text-xs text-muted-foreground transition-colors hover:bg-[#e8e8ea] hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring dark:bg-muted/60 dark:hover:bg-muted"
-      >
-        {isRunning && <Loader2 className="size-3 animate-spin" aria-hidden="true" />}
-        <span>{t('thinkingProcess')}</span>
-        {toolCalls.length > 0 && (
-          <span className="tabular-nums opacity-75">({toolCalls.length})</span>
-        )}
-        {open ? (
-          <ChevronUp className="size-3" aria-hidden="true" />
-        ) : (
-          <ChevronDown className="size-3" aria-hidden="true" />
-        )}
-      </button>
-
-      {open && (
-        <div className="mt-1.5 space-y-2 rounded-[18px] bg-[#f7f7f8] px-3.5 py-2.5 text-xs text-muted-foreground dark:bg-muted/50">
-          {reasoningText && (
-            <p className="whitespace-pre-wrap break-words leading-relaxed">
-              {reasoningText}
-            </p>
-          )}
-          {toolCalls.length > 0 && (
-            <ul className="space-y-1">
-              {toolCalls.map((call) => {
-                const label = isMcpToolCallPart(call)
-                  ? `${call.serverName}/${call.toolName}`
-                  : call.toolDisplayName || call.toolName
-                return (
-                  <li key={call.toolCallId} className="flex items-center gap-1.5">
-                    {(call.state === 'pending' || call.state === 'running') && (
-                      <Loader2 className="size-3 shrink-0 animate-spin" aria-hidden="true" />
-                    )}
-                    <span className="truncate font-medium text-foreground/80">
-                      {label}
-                    </span>
-                  </li>
-                )
-              })}
-            </ul>
-          )}
-        </div>
-      )}
-    </div>
-  )
-}
-
-function BotLinkedActivityCards({
-  activities,
-  onOpenActivityPanel,
-}: {
-  activities: BotActivity[]
-  onOpenActivityPanel?: () => void
-}) {
-  const t = useTranslations('platform.colslandBot')
-  if (activities.length === 0) return null
-
-  return (
-    <div className="flex w-full max-w-[88%] flex-col gap-1.5 sm:max-w-[78%]">
-      {activities.map((activity) => {
-        const active = activity.status === 'queued' || activity.status === 'running'
-        const waiting =
-          activity.status === 'waiting_approval' ||
-          activity.status === 'waiting_input'
-        const statusText =
-          activity.status === 'queued'
-            ? t('activityStatusQueued')
-            : activity.status === 'running'
-              ? t('activityStatusRunning')
-              : activity.status === 'waiting_approval'
-                ? t('activityStatusWaitingApproval')
-                : activity.status === 'waiting_input'
-                  ? t('activityStatusWaitingInput')
-                  : activity.status === 'failed'
-                    ? t('activityStatusFailed')
-                    : activity.status === 'cancelled'
-                      ? t('activityStatusCancelled')
-                      : t('activityStatusCompleted')
-        return (
-          <button
-            key={activity.id}
-            type="button"
-            data-testid="bot-inline-activity-card"
-            onClick={onOpenActivityPanel}
-            className="flex w-full items-center gap-2.5 rounded-2xl border border-border/70 bg-background px-3.5 py-2 text-left transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            {active && (
-              <Loader2
-                className="size-3.5 shrink-0 animate-spin text-muted-foreground"
-                aria-hidden="true"
-              />
-            )}
-            <div className="min-w-0 flex-1">
-              <p className="truncate text-[13px] font-medium text-foreground">
-                {activity.title}
-              </p>
-              <p
-                className={cn(
-                  'truncate text-[12px]',
-                  activity.status === 'failed'
-                    ? 'text-destructive'
-                    : waiting
-                      ? 'text-amber-600 dark:text-amber-400'
-                      : 'text-muted-foreground',
-                )}
-              >
-                {statusText}
-                {activity.progress_summary
-                  ? ` · ${activity.progress_summary}`
-                  : ''}
-              </p>
-            </div>
-            <ChevronRight
-              className="size-3.5 shrink-0 text-muted-foreground"
-              aria-hidden="true"
-            />
-          </button>
-        )
-      })}
-    </div>
-  )
-}
-
 export interface BotMessageTurnProps {
   message: ChatMessage
   isLastAssistant?: boolean
@@ -372,8 +215,6 @@ export function BotMessageTurn({
   message,
   isLastAssistant = false,
   isStreaming = false,
-  activities,
-  onOpenActivityPanel,
   onEditMessage,
   onRegenerate,
   onSwitchVersion,
@@ -405,20 +246,6 @@ export function BotMessageTurn({
   const versionCount = message.versionCount ?? 1
   const versionNumber = message.versionNumber ?? versionCount
   const versionIndex = Math.max(0, Math.min(versionCount - 1, versionNumber - 1))
-
-  const linkedActivities = React.useMemo(() => {
-    if (!activities || activities.length === 0) return []
-    const linkedId =
-      typeof message.metadata?.linkedActivityId === 'string'
-        ? message.metadata.linkedActivityId
-        : undefined
-    return activities.filter(
-      (activity) =>
-        (linkedId && activity.id === linkedId) ||
-        activity.card_message_id === message.id ||
-        activity.source_message_id === message.id,
-    )
-  }, [activities, message.id, message.metadata])
 
   if (message.role === 'user') {
     const images = message.parts.filter(isImagePart)
@@ -522,13 +349,6 @@ export function BotMessageTurn({
           )
         )}
 
-        {!editing && linkedActivities.length > 0 && (
-          <BotLinkedActivityCards
-            activities={linkedActivities}
-            onOpenActivityPanel={onOpenActivityPanel}
-          />
-        )}
-
         {!editing && (
           <div className="flex items-center gap-1 pr-1 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
             {cleanText.trim() && (
@@ -628,13 +448,6 @@ export function BotMessageTurn({
       data-testid="bot-assistant-turn"
       className="group flex flex-col items-start gap-1.5"
     >
-      <BotTraceDisclosure parts={message.parts} />
-
-      <BotLinkedActivityCards
-        activities={linkedActivities}
-        onOpenActivityPanel={onOpenActivityPanel}
-      />
-
       {contentBlocks.map((block) => {
         if (block.kind === 'text') {
           return (

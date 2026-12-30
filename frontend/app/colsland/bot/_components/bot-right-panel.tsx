@@ -815,6 +815,51 @@ export function BotRightPanel({
                   </div>
                 </div>
               )}
+              {selectedActivity.mediation_history &&
+                selectedActivity.mediation_history.length > 0 && (
+                  <div className="space-y-1.5" data-testid="bot-activity-mediation-log">
+                    <p className="text-xs font-medium text-muted-foreground">
+                      {t('activityMediationLog')}
+                    </p>
+                    <div className="max-h-48 space-y-2 overflow-y-auto rounded-xl bg-muted/40 p-3">
+                      {selectedActivity.mediation_history.map((entry, idx) => {
+                        const actionLabel =
+                          entry.action === 'auto_answer'
+                            ? t('activityMediationAutoAnswered')
+                            : entry.action === 'escalate'
+                              ? t('activityMediationEscalated')
+                              : entry.action === 'human_skip'
+                                ? t('activityMediationHumanSkipped')
+                                : t('activityMediationHumanAnswered')
+                        const answerValues = entry.answers
+                          ? Object.values(entry.answers)
+                              .map((v) => String(v))
+                              .filter(Boolean)
+                              .join(', ')
+                          : ''
+                        return (
+                          <div
+                            key={`${entry.tool_call_id ?? idx}-${entry.created_at ?? idx}`}
+                            className="space-y-0.5 text-xs"
+                          >
+                            <p className="font-medium text-foreground">{actionLabel}</p>
+                            {entry.questions && entry.questions.length > 0 && (
+                              <p className="text-muted-foreground">
+                                {entry.questions.map((q) => q.question).join(' / ')}
+                              </p>
+                            )}
+                            {answerValues && (
+                              <p className="text-foreground/90">{answerValues}</p>
+                            )}
+                            {entry.reason && (
+                              <p className="text-muted-foreground">{entry.reason}</p>
+                            )}
+                          </div>
+                        )
+                      })}
+                    </div>
+                  </div>
+                )}
             </div>
           )}
           <DialogFooter>

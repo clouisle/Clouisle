@@ -1068,6 +1068,11 @@ def _plane_tool_error(
     from app.services.colsland_bot_coordinator_tools import (
         is_colsland_bot_coordinator_tool,
     )
+    from app.services.colsland_bot_kb import (
+        KNOWLEDGE_SEARCH_TOOL,
+        LIST_KNOWLEDGE_BASES_TOOL,
+    )
+    from app.services.colsland_bot_tools import COLSLAND_BOT_L1_FAST_BUILTIN_SET
     from app.services.tool_result_readback import READ_TOOL_RESULT_TOOL
 
     is_coordinator_tool = is_colsland_bot_coordinator_tool(tool_name)
@@ -1079,6 +1084,8 @@ def _plane_tool_error(
         is_coordinator_tool
         or tool_name in _CHAT_MEMORY_TOOL_NAMES
         or tool_name == READ_TOOL_RESULT_TOOL
+        or tool_name in COLSLAND_BOT_L1_FAST_BUILTIN_SET
+        or tool_name in {LIST_KNOWLEDGE_BASES_TOOL, KNOWLEDGE_SEARCH_TOOL}
     ):
         return None
     return _plane_tool_rejection(tool_name)

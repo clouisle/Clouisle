@@ -19,6 +19,7 @@ Responsibilities:
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import re
 import time
@@ -158,6 +159,12 @@ def serialize_bot_activity(
         if hasattr(activity.callback_status, "value")
         else str(activity.callback_status),
         "pending_interaction": pending_interaction,
+        "parent_activity_id": (
+            str(activity.parent_activity_id) if activity.parent_activity_id else None
+        ),
+        "mediation_state": str(getattr(activity, "mediation_state", None) or "none"),
+        "auto_answer_count": int(getattr(activity, "auto_answer_count", 0) or 0),
+        "mediation_history": list(getattr(activity, "mediation_history", None) or []),
         "created_at": activity.created_at.isoformat() if activity.created_at else None,
         "started_at": activity.started_at.isoformat() if activity.started_at else None,
         "finished_at": (
@@ -278,6 +285,7 @@ async def resolve_pending_interaction_for_activity(
         )
         return {
             "kind": "approval",
+            "agent_id": str(run.agent_id),
             "run_id": str(run.id),
             "worker_conversation_id": (
                 str(activity.worker_conversation_id)
@@ -293,6 +301,7 @@ async def resolve_pending_interaction_for_activity(
 
     return {
         "kind": "ask_user",
+        "agent_id": str(run.agent_id),
         "run_id": str(run.id),
         "worker_conversation_id": (
             str(activity.worker_conversation_id)
@@ -302,6 +311,7 @@ async def resolve_pending_interaction_for_activity(
         "tool_call_id": run.pending_tool_call_id,
         "tool_name": run.pending_tool_name,
         "tool_input": run.pending_tool_input,
+        "mediation_state": str(getattr(activity, "mediation_state", None) or "none"),
     }
 
 
@@ -414,6 +424,7 @@ async def dispatch_bot_activity(
 
     active_count = await BotActivity.filter(
         user_id=user.id,
+        parent_activity_id__isnull=True,
         status__in=ACTIVE_BOT_ACTIVITY_STATUSES,
     ).count()
     if active_count >= MAX_ACTIVE_ACTIVITIES_PER_USER:
@@ -1167,6 +1178,29 @@ async def build_active_activities_ledger(
         )
         snippet = _sanitize_untrusted_text(detail, 100)
         suffix = f" — {snippet}" if snippet else ""
+        if (
+            item.status == BotActivityStatus.WAITING_INPUT
+            and getattr(item, "mediation_state", None) == "escalated"
+            and item.underlying_run_type == "agent_run"
+            and item.underlying_run_id
+        ):
+            run = await AgentRun.get_or_none(id=item.underlying_run_id)
+            raw_questions = (
+                run.pending_tool_input.get("questions")
+                if run is not None and isinstance(run.pending_tool_input, dict)
+                else None
+            )
+            if isinstance(raw_questions, list):
+                q_parts: list[str] = []
+                for q in raw_questions[:5]:
+                    if not isinstance(q, dict):
+                        continue
+                    qid = _sanitize_untrusted_text(str(q.get("id") or ""), 40)
+                    qtext = _sanitize_untrusted_text(str(q.get("question") or ""), 120)
+                    if qid and qtext:
+                        q_parts.append(f"{qid}: {qtext}")
+                if q_parts:
+                    suffix += f" | pending_questions=[{'; '.join(q_parts)}]"
         lines.append(f"- [{status}] {safe_title} (id={item.id}){suffix}")
     lines.append("</untrusted_activity_ledger>")
     return "\n".join(lines)
@@ -1293,6 +1327,20 @@ async def sync_bot_activity_waiting(
             "activity_patch",
             serialize_bot_activity(activity, pending_interaction=pending),
         )
+        if (
+            not is_workflow
+            and not is_approval
+            and pending is not None
+            and pending.get("kind") == "ask_user"
+            and pending.get("tool_call_id")
+        ):
+            from app.services.bot_ask_user_mediation import enqueue_ask_user_mediation
+
+            await enqueue_ask_user_mediation(
+                activity_id=activity.id,
+                run_id=run_id,
+                tool_call_id=str(pending["tool_call_id"]),
+            )
     except Exception:
         logger.debug("Failed to sync waiting state for run %s", run_id, exc_info=True)
 
@@ -1341,7 +1389,7 @@ async def sync_bot_activity_terminal(
                     existing.append(ref)
                     seen.add(key)
             updates["artifact_refs"] = existing
-        if status == BotActivityStatus.CANCELLED:
+        if status == BotActivityStatus.CANCELLED or activity.parent_activity_id is not None:
             updates["callback_status"] = BotActivityCallbackStatus.SUPPRESSED
         updated = await BotActivity.filter(
             id=activity.id,
@@ -1361,7 +1409,11 @@ async def sync_bot_activity_terminal(
             "activity_patch",
             serialize_bot_activity(activity),
         )
-        if enqueue_callback and status != BotActivityStatus.CANCELLED:
+        if (
+            enqueue_callback
+            and status != BotActivityStatus.CANCELLED
+            and activity.parent_activity_id is None
+        ):
             await _enqueue_callback(activity)
         return activity
     except Exception:
@@ -1372,26 +1424,24 @@ async def sync_bot_activity_terminal(
 
 
 async def _enqueue_callback(activity: BotActivity) -> None:
-    try:
-        from app.tasks.bot_activity import deliver_bot_activity_callback_task
+    from app.services.bot_events import BotEvent, BotEventSource, BotEventType, emit_bot_event
 
-        deliver_bot_activity_callback_task.apply_async(
-            kwargs={
+    await emit_bot_event(
+        BotEvent(
+            event_type=BotEventType.ACTIVITY_TERMINAL.value,
+            source=BotEventSource.ACTIVITY.value,
+            user_id=activity.user_id,
+            bot_conversation_id=activity.bot_conversation_id,
+            payload={
                 "bot_conversation_id": str(activity.bot_conversation_id),
                 "batch_id": str(activity.batch_id) if activity.batch_id else None,
             },
-            queue="bot_callback",
-        )
-    except Exception:
-        logger.warning(
-            "Failed to enqueue callback for BotActivity %s; executing inline fallback",
-            activity.id,
-            exc_info=True,
-        )
-        await deliver_bot_activity_callbacks(
-            bot_conversation_id=activity.bot_conversation_id,
-            batch_id=activity.batch_id,
-        )
+            idempotency_key=(
+                f"activity_terminal:{activity.id}:{int(activity.worker_generation or 0)}"
+            ),
+        ),
+        queue="bot_callback",
+    )
 
 
 def _callback_target_key(item: BotActivity) -> tuple[str, int]:
@@ -1601,10 +1651,12 @@ class BotTimelineInjector:
 
             last_msg = (
                 await Message.filter(
-                    conversation_id=bot_conversation_id, is_active=True
+                    conversation_id=bot_conversation_id,
+                    is_active=True,
+                    is_round_canonical=True,
                 )
                 .using_db(conn)
-                .order_by("-created_at")
+                .order_by("-created_at", "-id")
                 .first()
             )
             msg = await Message.create(
@@ -1761,7 +1813,6 @@ async def synthesize_coordinator_callback_reply(
             return fallback, None, None, None
         _bot, bot_agent = await ensure_colsland_bot(user)
         user_locale = await resolve_language(getattr(user, "locale", None))
-        is_zh = str(user_locale or "").lower().startswith("zh")
 
         system_prompt = build_system_prompt(
             bot_agent,
@@ -1813,37 +1864,44 @@ async def synthesize_coordinator_callback_reply(
                 ]
                 if names:
                     artifact_line = f"\nArtifacts: {', '.join(names)}"
+            mediation_line = ""
+            history = getattr(item, "mediation_history", None) or []
+            if history:
+                summary_parts: list[str] = []
+                for entry in history[-5:]:
+                    if not isinstance(entry, dict):
+                        continue
+                    act = str(entry.get("action") or "")
+                    ans = entry.get("answers")
+                    if act == "auto_answer" and isinstance(ans, dict):
+                        summary_parts.append(
+                            f"auto_answered={json.dumps(ans, ensure_ascii=False)}"
+                        )
+                    elif act in ("human_answer", "human_skip"):
+                        summary_parts.append(f"{act}")
+                    elif act == "escalate":
+                        summary_parts.append("escalated_to_user")
+                if summary_parts:
+                    mediation_line = (
+                        "\nQuestion mediation log: " + "; ".join(summary_parts)
+                    )
             blocks.append(
-                f"### {item.title} [{status_val}]\n{detail or '(no output)'}{artifact_line}"
+                f"### {item.title} [{status_val}]\n{detail or '(no output)'}{artifact_line}{mediation_line}"
             )
 
         handoff_payload = "\n\n".join(blocks)
-        if is_zh:
-            handoff_instruction = (
-                "[内部系统通知 — 后台任务已结束，本条消息不会展示给用户]\n"
-                "以下是你派发给后台执行单元并已完成的完整结果：\n\n"
-                f"{handoff_payload}\n\n"
-                "你是直接对用户负责的主助手。请以你自己的身份和语气，结合上方对话上下文，"
-                "把**完整、可直接使用的最终结果**直接呈现在这条回复里：\n"
-                "1. 严禁只给摘要或让用户去其他地方看全文。\n"
-                "2. 保留全部实质内容、清单、明细、步骤、时间、交通、预算、数据或代码（除非用户明确要求只要简短摘要）。\n"
-                "3. 若任务失败，清晰说明原因及可行的下一步。\n"
-                "4. 不要提及“内部通知”“回调机制”“子 Agent”等系统实现细节。"
-            )
-        else:
-            handoff_instruction = (
-                "[Internal system handoff — background task finished, hidden from user]\n"
-                "Here is the complete output from the background task(s) you dispatched:\n\n"
-                f"{handoff_payload}\n\n"
-                "You are directly accountable to the user for the final deliverable. Reply directly "
-                "in your own voice, incorporating the conversation context, and deliver the **full, "
-                "ready-to-use result** right here:\n"
-                "1. NEVER reply with only a summary or tell the user to look elsewhere for the full version.\n"
-                "2. Keep all substantive details, lists, schedules, data, tables, or code unless the "
-                "user explicitly asked for a brief summary.\n"
-                "3. If a task failed, clearly explain why and suggest the next step.\n"
-                "4. Do not mention internal handoff, callback mechanics, or sub-agent plumbing."
-            )
+        handoff_instruction = (
+            "[Internal system handoff — background task finished, hidden from user]\n"
+            "Here is the complete output from the background task(s):\n\n"
+            f"{handoff_payload}\n\n"
+            "You are directly accountable to the user for the final reply. Respond naturally "
+            "in your own voice using the conversation context and present the full, directly "
+            "usable result here:\n"
+            "1. Never reply with only a summary or point the user elsewhere for the full output.\n"
+            "2. Preserve all substantive details and structure unless the user asked for a brief summary.\n"
+            "3. If a task failed, clearly explain the reason and practical next steps.\n"
+            "4. Never mention internal handoffs, callbacks, workers, or sub-agents."
+        )
         llm_messages.append({"role": "user", "content": handoff_instruction})
 
         chat_model = await resolve_agent_chat_model(bot_agent)

@@ -76,7 +76,7 @@ def _context(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    "fabricated", ["platform_list_teams", "web_search", "knowledge_search"]
+    "fabricated", ["platform_list_teams", "bash", "generate_image"]
 )
 async def test_l1_fabricated_platform_and_builtin_calls_are_rejected(fabricated):
     runner = AsyncMock(return_value="should-not-run")
@@ -128,13 +128,30 @@ async def test_l2_worker_coordinator_only_call_is_rejected():
 @pytest.mark.asyncio
 async def test_l1_direct_plane_guard_rejects_platform_and_builtin():
     agent = SimpleNamespace(is_colsland_bot=True, team_id=None)
-    for tool_name in ("platform_list_teams", "web_search", "knowledge_search"):
+    for tool_name in (
+        "platform_list_teams",
+        "bash",
+        "write",
+        "artifact",
+        "generate_image",
+    ):
         direct = json.loads(
             await chat_tools.execute_tool_call(
                 tool_name, {}, agent=agent, is_internal_worker=False
             )
         )
         assert direct["error"]
+    for fast_tool in (
+        "web_search",
+        "fetch_webpage",
+        "get_current_time",
+        "knowledge_search",
+        "list_knowledge_bases",
+    ):
+        assert (
+            chat_tools._plane_tool_error(fast_tool, agent, is_internal_worker=False)
+            is None
+        )
 
 
 @pytest.mark.asyncio

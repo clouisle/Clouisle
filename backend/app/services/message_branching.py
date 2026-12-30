@@ -372,6 +372,29 @@ async def activate_conversation_branch(
     ]
 
     active_ids = set(canonical_ids)
+    # Async Bot timeline injections (task callbacks, escalated questions, and
+    # proactive reminders) may commit while a turn is finishing. Preserve any
+    # active canonical injected chain anchored to a node on this active path.
+    if active_ids:
+        frontier = set(active_ids)
+        while frontier:
+            injected_children = (
+                await Message.filter(
+                    conversation_id=conversation_id,
+                    is_active=True,
+                    is_round_canonical=True,
+                    origin__in=["task_callback", "task_question", "proactive"],
+                    branch_parent_id__in=list(frontier),
+                )
+                .using_db(using_db)
+                .only("id")
+                .all()
+            )
+            next_frontier = {
+                msg.id for msg in injected_children if msg.id not in active_ids
+            }
+            active_ids.update(next_frontier)
+            frontier = next_frontier
     if round_ids:
         round_steps = (
             await Message.filter(

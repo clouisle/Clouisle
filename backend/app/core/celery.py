@@ -214,6 +214,12 @@ celery_app.conf.beat_schedule = {
         "schedule": crontab(minute=17),
         "options": {"queue": "default"},
     },
+    # Sweep persistent one-shot and recurring Colsland Bot scheduled events.
+    "sweep-due-bot-scheduled-events": {
+        "task": "app.tasks.bot_activity.sweep_due_bot_scheduled_events",
+        "schedule": 30.0,
+        "options": {"queue": "bot_callback"},
+    },
 }
 
 

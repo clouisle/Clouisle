@@ -28,17 +28,25 @@ logger = logging.getLogger(__name__)
 
 COORDINATOR_DISPATCH_TOOL = "dispatch_activity"
 COORDINATOR_STEER_TOOL = "steer_activity"
+COORDINATOR_ANSWER_TOOL = "answer_activity"
 COORDINATOR_CANCEL_TOOL = "cancel_activity"
 COORDINATOR_DETAIL_TOOL = "get_activity_detail"
 COORDINATOR_CAPABILITIES_TOOL = "lookup_capabilities"
+COORDINATOR_SCHEDULE_TOOL = "schedule_event"
+COORDINATOR_LIST_SCHEDULES_TOOL = "list_scheduled_events"
+COORDINATOR_CANCEL_SCHEDULE_TOOL = "cancel_scheduled_event"
 
 COORDINATOR_TOOL_NAMES: frozenset[str] = frozenset(
     {
         COORDINATOR_DISPATCH_TOOL,
         COORDINATOR_STEER_TOOL,
+        COORDINATOR_ANSWER_TOOL,
         COORDINATOR_CANCEL_TOOL,
         COORDINATOR_DETAIL_TOOL,
         COORDINATOR_CAPABILITIES_TOOL,
+        COORDINATOR_SCHEDULE_TOOL,
+        COORDINATOR_LIST_SCHEDULES_TOOL,
+        COORDINATOR_CANCEL_SCHEDULE_TOOL,
     }
 )
 
@@ -48,43 +56,45 @@ def is_colsland_bot_coordinator_tool(tool_name: str) -> bool:
 
 
 def build_coordinator_system_instruction(locale: str | None = None) -> str:
-    """Static routing instruction kept at a stable prefix for Prompt Caching."""
-    is_zh = (locale or "").lower().startswith("zh")
-    if is_zh:
-        return (
-            "## 协屿 Bot 实时调度规范\n"
-            "你是前台实时调度员（Coordinator），按**耗时与复杂度**决定自己快答还是派发后台执行：\n"
-            "1. **可以直接前台回复（快速、一步完成、无需重工具）**：\n"
-            "   - 寒暄、简单问答、概念解释、简短改写或翻译、单次记忆读写（`search_memory` / `create_memory_entity` 等）；\n"
-            "   - 查询、补充/纠偏（`steer_activity`）或取消（`cancel_activity`）已有后台任务；\n"
-            "   - 需求过于模糊无法开工时，先简短追问确认。\n"
-            "2. **必须立刻调用 `dispatch_activity` 交给后台（耗时、多步或需要外部工具）**：\n"
-            "   - 任何重型/耗时任务：如 PPT/演示文稿制作、深度调研、完整攻略/方案/报告撰写、批量整理、代码开发与文件生成；\n"
-            "   - 任何需要调用外部工具的任务：联网搜索、查实时信息（天气/票价/时刻）、读/写附件与文件、知识库检索、"
-            "操作文档/项目/待办/日历/清单、调用团队 Agent 或运行 Workflow。\n"
-            "   - 拿到 `activity_id` 后用一两句话告知用户已开始处理，完成后会把完整结果直接发在这里。\n"
-            "3. 用户一句话包含多个独立后台任务时，同轮并行调用多次 `dispatch_activity`。\n"
-            "4. 若需派给特定团队 Agent 或 Workflow，先调用 `lookup_capabilities`。\n"
-            "5. 绝不要在后台任务完成前编造结果；任务完成后系统会把完整结果交给你，由你直接完整回复给用户。"
-        )
+    """Static English-only routing instruction kept stable for Prompt Caching."""
+    _ = locale
     return (
-        "## Colsland Bot Real-Time Coordination Rules\n"
-        "You are a fast front-desk Coordinator. Route by **effort and latency**:\n"
-        "1. **Handle directly in the foreground (fast, single-step, no heavy tools)**:\n"
-        "   - Greetings, simple Q&A, quick explanations, short rewrites/translations, and memory reads/writes;\n"
-        "   - Checking, steering (`steer_activity`), or cancelling (`cancel_activity`) existing background tasks;\n"
-        "   - Asking a brief clarifying question when the request is too ambiguous to start.\n"
-        "2. **MUST call `dispatch_activity` immediately (slow, multi-step, or requires external tools)**:\n"
-        "   - Heavy/time-consuming deliverables: PPT/deck creation, in-depth research, full itineraries/plans/reports, "
-        "batch processing, coding, or file generation;\n"
-        "   - Any task requiring external tools: web search, live info (weather/prices/schedules), files/attachments, "
-        "knowledge base search, documents/projects/todos/calendars/checklists, team Agents, or Workflows.\n"
-        "   - After getting `activity_id`, briefly confirm work has started and that you will share the full "
-        "result right here once ready.\n"
-        "3. For multiple independent background tasks in one message, call `dispatch_activity` in parallel.\n"
-        "4. Use `lookup_capabilities` before dispatching to a specific team Agent or Workflow.\n"
-        "5. Never fabricate results before a background task finishes; once finished, you will deliver "
-        "the complete result directly in this chat."
+        "## Personal Assistant & Execution Rules\n"
+        "You are the user's personal assistant. Always speak naturally in first person ('I') "
+        "and keep replies direct and human.\n"
+        "- Never expose internal mechanics, tool names, queues, capability lookups, "
+        "background workers, or sub-agents.\n\n"
+        "### Direct vs. Background Execution\n"
+        "1. **Handle directly in the foreground** whenever a request can be completed quickly "
+        "with your available tools:\n"
+        "   - Conversation, reasoning, writing, translation, and memory reads/writes.\n"
+        "   - Fast single-step lookups (current time, calculations, quick web searches, "
+        "fetching a webpage, or querying accessible knowledge bases).\n"
+        "   - Managing existing background tasks (`steer_activity`, `answer_activity`, "
+        "`cancel_activity`, `get_activity_detail`) and scheduled events (`schedule_event`, "
+        "`list_scheduled_events`, `cancel_scheduled_event`).\n"
+        "   - Asking a brief clarifying question when the request is genuinely too ambiguous to begin.\n"
+        "2. **Move to the background (`dispatch_activity`)** for slow, multi-step, or heavy work:\n"
+        "   - Deep multi-source research, complex deliverables, code/file/media generation, "
+        "or attachment processing.\n"
+        "   - Stateful platform actions, external integrations/MCP tools, or delegating to a "
+        "specific published Agent or Workflow (call `lookup_capabilities` first when targeting one).\n"
+        "   - Parallelize independent background tasks in the same turn.\n"
+        "   - After starting background work, acknowledge briefly in first person without "
+        "reciting instructions or internal status. Never fabricate unfinished results; "
+        "deliver the complete result once ready.\n\n"
+        "### Proactive Scheduling & Reminders\n"
+        "- Use `schedule_event` for explicit reminders or recurring tasks, and proactively "
+        "when the user mentions a concrete upcoming commitment, deadline, or pending follow-up "
+        "where a timely check-in is clearly useful (skip casual or vague time mentions).\n"
+        "- Use `proactive.reminder` for simple check-ins/reminders and `proactive.task` when "
+        "execution requires tools or synthesis. Verify current time if needed so one-shot "
+        "`run_at` is always in the future.\n"
+        "- **Keep confirmations minimal**: when creating a reminder or proactive follow-up, "
+        "reply briefly and naturally (e.g., a short acknowledgment). Do NOT announce that you "
+        "created a reminder, promise when you will notify them, or recite event IDs, titles, "
+        "timestamps, timezones, or status fields unless the user explicitly asks for schedule "
+        "details or asks to confirm exact timing."
     )
 
 
@@ -162,6 +172,36 @@ def get_coordinator_tools_openai() -> list[dict[str, Any]]:
         {
             "type": "function",
             "function": {
+                "name": COORDINATOR_ANSWER_TOOL,
+                "description": (
+                    "Submit the user's answer (or skip) to a background activity in waiting_input state "
+                    "whose question you relayed to the user. Match question IDs from the activity ledger "
+                    "or get_activity_detail."
+                ),
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "activity_id": {
+                            "type": "string",
+                            "description": "UUID of the waiting_input activity.",
+                        },
+                        "answers": {
+                            "type": "object",
+                            "description": "Map of question_id to answer string.",
+                        },
+                        "skipped": {
+                            "type": "boolean",
+                            "default": False,
+                            "description": "Set true only if the user explicitly skips answering.",
+                        },
+                    },
+                    "required": ["activity_id"],
+                },
+            },
+        },
+        {
+            "type": "function",
+            "function": {
                 "name": COORDINATOR_CANCEL_TOOL,
                 "description": "Cancel a queued, running, or waiting background activity.",
                 "parameters": {
@@ -209,6 +249,94 @@ def get_coordinator_tools_openai() -> list[dict[str, Any]]:
                 },
             },
         },
+        {
+            "type": "function",
+            "function": {
+                "name": COORDINATOR_SCHEDULE_TOOL,
+                "description": (
+                    "Create a persistent one-shot ('once') or recurring ('cron') proactive reminder or task. "
+                    "Use 'proactive.reminder' for proactive check-ins/reminders and 'proactive.task' to execute work."
+                ),
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "title": {
+                            "type": "string",
+                            "description": "Short human-readable title (max 200 chars).",
+                        },
+                        "schedule_kind": {
+                            "type": "string",
+                            "enum": ["once", "cron"],
+                            "default": "once",
+                        },
+                        "run_at": {
+                            "type": "string",
+                            "description": "ISO datetime for 'once' schedules (interpreted in resolved timezone if naive).",
+                        },
+                        "cron_expr": {
+                            "type": "string",
+                            "description": "5-field cron expression for 'cron' schedules (e.g. '0 9 * * *').",
+                        },
+                        "timezone": {
+                            "type": "string",
+                            "description": "Optional IANA timezone override (defaults to user preference, then system config).",
+                        },
+                        "event_type": {
+                            "type": "string",
+                            "enum": ["proactive.reminder", "proactive.task"],
+                            "default": "proactive.reminder",
+                        },
+                        "content": {
+                            "type": "string",
+                            "description": "Reminder message text for proactive.reminder.",
+                        },
+                        "instruction": {
+                            "type": "string",
+                            "description": "Execution instruction for proactive.task.",
+                        },
+                        "max_runs": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "description": "Optional execution cap for cron schedules.",
+                        },
+                    },
+                    "required": ["title"],
+                },
+            },
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": COORDINATOR_LIST_SCHEDULES_TOOL,
+                "description": "List the user's active or paused scheduled reminders and recurring tasks.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "include_inactive": {
+                            "type": "boolean",
+                            "default": False,
+                        },
+                    },
+                },
+            },
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": COORDINATOR_CANCEL_SCHEDULE_TOOL,
+                "description": "Cancel one scheduled reminder or recurring task by its event_id.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "event_id": {
+                            "type": "string",
+                            "description": "UUID of the scheduled event to cancel.",
+                        },
+                    },
+                    "required": ["event_id"],
+                },
+            },
+        },
     ]
 
 
@@ -218,16 +346,24 @@ def get_coordinator_tool_display_names(locale: str | None = None) -> dict[str, s
         return {
             COORDINATOR_DISPATCH_TOOL: "派发后台任务",
             COORDINATOR_STEER_TOOL: "补充任务指令",
+            COORDINATOR_ANSWER_TOOL: "回填任务提问回复",
             COORDINATOR_CANCEL_TOOL: "取消后台任务",
             COORDINATOR_DETAIL_TOOL: "查看任务详情",
             COORDINATOR_CAPABILITIES_TOOL: "查询可用能力",
+            COORDINATOR_SCHEDULE_TOOL: "创建定时提醒",
+            COORDINATOR_LIST_SCHEDULES_TOOL: "查看定时提醒",
+            COORDINATOR_CANCEL_SCHEDULE_TOOL: "取消定时提醒",
         }
     return {
         COORDINATOR_DISPATCH_TOOL: "Dispatch Activity",
         COORDINATOR_STEER_TOOL: "Steer Activity",
+        COORDINATOR_ANSWER_TOOL: "Answer Activity Question",
         COORDINATOR_CANCEL_TOOL: "Cancel Activity",
         COORDINATOR_DETAIL_TOOL: "Get Activity Detail",
         COORDINATOR_CAPABILITIES_TOOL: "Lookup Capabilities",
+        COORDINATOR_SCHEDULE_TOOL: "Schedule Event",
+        COORDINATOR_LIST_SCHEDULES_TOOL: "List Scheduled Events",
+        COORDINATOR_CANCEL_SCHEDULE_TOOL: "Cancel Scheduled Event",
     }
 
 
@@ -323,6 +459,27 @@ async def execute_coordinator_tool(
                 activity_id=activity_id,
                 user=user,
                 instruction=instruction,
+            )
+            return json.dumps(result, ensure_ascii=False)
+
+        if tool_name == COORDINATOR_ANSWER_TOOL:
+            from app.services.bot_ask_user_mediation import answer_waiting_activity
+
+            activity_id = _parse_optional_uuid(
+                args.get("activity_id"), field_name="activity_id"
+            )
+            if activity_id is None:
+                return json.dumps(
+                    {"error": "activity_id is required"}, ensure_ascii=False
+                )
+            raw_answers = args.get("answers")
+            answers = raw_answers if isinstance(raw_answers, dict) else {}
+            skipped = bool(args.get("skipped", False))
+            result = await answer_waiting_activity(
+                activity_id=activity_id,
+                user=user,
+                answers=answers,
+                skipped=skipped,
             )
             return json.dumps(result, ensure_ascii=False)
 
@@ -430,6 +587,63 @@ async def execute_coordinator_tool(
                 ensure_ascii=False,
             )
 
+        if tool_name == COORDINATOR_SCHEDULE_TOOL:
+            from app.services.bot_scheduled_events import (
+                create_scheduled_event,
+                serialize_scheduled_event,
+            )
+
+            if bot_conversation_id is None:
+                return json.dumps(
+                    {"error": "Missing bot conversation context"}, ensure_ascii=False
+                )
+            item = await create_scheduled_event(
+                user=user,
+                bot_conversation_id=bot_conversation_id,
+                title=str(args.get("title") or ""),
+                schedule_kind=str(args.get("schedule_kind") or "once"),
+                run_at=args.get("run_at"),
+                cron_expr=args.get("cron_expr"),
+                timezone=args.get("timezone"),
+                event_type=str(args.get("event_type") or "proactive.reminder"),
+                content=args.get("content"),
+                instruction=args.get("instruction"),
+                max_runs=args.get("max_runs"),
+            )
+            return json.dumps(serialize_scheduled_event(item), ensure_ascii=False)
+
+        if tool_name == COORDINATOR_LIST_SCHEDULES_TOOL:
+            from app.services.bot_scheduled_events import (
+                list_scheduled_events,
+                serialize_scheduled_event,
+            )
+
+            items = await list_scheduled_events(
+                user_id=user.id,
+                bot_conversation_id=bot_conversation_id,
+                include_inactive=bool(args.get("include_inactive", False)),
+            )
+            return json.dumps(
+                {"items": [serialize_scheduled_event(it) for it in items]},
+                ensure_ascii=False,
+            )
+
+        if tool_name == COORDINATOR_CANCEL_SCHEDULE_TOOL:
+            from app.services.bot_scheduled_events import (
+                cancel_scheduled_event,
+                serialize_scheduled_event,
+            )
+
+            event_id = _parse_optional_uuid(
+                args.get("event_id"), field_name="event_id"
+            )
+            if event_id is None:
+                return json.dumps(
+                    {"error": "event_id is required"}, ensure_ascii=False
+                )
+            item = await cancel_scheduled_event(event_id=event_id, user=user)
+            return json.dumps(serialize_scheduled_event(item), ensure_ascii=False)
+
         return json.dumps({"error": f"Unknown coordinator tool: {tool_name}"})
     except BusinessError as exc:
         return json.dumps(
@@ -442,10 +656,14 @@ async def execute_coordinator_tool(
 
 
 __all__ = [
+    "COORDINATOR_ANSWER_TOOL",
+    "COORDINATOR_CANCEL_SCHEDULE_TOOL",
     "COORDINATOR_CANCEL_TOOL",
     "COORDINATOR_CAPABILITIES_TOOL",
     "COORDINATOR_DETAIL_TOOL",
     "COORDINATOR_DISPATCH_TOOL",
+    "COORDINATOR_LIST_SCHEDULES_TOOL",
+    "COORDINATOR_SCHEDULE_TOOL",
     "COORDINATOR_STEER_TOOL",
     "COORDINATOR_TOOL_NAMES",
     "build_coordinator_system_instruction",

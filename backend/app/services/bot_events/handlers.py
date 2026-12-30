@@ -1,0 +1,116 @@
+"""Built-in handlers for the independent Colsland Bot event processor."""
+
+from __future__ import annotations
+
+from typing import Any
+from uuid import UUID
+
+from app.services.bot_events.registry import register_bot_event_handler
+from app.services.bot_events.types import BotEvent, BotEventType
+
+
+async def _handle_activity_terminal(event: BotEvent) -> dict[str, Any]:
+    from app.services.bot_activity import deliver_bot_activity_callbacks
+
+    bot_conv_id = event.bot_conversation_id or (
+        UUID(str(event.payload["bot_conversation_id"]))
+        if event.payload.get("bot_conversation_id")
+        else None
+    )
+    if bot_conv_id is None:
+        return {"outcome": "skipped", "reason": "missing_bot_conversation_id"}
+    raw_batch = event.payload.get("batch_id")
+    batch_id = UUID(str(raw_batch)) if raw_batch else None
+    delivered = await deliver_bot_activity_callbacks(
+        bot_conversation_id=bot_conv_id,
+        batch_id=batch_id,
+    )
+    return {"outcome": "delivered", "delivered": delivered}
+
+
+async def _handle_activity_ask_user(event: BotEvent) -> dict[str, Any]:
+    from app.services.bot_ask_user_mediation import mediate_bot_ask_user
+
+    raw_activity_id = event.payload.get("activity_id")
+    raw_run_id = event.payload.get("run_id")
+    tool_call_id = str(event.payload.get("tool_call_id") or "")
+    if not raw_activity_id or not raw_run_id or not tool_call_id:
+        return {"outcome": "skipped", "reason": "incomplete_ask_user_payload"}
+    return await mediate_bot_ask_user(
+        activity_id=UUID(str(raw_activity_id)),
+        run_id=UUID(str(raw_run_id)),
+        tool_call_id=tool_call_id,
+    )
+
+
+async def _handle_proactive_reminder(event: BotEvent) -> dict[str, Any]:
+    """Deliver a proactive reminder directly into the user's Bot timeline."""
+    from app.services.bot_activity import BotTimelineInjector
+
+    content = str(event.payload.get("content") or "").strip()
+    if event.user_id is None or event.bot_conversation_id is None or not content:
+        return {"outcome": "skipped", "reason": "incomplete_reminder_payload"}
+    title = event.payload.get("title")
+    msg = await BotTimelineInjector.inject_message(
+        bot_conversation_id=event.bot_conversation_id,
+        user_id=event.user_id,
+        content=content,
+        origin="proactive",
+        notify_title=str(title) if title else None,
+        notify_content=content[:200],
+    )
+    return {"outcome": "delivered", "message_id": str(msg.id)}
+
+
+async def _handle_proactive_task(event: BotEvent) -> dict[str, Any]:
+    """Dispatch a background BotActivity for proactive follow-ups or cron jobs."""
+    from app.models.user import User
+    from app.services.bot_activity import dispatch_bot_activity
+
+    instruction = str(
+        event.payload.get("instruction") or event.payload.get("content") or ""
+    ).strip()
+    if event.user_id is None or event.bot_conversation_id is None or not instruction:
+        return {"outcome": "skipped", "reason": "incomplete_task_payload"}
+    user = await User.get_or_none(id=event.user_id)
+    if user is None or not user.is_active:
+        return {"outcome": "skipped", "reason": "user_unavailable"}
+    title = str(event.payload.get("title") or "Scheduled task").strip()[:200]
+    activity = await dispatch_bot_activity(
+        user=user,
+        bot_conversation_id=event.bot_conversation_id,
+        title=title,
+        instruction=instruction,
+        target_type=str(event.payload.get("target_type") or "default_worker"),
+        target_id=(
+            UUID(str(event.payload["target_id"]))
+            if event.payload.get("target_id")
+            else None
+        ),
+        idempotency_key=event.idempotency_key,
+    )
+    return {"outcome": "dispatched", "activity_id": str(activity.id)}
+
+
+async def _handle_external_trigger(event: BotEvent) -> dict[str, Any]:
+    """Default extension hook for future MCP, calendar, or webhook triggers."""
+    return {
+        "outcome": "ignored",
+        "reason": "no_custom_trigger_handler",
+        "source": event.source,
+    }
+
+
+def register_builtin_bot_event_handlers() -> None:
+    """Idempotently register all built-in Bot event handlers."""
+    for event_type, handler in (
+        (BotEventType.ACTIVITY_TERMINAL, _handle_activity_terminal),
+        (BotEventType.ACTIVITY_ASK_USER, _handle_activity_ask_user),
+        (BotEventType.PROACTIVE_REMINDER, _handle_proactive_reminder),
+        (BotEventType.PROACTIVE_TASK, _handle_proactive_task),
+        (BotEventType.EXTERNAL_TRIGGER, _handle_external_trigger),
+    ):
+        register_bot_event_handler(event_type, handler, replace=True)
+
+
+__all__ = ["register_builtin_bot_event_handlers"]

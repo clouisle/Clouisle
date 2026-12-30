@@ -102,6 +102,66 @@ async def init_bot_activity_schema() -> None:
                     'ALTER TABLE messages ADD COLUMN "linked_activity_refs" TEXT'
                 )
                 logger.info("Added messages.linked_activity_refs")
+
+        activity_cols = await connection.execute_query_dict(
+            'PRAGMA table_info("bot_activities")'
+        )
+        if activity_cols:
+            names = {row["name"] for row in activity_cols}
+            if "parent_activity_id" not in names:
+                await connection.execute_query(
+                    'ALTER TABLE bot_activities ADD COLUMN "parent_activity_id" CHAR(36)'
+                )
+                logger.info("Added bot_activities.parent_activity_id")
+            if "mediation_state" not in names:
+                await connection.execute_query(
+                    'ALTER TABLE bot_activities ADD COLUMN "mediation_state" '
+                    "VARCHAR(32) NOT NULL DEFAULT 'none'"
+                )
+                logger.info("Added bot_activities.mediation_state")
+            if "auto_answer_count" not in names:
+                await connection.execute_query(
+                    'ALTER TABLE bot_activities ADD COLUMN "auto_answer_count" '
+                    "INTEGER NOT NULL DEFAULT 0"
+                )
+                logger.info("Added bot_activities.auto_answer_count")
+            if "last_mediated_tool_call_id" not in names:
+                await connection.execute_query(
+                    'ALTER TABLE bot_activities ADD COLUMN '
+                    '"last_mediated_tool_call_id" VARCHAR(128)'
+                )
+                logger.info("Added bot_activities.last_mediated_tool_call_id")
+            if "mediation_history" not in names:
+                await connection.execute_query(
+                    'ALTER TABLE bot_activities ADD COLUMN "mediation_history" '
+                    "TEXT NOT NULL DEFAULT '[]'"
+                )
+                logger.info("Added bot_activities.mediation_history")
+            await connection.execute_query(
+                """
+                CREATE TABLE IF NOT EXISTS bot_scheduled_events (
+                    id CHAR(36) PRIMARY KEY,
+                    user_id CHAR(36) NOT NULL,
+                    bot_conversation_id CHAR(36) NOT NULL,
+                    schedule_kind VARCHAR(16) NOT NULL DEFAULT 'once',
+                    run_at TIMESTAMP,
+                    cron_expr VARCHAR(120),
+                    timezone VARCHAR(64) NOT NULL DEFAULT 'UTC',
+                    event_type VARCHAR(64) NOT NULL DEFAULT 'proactive.reminder',
+                    title VARCHAR(200) NOT NULL,
+                    payload TEXT NOT NULL DEFAULT '{}',
+                    status VARCHAR(16) NOT NULL DEFAULT 'active',
+                    next_run_at TIMESTAMP,
+                    last_run_at TIMESTAMP,
+                    run_count INTEGER NOT NULL DEFAULT 0,
+                    max_runs INTEGER,
+                    idempotency_key VARCHAR(128),
+                    created_at TIMESTAMP NOT NULL,
+                    updated_at TIMESTAMP NOT NULL,
+                    UNIQUE (user_id, idempotency_key)
+                )
+                """
+            )
         return
 
     # PostgreSQL: check each table individually so this helper is safe both
@@ -157,6 +217,17 @@ async def init_bot_activity_schema() -> None:
         )
 
     if "bot_activities" in present_tables:
+        await execute_startup_migration_query(
+            connection,
+            """
+            ALTER TABLE IF EXISTS bot_activities
+                ADD COLUMN IF NOT EXISTS parent_activity_id UUID,
+                ADD COLUMN IF NOT EXISTS mediation_state VARCHAR(32) NOT NULL DEFAULT 'none',
+                ADD COLUMN IF NOT EXISTS auto_answer_count INTEGER NOT NULL DEFAULT 0,
+                ADD COLUMN IF NOT EXISTS last_mediated_tool_call_id VARCHAR(128),
+                ADD COLUMN IF NOT EXISTS mediation_history JSONB NOT NULL DEFAULT '[]'::jsonb
+            """,
+        )
         # Keep the old constraint until the new one is valid. A concurrent
         # index build can wait on snapshots held by other startup sessions
         # blocked on the bootstrap advisory lock.
@@ -210,6 +281,43 @@ async def init_bot_activity_schema() -> None:
             DROP FUNCTION IF EXISTS clouisle_bot_activity_notify();
             """
         )
+
+    await execute_startup_migration_query(
+        connection,
+        """
+        CREATE TABLE IF NOT EXISTS bot_scheduled_events (
+            id UUID PRIMARY KEY,
+            user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            bot_conversation_id UUID NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+            schedule_kind VARCHAR(16) NOT NULL DEFAULT 'once',
+            run_at TIMESTAMPTZ,
+            cron_expr VARCHAR(120),
+            timezone VARCHAR(64) NOT NULL DEFAULT 'UTC',
+            event_type VARCHAR(64) NOT NULL DEFAULT 'proactive.reminder',
+            title VARCHAR(200) NOT NULL,
+            payload JSONB NOT NULL DEFAULT '{}'::jsonb,
+            status VARCHAR(16) NOT NULL DEFAULT 'active',
+            next_run_at TIMESTAMPTZ,
+            last_run_at TIMESTAMPTZ,
+            run_count INTEGER NOT NULL DEFAULT 0,
+            max_runs INTEGER,
+            idempotency_key VARCHAR(128),
+            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            CONSTRAINT uq_bot_scheduled_events_user_idempotency
+                UNIQUE (user_id, idempotency_key)
+        )
+        """,
+    )
+    await _ensure_optional_index(
+        connection,
+        "idx_bot_scheduled_events_due",
+        """
+        CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_bot_scheduled_events_due
+            ON bot_scheduled_events (status, next_run_at)
+            WHERE status = 'active'
+        """,
+    )
 
 
 __all__ = ["init_bot_activity_schema"]

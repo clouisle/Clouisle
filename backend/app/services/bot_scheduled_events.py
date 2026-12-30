@@ -1,0 +1,556 @@
+"""Persistent scheduler service for one-shot and recurring Colsland Bot events.
+
+Timezone resolution follows strict precedence:
+1. Explicit ``timezone`` argument (validated IANA name)
+2. User preference (``user.timezone`` when present and valid)
+3. Backend system configuration (``settings.TIMEZONE``)
+4. ``UTC`` fallback if no configured value is valid
+"""
+
+from __future__ import annotations
+
+import logging
+from datetime import UTC, datetime, timedelta
+from typing import Any
+from uuid import UUID, uuid4
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+from tortoise import Tortoise
+from tortoise.exceptions import IntegrityError
+from tortoise.transactions import in_transaction
+
+from app.core.config import settings
+from app.core.timezone import now_utc
+from app.models.agent import Conversation
+from app.models.bot_scheduled_event import (
+    BotScheduledEvent,
+    BotScheduledEventStatus,
+    BotScheduleKind,
+)
+from app.models.user import User
+from app.schemas.response import BusinessError, ResponseCode
+from app.services.audit_log import AuditLogService
+from app.services.bot_events import (
+    BotEvent,
+    BotEventSource,
+    BotEventType,
+    emit_bot_event,
+)
+
+logger = logging.getLogger(__name__)
+
+DEFAULT_SWEEP_LIMIT = 50
+ALLOWED_SCHEDULED_EVENT_TYPES: frozenset[str] = frozenset(
+    {
+        BotEventType.PROACTIVE_REMINDER.value,
+        BotEventType.PROACTIVE_TASK.value,
+    }
+)
+
+
+def _try_zone(raw: Any) -> str | None:
+    if not isinstance(raw, str) or not raw.strip():
+        return None
+    name = raw.strip()
+    try:
+        ZoneInfo(name)
+    except ZoneInfoNotFoundError:
+        return None
+    return name
+
+
+def resolve_effective_timezone(
+    user: User | None = None,
+    explicit_timezone: str | None = None,
+) -> str:
+    """Resolve IANA timezone: explicit > user preference > system config > UTC."""
+    if explicit_timezone is not None and explicit_timezone.strip():
+        valid = _try_zone(explicit_timezone)
+        if valid is None:
+            raise BusinessError(
+                code=ResponseCode.VALIDATION_ERROR,
+                msg_key="validation_error",
+                status_code=400,
+                data={"detail": f"Invalid timezone: {explicit_timezone}"},
+            )
+        return valid
+
+    user_tz = _try_zone(getattr(user, "timezone", None)) if user is not None else None
+    if user_tz:
+        return user_tz
+
+    system_tz = _try_zone(getattr(settings, "TIMEZONE", None))
+    if system_tz:
+        return system_tz
+
+    return "UTC"
+
+
+def _parse_iso_to_utc(raw: str | datetime, tz_name: str) -> datetime:
+    if isinstance(raw, datetime):
+        dt = raw
+    else:
+        text = raw.strip()
+        if text.endswith("Z"):
+            text = text[:-1] + "+00:00"
+        try:
+            dt = datetime.fromisoformat(text)
+        except ValueError as exc:
+            raise BusinessError(
+                code=ResponseCode.VALIDATION_ERROR,
+                msg_key="validation_error",
+                status_code=400,
+                data={"detail": f"Invalid run_at datetime: {raw}"},
+            ) from exc
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=ZoneInfo(tz_name))
+    return dt.astimezone(UTC)
+
+
+def _parse_cron_field(token: str, minimum: int, maximum: int) -> frozenset[int]:
+    values: set[int] = set()
+    for part in token.split(","):
+        part = part.strip()
+        if not part:
+            raise ValueError("empty cron field part")
+        if "/" in part:
+            range_part, step_part = part.split("/", 1)
+            step = int(step_part)
+            if step <= 0:
+                raise ValueError("step must be positive")
+        else:
+            range_part, step = part, 1
+        if range_part == "*":
+            start, end = minimum, maximum
+        elif "-" in range_part:
+            raw_start, raw_end = range_part.split("-", 1)
+            start, end = int(raw_start), int(raw_end)
+        else:
+            start = end = int(range_part)
+        if start < minimum or end > maximum or start > end:
+            raise ValueError("cron value out of range")
+        values.update(range(start, end + 1, step))
+    if not values:
+        raise ValueError("empty cron field")
+    return frozenset(values)
+
+
+def compute_next_cron_run_at(
+    cron_expr: str,
+    tz_name: str,
+    *,
+    base_time: datetime | None = None,
+) -> datetime:
+    """Compute the next UTC trigger time for a 5-field cron expression."""
+    parts = cron_expr.strip().split()
+    if len(parts) != 5:
+        raise BusinessError(
+            code=ResponseCode.VALIDATION_ERROR,
+            msg_key="validation_error",
+            status_code=400,
+            data={"detail": f"Invalid cron expression: {cron_expr}"},
+        )
+    try:
+        minutes = _parse_cron_field(parts[0], 0, 59)
+        hours = _parse_cron_field(parts[1], 0, 23)
+        days = _parse_cron_field(parts[2], 1, 31)
+        months = _parse_cron_field(parts[3], 1, 12)
+        raw_dow = _parse_cron_field(parts[4], 0, 7)
+        # Convert cron DOW (0/7=Sun, 1=Mon..6=Sat) to Python weekday (0=Mon..6=Sun).
+        weekdays = frozenset(6 if d in (0, 7) else d - 1 for d in raw_dow)
+    except ValueError as exc:
+        raise BusinessError(
+            code=ResponseCode.VALIDATION_ERROR,
+            msg_key="validation_error",
+            status_code=400,
+            data={"detail": f"Invalid cron expression: {cron_expr}"},
+        ) from exc
+
+    zone = ZoneInfo(tz_name)
+    anchor_local = (base_time or now_utc()).astimezone(zone)
+    candidate = anchor_local.replace(second=0, microsecond=0) + timedelta(minutes=1)
+    deadline = candidate + timedelta(days=366 * 4)
+    while candidate <= deadline:
+        if candidate.month not in months:
+            if candidate.month == 12:
+                candidate = candidate.replace(
+                    year=candidate.year + 1, month=1, day=1, hour=0, minute=0
+                )
+            else:
+                candidate = candidate.replace(
+                    month=candidate.month + 1, day=1, hour=0, minute=0
+                )
+            continue
+        if candidate.day not in days or candidate.weekday() not in weekdays:
+            candidate = (candidate + timedelta(days=1)).replace(hour=0, minute=0)
+            continue
+        if candidate.hour not in hours:
+            candidate = (candidate + timedelta(hours=1)).replace(minute=0)
+            continue
+        if candidate.minute not in minutes:
+            candidate += timedelta(minutes=1)
+            continue
+        return candidate.astimezone(UTC)
+
+    raise BusinessError(
+        code=ResponseCode.VALIDATION_ERROR,
+        msg_key="validation_error",
+        status_code=400,
+        data={"detail": f"Cron expression has no upcoming run: {cron_expr}"},
+    )
+
+
+def serialize_scheduled_event(item: BotScheduledEvent) -> dict[str, Any]:
+    return {
+        "id": str(item.id),
+        "user_id": str(item.user_id),
+        "bot_conversation_id": str(item.bot_conversation_id),
+        "schedule_kind": (
+            item.schedule_kind.value
+            if hasattr(item.schedule_kind, "value")
+            else str(item.schedule_kind)
+        ),
+        "run_at": item.run_at.isoformat() if item.run_at else None,
+        "cron_expr": item.cron_expr,
+        "timezone": item.timezone,
+        "event_type": item.event_type,
+        "title": item.title,
+        "payload": dict(item.payload or {}),
+        "status": (
+            item.status.value if hasattr(item.status, "value") else str(item.status)
+        ),
+        "next_run_at": item.next_run_at.isoformat() if item.next_run_at else None,
+        "last_run_at": item.last_run_at.isoformat() if item.last_run_at else None,
+        "run_count": int(item.run_count or 0),
+        "max_runs": item.max_runs,
+        "created_at": item.created_at.isoformat() if item.created_at else None,
+        "updated_at": item.updated_at.isoformat() if item.updated_at else None,
+    }
+
+
+async def _ensure_bot_conversation_owned(
+    bot_conversation_id: UUID,
+    user_id: UUID,
+) -> None:
+    exists = await Conversation.filter(
+        id=bot_conversation_id,
+        user_id=user_id,
+        is_internal_worker=False,
+    ).exists()
+    if not exists:
+        raise BusinessError(
+            code=ResponseCode.CONVERSATION_NOT_FOUND,
+            msg_key="conversation_not_found",
+            status_code=404,
+        )
+
+
+async def create_scheduled_event(
+    *,
+    user: User,
+    bot_conversation_id: UUID,
+    title: str,
+    schedule_kind: BotScheduleKind | str = BotScheduleKind.ONCE,
+    run_at: str | datetime | None = None,
+    cron_expr: str | None = None,
+    timezone: str | None = None,
+    event_type: str = BotEventType.PROACTIVE_REMINDER.value,
+    content: str | None = None,
+    instruction: str | None = None,
+    payload: dict[str, Any] | None = None,
+    max_runs: int | None = None,
+    idempotency_key: str | None = None,
+) -> BotScheduledEvent:
+    """Create a persistent one-shot or recurring Bot scheduled event."""
+    await _ensure_bot_conversation_owned(bot_conversation_id, user.id)
+
+    cleaned_title = title.strip()[:200]
+    if not cleaned_title:
+        raise BusinessError(
+            code=ResponseCode.VALIDATION_ERROR,
+            msg_key="validation_error",
+            status_code=400,
+            data={"detail": "title must not be empty"},
+        )
+
+    if idempotency_key:
+        existing = await BotScheduledEvent.get_or_none(
+            user_id=user.id,
+            idempotency_key=idempotency_key,
+        )
+        if existing is not None:
+            return existing
+
+    try:
+        kind = (
+            schedule_kind
+            if isinstance(schedule_kind, BotScheduleKind)
+            else BotScheduleKind(str(schedule_kind).strip().lower())
+        )
+    except ValueError as exc:
+        raise BusinessError(
+            code=ResponseCode.VALIDATION_ERROR,
+            msg_key="validation_error",
+            status_code=400,
+            data={"detail": f"Invalid schedule_kind: {schedule_kind}"},
+        ) from exc
+
+    normalized_type = str(event_type or BotEventType.PROACTIVE_REMINDER.value).strip()
+    if normalized_type not in ALLOWED_SCHEDULED_EVENT_TYPES:
+        raise BusinessError(
+            code=ResponseCode.VALIDATION_ERROR,
+            msg_key="validation_error",
+            status_code=400,
+            data={"detail": f"Unsupported event_type: {normalized_type}"},
+        )
+
+    effective_tz = resolve_effective_timezone(user, timezone)
+    run_at_utc: datetime | None = None
+    next_run_at: datetime | None = None
+    cleaned_cron: str | None = None
+    effective_max_runs = max_runs
+
+    if kind == BotScheduleKind.ONCE:
+        if run_at is None or (isinstance(run_at, str) and not run_at.strip()):
+            raise BusinessError(
+                code=ResponseCode.VALIDATION_ERROR,
+                msg_key="validation_error",
+                status_code=400,
+                data={"detail": "run_at is required for once schedules"},
+            )
+        run_at_utc = _parse_iso_to_utc(run_at, effective_tz)
+        if run_at_utc <= now_utc():
+            raise BusinessError(
+                code=ResponseCode.VALIDATION_ERROR,
+                msg_key="validation_error",
+                status_code=400,
+                data={"detail": "run_at must be in the future"},
+            )
+        next_run_at = run_at_utc
+        effective_max_runs = 1
+    else:
+        if not cron_expr or not cron_expr.strip():
+            raise BusinessError(
+                code=ResponseCode.VALIDATION_ERROR,
+                msg_key="validation_error",
+                status_code=400,
+                data={"detail": "cron_expr is required for cron schedules"},
+            )
+        cleaned_cron = cron_expr.strip()
+        next_run_at = compute_next_cron_run_at(cleaned_cron, effective_tz)
+
+    merged_payload: dict[str, Any] = dict(payload or {})
+    merged_payload.setdefault("title", cleaned_title)
+    if content is not None and content.strip():
+        merged_payload["content"] = content.strip()
+    if instruction is not None and instruction.strip():
+        merged_payload["instruction"] = instruction.strip()
+    if (
+        normalized_type == BotEventType.PROACTIVE_REMINDER.value
+        and not merged_payload.get("content")
+    ):
+        merged_payload["content"] = cleaned_title
+    if (
+        normalized_type == BotEventType.PROACTIVE_TASK.value
+        and not merged_payload.get("instruction")
+        and not merged_payload.get("content")
+    ):
+        raise BusinessError(
+            code=ResponseCode.VALIDATION_ERROR,
+            msg_key="validation_error",
+            status_code=400,
+            data={"detail": "instruction or content is required for proactive.task"},
+        )
+
+    try:
+        item = await BotScheduledEvent.create(
+            id=uuid4(),
+            user_id=user.id,
+            bot_conversation_id=bot_conversation_id,
+            schedule_kind=kind,
+            run_at=run_at_utc,
+            cron_expr=cleaned_cron,
+            timezone=effective_tz,
+            event_type=normalized_type,
+            title=cleaned_title,
+            payload=merged_payload,
+            status=BotScheduledEventStatus.ACTIVE,
+            next_run_at=next_run_at,
+            max_runs=effective_max_runs,
+            idempotency_key=idempotency_key,
+        )
+    except IntegrityError:
+        if idempotency_key:
+            existing = await BotScheduledEvent.get_or_none(
+                user_id=user.id,
+                idempotency_key=idempotency_key,
+            )
+            if existing is not None:
+                return existing
+        raise
+
+    await AuditLogService.log(
+        user=user,
+        action="create_bot_scheduled_event",
+        resource_type="bot_scheduled_event",
+        resource_id=item.id,
+        resource_name=item.title,
+        operation="create",
+        status="success",
+        metadata={
+            "schedule_kind": kind.value,
+            "event_type": normalized_type,
+            "timezone": effective_tz,
+            "next_run_at": next_run_at.isoformat() if next_run_at else None,
+        },
+    )
+    return item
+
+
+async def list_scheduled_events(
+    *,
+    user_id: UUID,
+    bot_conversation_id: UUID | None = None,
+    include_inactive: bool = False,
+    limit: int = 50,
+) -> list[BotScheduledEvent]:
+    """List scheduled Bot events owned by ``user_id``."""
+    query = BotScheduledEvent.filter(user_id=user_id)
+    if bot_conversation_id is not None:
+        query = query.filter(bot_conversation_id=bot_conversation_id)
+    if not include_inactive:
+        query = query.filter(
+            status__in=(
+                BotScheduledEventStatus.ACTIVE,
+                BotScheduledEventStatus.PAUSED,
+            )
+        )
+    return list(
+        await query.order_by("next_run_at", "-created_at").limit(max(1, min(limit, 100)))
+    )
+
+
+async def cancel_scheduled_event(
+    *,
+    event_id: UUID,
+    user: User,
+) -> BotScheduledEvent:
+    """Cancel a scheduled Bot event owned by ``user``."""
+    item = await BotScheduledEvent.get_or_none(id=event_id, user_id=user.id)
+    if item is None:
+        raise BusinessError(
+            code=ResponseCode.NOT_FOUND,
+            msg_key="not_found",
+            status_code=404,
+        )
+    if item.status not in (
+        BotScheduledEventStatus.COMPLETED,
+        BotScheduledEventStatus.CANCELLED,
+    ):
+        before = {
+            "status": item.status.value,
+            "next_run_at": item.next_run_at.isoformat() if item.next_run_at else None,
+        }
+        item.status = BotScheduledEventStatus.CANCELLED
+        item.next_run_at = None
+        await item.save(update_fields=["status", "next_run_at", "updated_at"])
+        after = {"status": item.status.value, "next_run_at": None}
+        await AuditLogService.log(
+            user=user,
+            action="cancel_bot_scheduled_event",
+            resource_type="bot_scheduled_event",
+            resource_id=item.id,
+            resource_name=item.title,
+            operation="update",
+            status="success",
+            changes=AuditLogService.build_changes(before, after),
+        )
+    return item
+
+
+async def sweep_due_bot_scheduled_events(
+    *,
+    limit: int = DEFAULT_SWEEP_LIMIT,
+    now: datetime | None = None,
+) -> int:
+    """Atomically claim due scheduled events, advance next_run_at, and emit them."""
+    current = (now or now_utc()).astimezone(UTC)
+    dialect = Tortoise.get_connection("default").capabilities.dialect
+    claimed_events: list[BotEvent] = []
+
+    async with in_transaction() as conn:
+        query = (
+            BotScheduledEvent.filter(
+                status=BotScheduledEventStatus.ACTIVE,
+                next_run_at__lte=current,
+            )
+            .using_db(conn)
+            .order_by("next_run_at")
+            .limit(limit)
+        )
+        if dialect != "sqlite":
+            query = query.select_for_update(skip_locked=True)
+        due_rows = list(await query)
+
+        for row in due_rows:
+            next_count = int(row.run_count or 0) + 1
+            if row.schedule_kind == BotScheduleKind.CRON and row.cron_expr:
+                if row.max_runs is not None and next_count >= int(row.max_runs):
+                    row.status = BotScheduledEventStatus.COMPLETED
+                    row.next_run_at = None
+                else:
+                    row.next_run_at = compute_next_cron_run_at(
+                        row.cron_expr,
+                        row.timezone,
+                        base_time=current,
+                    )
+            else:
+                row.status = BotScheduledEventStatus.COMPLETED
+                row.next_run_at = None
+            row.last_run_at = current
+            row.run_count = next_count
+            await row.save(
+                using_db=conn,
+                update_fields=[
+                    "status",
+                    "next_run_at",
+                    "last_run_at",
+                    "run_count",
+                    "updated_at",
+                ],
+            )
+            claimed_events.append(
+                BotEvent(
+                    event_type=row.event_type,
+                    source=BotEventSource.SCHEDULER.value,
+                    user_id=row.user_id,
+                    bot_conversation_id=row.bot_conversation_id,
+                    payload=dict(row.payload or {}),
+                    idempotency_key=f"scheduled:{row.id}:{next_count}",
+                    scheduled_for=current,
+                )
+            )
+
+    for event in claimed_events:
+        try:
+            await emit_bot_event(event, queue="bot_callback")
+        except Exception:
+            logger.warning(
+                "Failed emitting scheduled BotEvent type=%s key=%s",
+                event.event_type,
+                event.idempotency_key,
+                exc_info=True,
+            )
+    return len(claimed_events)
+
+
+__all__ = [
+    "ALLOWED_SCHEDULED_EVENT_TYPES",
+    "cancel_scheduled_event",
+    "compute_next_cron_run_at",
+    "create_scheduled_event",
+    "list_scheduled_events",
+    "resolve_effective_timezone",
+    "serialize_scheduled_event",
+    "sweep_due_bot_scheduled_events",
+]

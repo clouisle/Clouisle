@@ -2565,20 +2565,25 @@ async def run_agent_round(payload: dict[str, Any]) -> dict[str, Any]:
                 round_id=run.active_round_id,
                 message_id=run.canonical_message_id,
             )
-            pending_label = run.pending_tool_name or t(
-                "bot_activity_waiting_user_input", lang=worker_locale
+            is_ask_user_wait = str(run.pending_tool_name or "") == "ask_user"
+            pending_label = (
+                t("bot_activity_waiting_user_input", lang=worker_locale)
+                if is_ask_user_wait or not run.pending_tool_name
+                else run.pending_tool_name
             )
-            await sync_bot_activity_waiting(
-                run.id,
-                is_approval=(
-                    str(run.pending_tool_name or "") != "ask_user"
-                    and bool(run.pending_tool_name)
-                ),
-                detail=t(
+            waiting_detail = (
+                t("bot_activity_mediating_question", lang=worker_locale)
+                if is_ask_user_wait
+                else t(
                     "bot_activity_waiting_detail",
                     lang=worker_locale,
                     tool_name=pending_label,
-                ),
+                )
+            )
+            await sync_bot_activity_waiting(
+                run.id,
+                is_approval=(not is_ask_user_wait and bool(run.pending_tool_name)),
+                detail=waiting_detail,
             )
             return {
                 "status": AgentRunStatus.WAITING.value,

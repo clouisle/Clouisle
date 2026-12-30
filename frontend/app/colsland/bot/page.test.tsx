@@ -1001,7 +1001,7 @@ describe('Dedicated Colsland Bot messenger page', () => {
     expect(getConversation.mock.calls.length).toBe(2)
   })
 
-  test('answers a waiting_input ask_user activity through the run answer API and refreshes the activity', async () => {
+  test('does not render raw sub-agent ask_user forms for waiting_input activities and shows mediation log in details', async () => {
     globalThis.localStorage = storage()
     globalThis.localStorage.setItem('access_token', 'tok')
     spyOn(authApi, 'getCurrentUser').mockResolvedValue({} as User)
@@ -1023,19 +1023,41 @@ describe('Dedicated Colsland Bot messenger page', () => {
       id: 'act-ask-1',
       user_id: 'user-1',
       bot_conversation_id: 'conv-1',
-      target_type: 'default_worker',
-      status: 'waiting_input',
-      kind: 'task',
+      target_type: 'agent' as const,
+      target_id: 'ext-agent-1',
+      status: 'waiting_input' as const,
+      kind: 'agent' as const,
       title: 'Deploy service',
       artifact_refs: [],
-      callback_status: 'pending',
+      callback_status: 'pending' as const,
+      mediation_state: 'escalated',
+      auto_answer_count: 1,
+      mediation_history: [
+        {
+          tool_call_id: 'tc-auto-1',
+          source: 'bot_proxy',
+          action: 'auto_answer',
+          reason: 'Matched user preference in context',
+          questions: [{ id: 'q0', question: 'Use TypeScript?' }],
+          answers: { q0: 'Yes' },
+        },
+        {
+          tool_call_id: 'tc-ask-1',
+          source: 'bot_proxy',
+          action: 'escalate',
+          reason: 'Deployment target not specified',
+          questions: [{ id: 'q1', question: 'Which environment?' }],
+        },
+      ],
       created_at: '2026-12-29T01:00:00Z',
       pending_interaction: {
-        kind: 'ask_user',
+        kind: 'ask_user' as const,
+        agent_id: 'ext-agent-1',
         run_id: 'run-bg-1',
         worker_conversation_id: 'worker-conv-1',
         tool_call_id: 'tc-ask-1',
         tool_name: 'ask_user',
+        mediation_state: 'escalated',
         tool_input: {
           questions: [
             {
@@ -1048,20 +1070,11 @@ describe('Dedicated Colsland Bot messenger page', () => {
         },
       },
     }
-    const listSpy = spyOn(colslandApi, 'listActivities')
-      .mockResolvedValueOnce({ active_count: 1, items: [waitingActivity] })
-      .mockResolvedValueOnce({
-        active_count: 1,
-        items: [
-          {
-            ...waitingActivity,
-            status: 'running',
-            pending_interaction: null,
-          },
-        ],
-      })
+    spyOn(colslandApi, 'listActivities').mockResolvedValue({
+      active_count: 1,
+      items: [waitingActivity],
+    })
     const answerSpy = spyOn(agentsApi, 'postRunAnswer').mockResolvedValue({} as never)
-    const steerSpy = spyOn(colslandApi, 'steerActivity').mockResolvedValue({} as never)
     spyOn(colslandApi, 'streamActivities').mockReturnValue({
       stream: Promise.resolve(new Response('', { status: 503 })),
       abort: () => {},
@@ -1072,33 +1085,34 @@ describe('Dedicated Colsland Bot messenger page', () => {
       await flush()
     })
 
-    expect(document.body.textContent).toContain('Which environment?')
-    expect(document.querySelector('[data-ask-user-form]')).not.toBeNull()
+    expect(document.querySelector('[data-ask-user-form]')).toBeNull()
+    expect(answerSpy).not.toHaveBeenCalled()
 
-    const option = Array.from(
-      document.querySelectorAll('[data-ask-user-form] button'),
-    ).find((button) => button.textContent?.trim() === 'Staging') as HTMLButtonElement
-    expect(option).toBeTruthy()
     await act(async () => {
-      option.click()
-    })
-    const askForm = renderer!.root.findByType('form')
-    await act(async () => {
-      askForm.props.onSubmit({ preventDefault: () => {} })
+      const openBtn = document.querySelector('[data-testid="bot-panel-open"]') as HTMLButtonElement
+      openBtn.click()
       await flush()
     })
 
-    expect(answerSpy).toHaveBeenCalledWith('agent-ask-1', 'run-bg-1', {
-      tool_call_id: 'tc-ask-1',
-      answers: { q1: 'Staging' },
+    await act(async () => {
+      const detailButton = Array.from(
+        document.querySelectorAll('[data-testid="bot-activity-item"] button'),
+      ).find((btn) => btn.textContent?.includes('Deploy service')) as HTMLButtonElement
+      expect(detailButton).toBeTruthy()
+      detailButton.click()
+      await flush()
     })
-    expect(steerSpy).not.toHaveBeenCalled()
-    expect(listSpy).toHaveBeenCalledTimes(2)
-    expect(listSpy).toHaveBeenLastCalledWith('conv-1')
-    expect(document.querySelector('[data-ask-user-form]')).toBeNull()
+
+    const mediationLog = document.querySelector('[data-testid="bot-activity-mediation-log"]')
+    expect(mediationLog).not.toBeNull()
+    expect(mediationLog?.textContent).toContain('Bot answered automatically')
+    expect(mediationLog?.textContent).toContain('Use TypeScript?')
+    expect(mediationLog?.textContent).toContain('Yes')
+    expect(mediationLog?.textContent).toContain('Escalated to you')
+    expect(mediationLog?.textContent).toContain('Which environment?')
   })
 
-  test('renders interaction cards for all waiting activities without hiding approvals', async () => {
+  test('keeps approval interaction cards visible while suppressing raw sub-agent ask_user forms', async () => {
     globalThis.localStorage = storage()
     globalThis.localStorage.setItem('access_token', 'tok')
     spyOn(authApi, 'getCurrentUser').mockResolvedValue({} as User)
@@ -1119,10 +1133,10 @@ describe('Dedicated Colsland Bot messenger page', () => {
     const baseActivity = {
       user_id: 'user-1',
       bot_conversation_id: 'conv-1',
-      target_type: 'default_worker',
-      kind: 'task',
+      target_type: 'default_worker' as const,
+      kind: 'task' as const,
       artifact_refs: [],
-      callback_status: 'pending',
+      callback_status: 'pending' as const,
       created_at: '2026-12-29T01:00:00Z',
     }
     spyOn(colslandApi, 'listActivities').mockResolvedValue({
@@ -1131,10 +1145,10 @@ describe('Dedicated Colsland Bot messenger page', () => {
         {
           ...baseActivity,
           id: 'act-ask-first',
-          status: 'waiting_input',
+          status: 'waiting_input' as const,
           title: 'Ask first',
           pending_interaction: {
-            kind: 'ask_user',
+            kind: 'ask_user' as const,
             run_id: 'run-ask-first',
             worker_conversation_id: 'worker-ask-first',
             tool_call_id: 'tc-first',
@@ -1147,10 +1161,10 @@ describe('Dedicated Colsland Bot messenger page', () => {
         {
           ...baseActivity,
           id: 'act-approval-second',
-          status: 'waiting_approval',
+          status: 'waiting_approval' as const,
           title: 'Approval task',
           pending_interaction: {
-            kind: 'approval',
+            kind: 'approval' as const,
             run_id: 'run-approval',
             tool_name: 'send_email',
             approval_id: 'approval-1',
@@ -1160,10 +1174,10 @@ describe('Dedicated Colsland Bot messenger page', () => {
         {
           ...baseActivity,
           id: 'act-ask-third',
-          status: 'waiting_input',
+          status: 'waiting_input' as const,
           title: 'Ask last',
           pending_interaction: {
-            kind: 'ask_user',
+            kind: 'ask_user' as const,
             run_id: 'run-ask-last',
             worker_conversation_id: 'worker-ask-last',
             tool_call_id: 'tc-last',
@@ -1188,9 +1202,7 @@ describe('Dedicated Colsland Bot messenger page', () => {
     expect(
       document.querySelector('[data-testid="pending-tool-approval-exec-approval-1"]'),
     ).not.toBeNull()
-    expect(document.body.textContent).toContain('First question?')
-    expect(document.body.textContent).toContain('Second question?')
-    expect(document.querySelectorAll('[data-ask-user-form]')).toHaveLength(2)
+    expect(document.querySelectorAll('[data-ask-user-form]')).toHaveLength(0)
   })
 
   test('right panel opens the paused workflow run and removes actions when it completes', async () => {

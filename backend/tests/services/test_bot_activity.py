@@ -415,13 +415,18 @@ async def test_l1_coordinator_vs_l2_worker_tools_and_prompt():
         alice = await _create_user("alice")
         _bot, bot_agent = await ensure_colsland_bot(alice)
 
-        # L1 Coordinator (default, is_internal_worker=False) exposes ONLY slim tools.
+        # L1 Coordinator (default, is_internal_worker=False) exposes coordinator + fast lookup tools only.
         l1_tools = await chat_api.get_agent_tools(bot_agent, user_id=alice.id)
         l1_names = {t["function"]["name"] for t in l1_tools}
         assert COORDINATOR_TOOL_NAMES.issubset(l1_names)
-        assert "web_search" not in l1_names
+        assert "web_search" in l1_names
+        assert "fetch_webpage" in l1_names
+        assert "get_current_time" in l1_names
         assert "bash" not in l1_names
-        assert "list_knowledge_bases" not in l1_names
+        assert "write" not in l1_names
+        assert "artifact" not in l1_names
+        assert "platform_list_teams" not in l1_names
+        assert "ask_user" not in l1_names
 
         # L2 Worker (is_internal_worker=True) keeps full toolset.
         l2_tools = await chat_api.get_agent_tools(
@@ -471,8 +476,8 @@ async def test_l1_coordinator_vs_l2_worker_tools_and_prompt():
             is_bot_coordinator=True,
         )
         assert "云海" in l1_zh_prompt
-        assert "你的名字是" in l1_zh_prompt
-        assert "云海" in l2_zh_prompt
+        assert 'Your name is "云海"' in l1_zh_prompt
+        assert 'Your name is "云海"' in l2_zh_prompt
         assert 'Your name is "云海"' in l1_en_prompt
 
         regular_agent = SimpleNamespace(
@@ -1011,10 +1016,17 @@ async def test_bot_activity_migration_sqlite_and_postgres():
         msg_cols = [
             {"name": "id"},
         ]
+        activity_cols = [
+            {"name": "id"},
+        ]
         queries: list[str] = []
 
         async def _query_dict(sql: str):
-            return conv_cols if "conversations" in sql else msg_cols
+            if "conversations" in sql:
+                return conv_cols
+            if "bot_activities" in sql:
+                return activity_cols
+            return msg_cols
 
         async def _query(sql: str):
             queries.append(sql)
@@ -1034,6 +1046,11 @@ async def test_bot_activity_migration_sqlite_and_postgres():
         assert any('"origin"' in q for q in queries)
         assert any("linked_activity_id" in q for q in queries)
         assert any("linked_activity_refs" in q for q in queries)
+        assert any("parent_activity_id" in q for q in queries)
+        assert any("mediation_state" in q for q in queries)
+        assert any("auto_answer_count" in q for q in queries)
+        assert any("last_mediated_tool_call_id" in q for q in queries)
+        assert any("mediation_history" in q for q in queries)
         # Redundant duplicate index is skipped because Message.linked_activity_id has index=True.
         assert not any("idx_messages_linked_activity_id" in q for q in queries)
 
@@ -1045,6 +1062,15 @@ async def test_bot_activity_migration_sqlite_and_postgres():
                 {"name": "origin"},
                 {"name": "linked_activity_id"},
                 {"name": "linked_activity_refs"},
+            ]
+        )
+        activity_cols.extend(
+            [
+                {"name": "parent_activity_id"},
+                {"name": "mediation_state"},
+                {"name": "auto_answer_count"},
+                {"name": "last_mediated_tool_call_id"},
+                {"name": "mediation_history"},
             ]
         )
         with patch(
@@ -1110,7 +1136,7 @@ async def test_bot_activity_migration_sqlite_and_postgres():
             ) as mock_idx,
         ):
             await init_bot_activity_schema()
-        assert mock_exec.await_count == 6
+        assert mock_exec.await_count == 8
         idx_names = [call.args[1] for call in mock_idx.await_args_list]
         assert "idx_conversations_internal_worker" in idx_names
         assert index_built
@@ -1223,8 +1249,11 @@ async def test_coordinator_tools_extra_branches():
     )
     from app.schemas.response import BusinessError, ResponseCode
 
-    assert "实时调度规范" in build_coordinator_system_instruction("zh-CN")
-    assert "Real-Time Coordination Rules" in build_coordinator_system_instruction("en")
+    zh_prompt = build_coordinator_system_instruction("zh-CN")
+    en_prompt = build_coordinator_system_instruction("en")
+    assert zh_prompt == en_prompt
+    assert "Personal Assistant & Execution Rules" in en_prompt
+    assert "Proactive Scheduling & Reminders" in en_prompt
     assert (
         "派发后台任务"
         in get_coordinator_tool_display_names("zh")[COORDINATOR_DISPATCH_TOOL]
@@ -1887,7 +1916,7 @@ async def test_bot_activity_service_remaining_branches():
         # _enqueue_callback falls back inline when apply_async raises
         with (
             patch(
-                "app.tasks.bot_activity.deliver_bot_activity_callback_task.apply_async",
+                "app.tasks.bot_activity.process_bot_event_task.apply_async",
                 side_effect=RuntimeError("broker down"),
             ),
             patch.object(

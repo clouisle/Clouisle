@@ -245,10 +245,9 @@ describe('BotMessageTurn', () => {
       onSwitchVersion,
     })
 
-    const traceBtn = container.querySelector('button[aria-expanded="false"]') as HTMLButtonElement
-    act(() => traceBtn.click())
-    expect(container.textContent).toContain('Let me think')
-    expect(container.textContent).toContain('srv/fetch')
+    expect(container.querySelector('button[aria-expanded]')).toBeNull()
+    expect(container.textContent).not.toContain('Let me think')
+    expect(container.textContent).not.toContain('srv/fetch')
     expect(container.textContent).toContain('Oops')
 
     const regenBtn = container.querySelector('button[aria-label="regenerate"]') as HTMLButtonElement
@@ -307,10 +306,7 @@ describe('BotMessageTurn', () => {
       onOpenActivityPanel,
     })
     const userCards = userContainer.querySelectorAll('[data-testid="bot-inline-activity-card"]')
-    expect(userCards).toHaveLength(1)
-    expect(userCards[0]?.textContent).toContain('Research competitors')
-    act(() => (userCards[0] as HTMLButtonElement).click())
-    expect(onOpenActivityPanel).toHaveBeenCalledTimes(1)
+    expect(userCards).toHaveLength(0)
 
     const assistantContainer = render({
       message: {
@@ -326,8 +322,8 @@ describe('BotMessageTurn', () => {
     const assistantCards = assistantContainer.querySelectorAll(
       '[data-testid="bot-inline-activity-card"]',
     )
-    expect(assistantCards).toHaveLength(1)
-    expect(assistantCards[0]?.textContent).toContain('Summarize findings')
+    expect(assistantCards).toHaveLength(0)
+    expect(onOpenActivityPanel).toHaveBeenCalledTimes(0)
   })
 
   test('renders stopped placeholder when assistant has no content', () => {

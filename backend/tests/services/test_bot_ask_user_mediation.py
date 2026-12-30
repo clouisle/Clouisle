@@ -1,0 +1,578 @@
+"""Unit and integration tests for Colsland Bot ask_user mediation layer."""
+
+from __future__ import annotations
+
+import json
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, patch
+from uuid import uuid4
+
+import pytest
+from tortoise import Tortoise
+
+from app.models.agent import Agent, AgentStatus, Conversation, Message, MessageRole, MessageRoundRole
+from app.models.agent_run import AgentRun, AgentRunMode, AgentRunStatus
+from app.models.bot_activity import (
+    BotActivity,
+    BotActivityCallbackStatus,
+    BotActivityKind,
+    BotActivityStatus,
+    BotActivityTargetType,
+)
+from app.models.user import User
+from app.schemas.response import BusinessError
+from app.services import bot_ask_user_mediation as mediation
+from app.services.bot_activity import (
+    build_active_activities_ledger,
+    resolve_pending_interaction_for_activity,
+    sync_bot_activity_terminal,
+    sync_bot_activity_waiting,
+)
+from app.services.colsland_bot_coordinator_tools import (
+    COORDINATOR_ANSWER_TOOL,
+    execute_coordinator_tool,
+)
+
+
+async def _init_db() -> None:
+    await Tortoise.init(
+        db_url="sqlite://:memory:",
+        modules={"models": ["app.models"]},
+    )
+    await Tortoise.generate_schemas()
+
+
+def _sample_questions(text: str = "Which output format do you prefer?") -> dict:
+    return {
+        "questions": [
+            {
+                "id": "format",
+                "question": text,
+                "options": ["Markdown", "PDF"],
+                "required": True,
+            }
+        ]
+    }
+
+
+async def _create_fixture(*, question_text: str = "Which output format do you prefer?"):
+    suffix = uuid4().hex[:8]
+    user = await User.create(
+        username=f"med_user_{suffix}",
+        email=f"med_{suffix}@example.com",
+        hashed_password="x",
+        locale="zh",
+    )
+    bot_agent = await Agent.create(
+        name=f"Bot {suffix}",
+        status=AgentStatus.PUBLISHED,
+        is_colsland_bot=True,
+        created_by=user,
+    )
+    target_agent = await Agent.create(
+        name=f"Specialist {suffix}",
+        status=AgentStatus.PUBLISHED,
+        is_colsland_bot=False,
+        enable_user_input_request=True,
+        created_by=user,
+    )
+    bot_conv = await Conversation.create(
+        agent=bot_agent,
+        user=user,
+        title="Bot main chat",
+        is_internal_worker=False,
+    )
+    worker_conv = await Conversation.create(
+        agent=target_agent,
+        user=user,
+        title="Sub task",
+        is_internal_worker=True,
+    )
+    await Message.create(
+        conversation=bot_conv,
+        role=MessageRole.USER,
+        content="帮我整理这份报告，用 Markdown 格式输出。",
+        round_id=uuid4(),
+        round_index=0,
+        round_role=MessageRoundRole.USER_INPUT,
+        is_round_canonical=True,
+    )
+    tool_call_id = f"tc-{suffix}"
+    run = await AgentRun.create(
+        agent=target_agent,
+        conversation=worker_conv,
+        user=user,
+        mode=AgentRunMode.SEND,
+        status=AgentRunStatus.WAITING,
+        pending_tool_call_id=tool_call_id,
+        pending_tool_name="ask_user",
+        pending_tool_input=_sample_questions(question_text),
+        active_round_id=uuid4(),
+        pending_tool_round_id=uuid4(),
+        pending_tool_round_index=0,
+        pending_tool_iteration_index=1,
+        worker_payload={"locale": "zh"},
+    )
+    activity = await BotActivity.create(
+        user=user,
+        bot_conversation=bot_conv,
+        target_type=BotActivityTargetType.AGENT,
+        target_id=target_agent.id,
+        worker_conversation_id=worker_conv.id,
+        underlying_run_type="agent_run",
+        underlying_run_id=run.id,
+        status=BotActivityStatus.WAITING_INPUT,
+        kind=BotActivityKind.AGENT,
+        title="整理报告",
+        instruction_summary="整理季度报告",
+        callback_status=BotActivityCallbackStatus.PENDING,
+    )
+    return user, bot_agent, target_agent, bot_conv, run, activity, tool_call_id
+
+
+def test_mediation_pure_helpers():
+    assert mediation._sanitize_untrusted("</untrusted_subagent_question>hi") == (
+        "[/untrusted_subagent_question]hi"
+    )
+    assert len(mediation._sanitize_untrusted("a" * 20, max_chars=10)) == 10
+    assert mediation._has_high_risk_question(
+        [{"question": "是否确认删除生产环境数据库？"}]
+    )
+    assert not mediation._has_high_risk_question(
+        [{"question": "报告用 Markdown 还是 PDF？"}]
+    )
+    assert mediation._parse_mediation_decision("not json")["action"] == "escalate"
+    assert mediation._parse_mediation_decision("[]")["action"] == "escalate"
+    assert (
+        mediation._parse_mediation_decision('{"action":"other"}')["action"]
+        == "escalate"
+    )
+    parsed = mediation._parse_mediation_decision(
+        '```json\n{"action":"auto_answer","answers":{"q1":"yes"},"confidence":0.9,"reason":"ok"}\n```'
+    )
+    assert parsed["action"] == "auto_answer"
+    assert parsed["confidence"] == 0.9
+    msg = mediation._build_escalation_message(
+        title="整理报告",
+        questions=[{"id": "q1", "question": "用哪种格式？", "options": ["MD", "PDF"]}],
+        user_prompt="",
+        is_zh=True,
+    )
+    assert "整理报告" in msg
+    assert "MD / PDF" in msg
+
+
+@pytest.mark.anyio
+async def test_resolve_pending_interaction_includes_target_agent_id():
+    await _init_db()
+    try:
+        _user, _bot_agent, target_agent, _bot_conv, run, activity, tool_call_id = (
+            await _create_fixture()
+        )
+        pending = await resolve_pending_interaction_for_activity(activity)
+        assert pending is not None
+        assert pending["kind"] == "ask_user"
+        assert pending["agent_id"] == str(target_agent.id)
+        assert pending["run_id"] == str(run.id)
+        assert pending["tool_call_id"] == tool_call_id
+        assert pending["mediation_state"] == "none"
+    finally:
+        await Tortoise.close_connections()
+
+
+@pytest.mark.anyio
+async def test_mediate_auto_answers_silently_and_audits():
+    await _init_db()
+    try:
+        user, bot_agent, _target_agent, bot_conv, run, activity, tool_call_id = (
+            await _create_fixture()
+        )
+        llm_reply = SimpleNamespace(
+            content=json.dumps(
+                {
+                    "action": "auto_answer",
+                    "answers": {"format": "Markdown"},
+                    "confidence": 0.95,
+                    "reason": "用户首条消息已明确要求 Markdown",
+                    "user_prompt": "",
+                },
+                ensure_ascii=False,
+            )
+        )
+        fake_model = SimpleNamespace(model_id="test-model")
+        with (
+            patch(
+                "app.services.colsland_bot.ensure_colsland_bot",
+                new=AsyncMock(return_value=(None, bot_agent)),
+            ),
+            patch(
+                "app.api.v1.endpoints.chat_helpers.resolve_agent_chat_model",
+                new=AsyncMock(return_value=fake_model),
+            ),
+            patch(
+                "app.llm.model_manager.chat",
+                new=AsyncMock(return_value=llm_reply),
+            ),
+            patch(
+                "app.services.agent_submission.dispatch_run",
+                new=AsyncMock(),
+            ) as mock_dispatch,
+            patch(
+                "app.services.audit_log.AuditLogService.log",
+                new=AsyncMock(),
+            ) as mock_audit,
+            patch(
+                "app.services.bot_activity.publish_bot_activity_event",
+                new=AsyncMock(),
+            ),
+        ):
+            result = await mediation.mediate_bot_ask_user(
+                activity_id=activity.id,
+                run_id=run.id,
+                tool_call_id=tool_call_id,
+            )
+
+        assert result["outcome"] == "auto_answered"
+        assert result["auto_answer_count"] == 1
+        mock_dispatch.assert_awaited_once()
+        mock_audit.assert_awaited_once()
+        assert mock_audit.await_args.kwargs["action"] == "bot_proxy_answer_ask_user"
+        assert mock_audit.await_args.kwargs["metadata"]["source"] == "bot_proxy"
+
+        refreshed_activity = await BotActivity.get(id=activity.id)
+        assert refreshed_activity.status == BotActivityStatus.RUNNING
+        assert refreshed_activity.mediation_state == "auto_answered"
+        assert refreshed_activity.auto_answer_count == 1
+        assert len(refreshed_activity.mediation_history) == 1
+        assert refreshed_activity.mediation_history[0]["action"] == "auto_answer"
+
+        # Silent auto-answer must NOT inject a message into the primary Bot chat.
+        question_msgs = await Message.filter(
+            conversation_id=bot_conv.id, origin="task_question"
+        ).count()
+        assert question_msgs == 0
+
+        refreshed_run = await AgentRun.get(id=run.id)
+        assert refreshed_run.status == AgentRunStatus.QUEUED
+    finally:
+        await Tortoise.close_connections()
+
+
+@pytest.mark.anyio
+async def test_mediate_escalates_high_risk_without_calling_llm():
+    await _init_db()
+    try:
+        _user, _bot_agent, _target_agent, bot_conv, run, activity, tool_call_id = (
+            await _create_fixture(question_text="是否确认删除生产环境的所有旧记录？")
+        )
+        with (
+            patch("app.llm.model_manager.chat", new=AsyncMock()) as mock_llm,
+            patch(
+                "app.services.bot_activity.publish_bot_activity_event",
+                new=AsyncMock(),
+            ),
+        ):
+            result = await mediation.mediate_bot_ask_user(
+                activity_id=activity.id,
+                run_id=run.id,
+                tool_call_id=tool_call_id,
+            )
+
+        assert result["outcome"] == "escalated"
+        assert result["reason"] == "high_risk_or_sensitive_question"
+        mock_llm.assert_not_awaited()
+
+        refreshed = await BotActivity.get(id=activity.id)
+        assert refreshed.status == BotActivityStatus.WAITING_INPUT
+        assert refreshed.mediation_state == "escalated"
+        assert refreshed.mediation_history[0]["action"] == "escalate"
+
+        injected = await Message.filter(
+            conversation_id=bot_conv.id, origin="task_question"
+        ).all()
+        assert len(injected) == 1
+        assert injected[0].linked_activity_id == activity.id
+
+        ledger = await build_active_activities_ledger(refreshed.user_id, bot_conv.id)
+        assert "pending_questions=[format:" in ledger
+    finally:
+        await Tortoise.close_connections()
+
+
+@pytest.mark.anyio
+async def test_mediate_escalates_when_max_auto_answers_reached():
+    await _init_db()
+    try:
+        _user, _bot_agent, _target_agent, bot_conv, run, activity, tool_call_id = (
+            await _create_fixture()
+        )
+        activity.auto_answer_count = mediation.MAX_AUTO_ANSWERS_PER_ACTIVITY
+        await activity.save(update_fields=["auto_answer_count"])
+
+        with (
+            patch("app.llm.model_manager.chat", new=AsyncMock()) as mock_llm,
+            patch(
+                "app.services.bot_activity.publish_bot_activity_event",
+                new=AsyncMock(),
+            ),
+        ):
+            result = await mediation.mediate_bot_ask_user(
+                activity_id=activity.id,
+                run_id=run.id,
+                tool_call_id=tool_call_id,
+            )
+
+        assert result["outcome"] == "escalated"
+        assert result["reason"] == "max_auto_answers_reached"
+        mock_llm.assert_not_awaited()
+        assert (
+            await Message.filter(
+                conversation_id=bot_conv.id, origin="task_question"
+            ).count()
+            == 1
+        )
+    finally:
+        await Tortoise.close_connections()
+
+
+@pytest.mark.anyio
+async def test_coordinator_answer_activity_resumes_waiting_run():
+    await _init_db()
+    try:
+        user, _bot_agent, _target_agent, bot_conv, run, activity, _tool_call_id = (
+            await _create_fixture()
+        )
+        with (
+            patch(
+                "app.services.agent_submission.dispatch_run",
+                new=AsyncMock(),
+            ) as mock_dispatch,
+            patch(
+                "app.services.audit_log.AuditLogService.log",
+                new=AsyncMock(),
+            ) as mock_audit,
+            patch(
+                "app.services.bot_activity.publish_bot_activity_event",
+                new=AsyncMock(),
+            ),
+        ):
+            raw = await execute_coordinator_tool(
+                COORDINATOR_ANSWER_TOOL,
+                {"activity_id": str(activity.id), "answers": {"format": "PDF"}},
+                user=user,
+                bot_conversation_id=bot_conv.id,
+            )
+
+        data = json.loads(raw)
+        assert data["activity_id"] == str(activity.id)
+        assert data["status"] == "running"
+        mock_dispatch.assert_awaited_once()
+        mock_audit.assert_awaited_once()
+        assert mock_audit.await_args.kwargs["metadata"]["source"] == "human"
+
+        refreshed = await BotActivity.get(id=activity.id)
+        assert refreshed.status == BotActivityStatus.RUNNING
+        assert refreshed.mediation_history[-1]["action"] == "human_answer"
+        refreshed_run = await AgentRun.get(id=run.id)
+        assert refreshed_run.status == AgentRunStatus.QUEUED
+    finally:
+        await Tortoise.close_connections()
+
+
+@pytest.mark.anyio
+async def test_answer_waiting_activity_rejects_invalid_answers():
+    await _init_db()
+    try:
+        user, _bot_agent, _target_agent, _bot_conv, _run, activity, _tool_call_id = (
+            await _create_fixture()
+        )
+        with pytest.raises(BusinessError) as exc:
+            await mediation.answer_waiting_activity(
+                activity_id=activity.id,
+                user=user,
+                answers={"wrong_key": "value"},
+            )
+        assert exc.value.status_code == 400
+    finally:
+        await Tortoise.close_connections()
+
+
+@pytest.mark.anyio
+async def test_sync_waiting_enqueues_mediation_and_child_suppresses_callback():
+    await _init_db()
+    try:
+        _user, _bot_agent, _target_agent, _bot_conv, run, activity, tool_call_id = (
+            await _create_fixture()
+        )
+        activity.status = BotActivityStatus.RUNNING
+        activity.parent_activity_id = uuid4()
+        await activity.save(update_fields=["status", "parent_activity_id"])
+
+        with (
+            patch(
+                "app.services.bot_ask_user_mediation.enqueue_ask_user_mediation",
+                new=AsyncMock(),
+            ) as mock_enqueue,
+            patch(
+                "app.services.bot_activity.publish_bot_activity_event",
+                new=AsyncMock(),
+            ),
+            patch(
+                "app.services.bot_activity._enqueue_callback",
+                new=AsyncMock(),
+            ) as mock_cb,
+        ):
+            await sync_bot_activity_waiting(
+                run.id, is_approval=False, detail="mediating"
+            )
+            mock_enqueue.assert_awaited_once_with(
+                activity_id=activity.id,
+                run_id=run.id,
+                tool_call_id=tool_call_id,
+            )
+            await sync_bot_activity_terminal(
+                run.id,
+                status=BotActivityStatus.COMPLETED,
+                result_summary="done",
+            )
+            mock_cb.assert_not_awaited()
+    finally:
+        await Tortoise.close_connections()
+
+
+@pytest.mark.anyio
+async def test_injector_attaches_task_question_to_canonical_head_not_tool_step():
+    from app.services.bot_activity import BotTimelineInjector
+
+    await _init_db()
+    try:
+        user, _bot_agent, _target_agent, bot_conv, _run, activity, _tc = (
+            await _create_fixture()
+        )
+        canonical_head = await Message.create(
+            conversation_id=bot_conv.id,
+            role=MessageRole.ASSISTANT,
+            content="已派发任务。",
+            round_id=uuid4(),
+            round_index=1,
+            round_role=MessageRoundRole.ASSISTANT_FINAL,
+            is_round_canonical=True,
+            is_active=True,
+        )
+        # Transient non-canonical tool result created after the canonical head.
+        await Message.create(
+            conversation_id=bot_conv.id,
+            role=MessageRole.TOOL,
+            content='{"activity_id":"x"}',
+            round_id=uuid4(),
+            round_index=0,
+            round_role=MessageRoundRole.TOOL_RESULT,
+            is_round_canonical=False,
+            is_active=True,
+        )
+        with patch(
+            "app.services.bot_activity.publish_bot_activity_event",
+            new=AsyncMock(),
+        ):
+            injected = await BotTimelineInjector.inject_message(
+                bot_conversation_id=bot_conv.id,
+                user_id=user.id,
+                content="请确认一下是否删除？",
+                origin="task_question",
+                linked_activity_id=activity.id,
+            )
+        assert injected.branch_parent_id == canonical_head.id
+    finally:
+        await Tortoise.close_connections()
+
+
+@pytest.mark.anyio
+async def test_sse_events_filters_trace_only_for_foreground_bot():
+    from app.services import agent_run_stream as stream_mod
+
+    await _init_db()
+    try:
+        user, bot_agent, target_agent, bot_conv, sub_run, _activity, _tc = (
+            await _create_fixture()
+        )
+        bot_run = await AgentRun.create(
+            agent=bot_agent,
+            conversation=bot_conv,
+            user=user,
+            mode=AgentRunMode.SEND,
+            status=AgentRunStatus.RUNNING,
+        )
+        worker_conv = await Conversation.create(
+            agent=bot_agent,
+            user=user,
+            title="Internal worker",
+            is_internal_worker=True,
+        )
+        worker_run = await AgentRun.create(
+            agent=bot_agent,
+            conversation=worker_conv,
+            user=user,
+            mode=AgentRunMode.SEND,
+            status=AgentRunStatus.RUNNING,
+        )
+
+        # Foreground Colsland Bot hides reasoning/tool events.
+        assert (
+            await stream_mod._resolve_excluded_sse_event_types(bot_run.id)
+            == stream_mod.BOT_HIDDEN_SSE_EVENT_TYPES
+        )
+        # Regular Agent chat keeps ALL events.
+        assert (
+            await stream_mod._resolve_excluded_sse_event_types(sub_run.id)
+            == frozenset()
+        )
+        # Internal worker conversation keeps ALL events.
+        assert (
+            await stream_mod._resolve_excluded_sse_event_types(worker_run.id)
+            == frozenset()
+        )
+
+        sample_events = [
+            {"type": "run_start", "stream_epoch": "e1", "sequence": 1, "payload": {}},
+            {
+                "type": "reasoning_delta",
+                "stream_epoch": "e1",
+                "sequence": 2,
+                "payload": {"text": "secret thought"},
+            },
+            {
+                "type": "tool_call",
+                "stream_epoch": "e1",
+                "sequence": 3,
+                "payload": {"name": "dispatch_activity"},
+            },
+            {
+                "type": "content_delta",
+                "stream_epoch": "e1",
+                "sequence": 4,
+                "payload": {"text": "好的，我正在处理。"},
+            },
+            {"type": "run_end", "stream_epoch": "e1", "sequence": 5, "payload": {}},
+        ]
+
+        async def _fake_subscribe(*args, **kwargs):
+            for ev in sample_events:
+                yield ev
+
+        with patch.object(
+            stream_mod.AgentRunStream, "subscribe", side_effect=_fake_subscribe
+        ):
+            bot_chunks = [chunk async for chunk in stream_mod.sse_events(bot_run.id)]
+            agent_chunks = [chunk async for chunk in stream_mod.sse_events(sub_run.id)]
+
+        bot_joined = "".join(bot_chunks)
+        agent_joined = "".join(agent_chunks)
+        assert "event: run_start" in bot_joined
+        assert "event: content_delta" in bot_joined
+        assert "event: run_end" in bot_joined
+        assert "reasoning_delta" not in bot_joined
+        assert "tool_call" not in bot_joined
+        assert "reasoning_delta" in agent_joined
+        assert "tool_call" in agent_joined
+    finally:
+        await Tortoise.close_connections()

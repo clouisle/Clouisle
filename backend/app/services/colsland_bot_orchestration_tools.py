@@ -12,6 +12,13 @@ from app.api.v1.endpoints import workflows as workflows_api
 from app.core.i18n import t
 from app.models.agent import Agent, AgentStatus, Message
 from app.models.agent_run import AgentRun, AgentRunInputKind, AgentRunStatus
+from app.models.bot_activity import (
+    BotActivity,
+    BotActivityCallbackStatus,
+    BotActivityKind,
+    BotActivityStatus,
+    BotActivityTargetType,
+)
 from app.models.user import User
 from app.models.workflow import (
     PauseRequestStatus,
@@ -416,13 +423,25 @@ async def _serialize_agent_run(
         interaction_kind = pending_input.get("interaction_kind") or (
             "ask_user" if run.pending_tool_name == "ask_user" else "tool_approval"
         )
+        mediated_activity = (
+            await BotActivity.get_or_none(underlying_run_id=run.id)
+            if interaction_kind == "ask_user"
+            else None
+        )
         waiting_detail: dict[str, Any] = {
             "pending_tool_name": run.pending_tool_name,
             "interaction_kind": str(interaction_kind),
-            "requires_human_action": True,
-            "run_url": run_url,
-            "action_hint": t("orchestration_waiting_agent_hint", lang=lang),
+            "requires_human_action": mediated_activity is None,
+            "mediated_by_bot": mediated_activity is not None,
+            "action_hint": t(
+                "orchestration_waiting_agent_mediated_hint"
+                if mediated_activity is not None
+                else "orchestration_waiting_agent_hint",
+                lang=lang,
+            ),
         }
+        if mediated_activity is None:
+            waiting_detail["run_url"] = run_url
         if pending_input.get("execution_id"):
             waiting_detail["execution_id"] = str(pending_input["execution_id"])
         payload["waiting_detail"] = waiting_detail
@@ -1074,12 +1093,44 @@ async def _exec_call_agent(
             status_code=400,
         )
 
+    runtime = current_tool_identity()
+    parent_activity = (
+        await BotActivity.get_or_none(underlying_run_id=runtime.run_id)
+        if runtime is not None and runtime.run_id is not None
+        else None
+    )
     submission = await submit_chat_run(
         target.id,
         ChatRequest(message=message),
         ctx.user,
         conversation_id=conv_id,
+        defer_dispatch=parent_activity is not None,
     )
+    if parent_activity is not None:
+        from uuid import uuid4
+
+        from app.core.timezone import now_utc
+
+        now = now_utc()
+        await BotActivity.create(
+            id=uuid4(),
+            user_id=ctx.user.id,
+            bot_conversation_id=parent_activity.bot_conversation_id,
+            source_message_id=parent_activity.source_message_id,
+            parent_activity_id=parent_activity.id,
+            target_type=BotActivityTargetType.AGENT,
+            target_id=target.id,
+            worker_conversation_id=submission.conversation_id,
+            underlying_run_type="agent_run",
+            underlying_run_id=submission.run_id,
+            status=BotActivityStatus.QUEUED,
+            kind=BotActivityKind.AGENT,
+            title=_truncate_text(target.name, 200) or "Sub-agent task",
+            instruction_summary=_truncate_text(message, 500),
+            callback_status=BotActivityCallbackStatus.SUPPRESSED,
+            heartbeat_at=now,
+        )
+        await submission.dispatch()
     await AuditLogService.log(
         user=ctx.user,
         action="call_agent",

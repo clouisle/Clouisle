@@ -405,22 +405,15 @@ def _bot_identity_applies(agent: Agent, _mode: str) -> bool:
 
 
 def _append_bot_identity(base: str, agent: Agent, locale: str | None) -> str:
+    _ = locale
     name = _sanitize_bot_name(getattr(agent, "name", ""))
     if not name:
         return base
-    is_zh = str(locale or "").lower().startswith("zh")
-    if is_zh:
-        identity = (
-            "## 你的身份\n"
-            f"你的名字是「{name}」，是用户的个人协屿 Bot 助手。"
-            "当用户询问你是谁或你叫什么名字时，请直接用这个名字回答。"
-        )
-    else:
-        identity = (
-            "## Your Identity\n"
-            f'Your name is "{name}". You are the user\'s personal Colsland Bot assistant. '
-            "When asked who you are or what your name is, answer directly with this name."
-        )
+    identity = (
+        "## Your Identity\n"
+        f'Your name is "{name}". You are the user\'s personal Colsland Bot assistant. '
+        "When asked who you are or what your name is, answer directly with this name."
+    )
     return append_prompt_section(base, identity)
 
 

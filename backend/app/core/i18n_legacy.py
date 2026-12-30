@@ -524,6 +524,18 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "zh": "等待处理：{tool_name}",
     },
     "bot_activity_waiting_user_input": {"en": "User input", "zh": "用户输入"},
+    "bot_activity_waiting_user_confirmation": {
+        "en": "Waiting for your confirmation",
+        "zh": "等待你的确认",
+    },
+    "bot_activity_mediating_question": {
+        "en": "Handling a question from the task…",
+        "zh": "正在处理任务提问…",
+    },
+    "bot_activity_auto_answered": {
+        "en": "Answered automatically, continuing…",
+        "zh": "已自动回复，继续执行…",
+    },
     "bot_activity_workflow_steer_unsupported": {
         "en": "Cannot steer a running workflow activity; cancel it or wait until it finishes.",
         "zh": "运行中的工作流活动暂不支持追加指令，请先取消或等待其完成后再继续。",
@@ -2737,6 +2749,10 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
     "orchestration_waiting_agent_hint": {
         "en": "This agent run is waiting for user answer or tool approval. Open run_url in the conversation UI to respond.",
         "zh": "该智能体运行正在等待用户回答或工具审批，请打开 run_url 在对话界面中处理。",
+    },
+    "orchestration_waiting_agent_mediated_hint": {
+        "en": "This sub-agent run asked a question that is being handled by the Bot mediation layer. Do not ask the user to visit run_url.",
+        "zh": "该子智能体正在等待回答，已由协屿 Bot 代理层统一接管处理，不要要求用户跳转 run_url。",
     },
     "orchestration_waiting_workflow_hint": {
         "en": "This workflow run is waiting for human approval or input. Open run_url to approve, reject, or submit inputs.",

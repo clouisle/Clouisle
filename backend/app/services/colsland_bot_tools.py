@@ -62,6 +62,17 @@ COLSLAND_BOT_MEDIA_BUILTINS: tuple[str, ...] = (
 COLSLAND_BOT_EXECUTABLE_BUILTINS: frozenset[str] = frozenset(
     (set(COLSLAND_BOT_CORE_BUILTINS) - {"ask_user"}) | set(COLSLAND_BOT_MEDIA_BUILTINS)
 )
+COLSLAND_BOT_L1_FAST_BUILTINS: tuple[str, ...] = (
+    "get_current_time",
+    "format_datetime",
+    "calculate",
+    "unit_convert",
+    "web_search",
+    "fetch_webpage",
+)
+COLSLAND_BOT_L1_FAST_BUILTIN_SET: frozenset[str] = frozenset(
+    COLSLAND_BOT_L1_FAST_BUILTINS
+)
 
 MCP_SERVER_PLACEHOLDER_PREFIX = "mcp_server_"
 MCP_LAZY_LIST_TIMEOUT_SECONDS = 10.0
@@ -258,6 +269,20 @@ async def resolve_colsland_bot_skills(user: User) -> list[AuthorizedBotSkill]:
         )
         for skill in rows
     ]
+
+
+def build_colsland_bot_l1_builtin_tools() -> list[dict[str, Any]]:
+    """Build fast read-only builtin schemas exposed directly on L1 Coordinator."""
+    ensure_builtin_registry()
+    tools: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for name in COLSLAND_BOT_L1_FAST_BUILTINS:
+        for schema in tool_registry.to_openai_tools([name]):
+            func_name = schema.get("function", {}).get("name")
+            if func_name and func_name not in seen:
+                seen.add(func_name)
+                tools.append(schema)
+    return tools
 
 
 async def build_colsland_bot_builtin_tools() -> list[dict[str, Any]]:

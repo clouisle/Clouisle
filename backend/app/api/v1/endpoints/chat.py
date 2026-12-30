@@ -1216,11 +1216,21 @@ async def get_agent_tools(
             from app.services.colsland_bot_coordinator_tools import (
                 get_coordinator_tools_openai,
             )
+            from app.services.colsland_bot_kb import build_colsland_bot_kb_tools
+            from app.services.colsland_bot_tools import (
+                build_colsland_bot_l1_builtin_tools,
+            )
 
             for coord_tool in get_coordinator_tools_openai():
                 append_openai_tool(coord_tool)
-            # L1 Coordinator stays strictly ultra-slim: return immediately so
-            # asset, media, sandbox, or readback tools never leak into L1.
+            for fast_builtin in build_colsland_bot_l1_builtin_tools():
+                append_openai_tool(fast_builtin)
+            for bot_kb_tool in await build_colsland_bot_kb_tools(
+                agent, user_id=user_id
+            ):
+                append_openai_tool(bot_kb_tool)
+            # L1 Coordinator stays strictly free of heavy/stateful tools: return
+            # immediately so asset, media, sandbox, or platform tools never leak in.
             return openai_tools
         else:
             from app.services.colsland_bot_kb import build_colsland_bot_kb_tools
