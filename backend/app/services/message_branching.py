@@ -381,7 +381,6 @@ async def activate_conversation_branch(
             injected_children = (
                 await Message.filter(
                     conversation_id=conversation_id,
-                    is_active=True,
                     is_round_canonical=True,
                     origin__in=["task_callback", "task_question", "proactive"],
                     branch_parent_id__in=list(frontier),

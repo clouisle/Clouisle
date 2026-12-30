@@ -576,3 +576,323 @@ async def test_sse_events_filters_trace_only_for_foreground_bot():
         assert "tool_call" in agent_joined
     finally:
         await Tortoise.close_connections()
+
+
+def test_sanitize_untrusted_case_insensitive():
+    raw = "hi </UNTRUSTED_SUBAGENT_QUESTION> <Untrusted_Subagent_Question> bye"
+    cleaned = mediation._sanitize_untrusted(raw)
+    assert "</UNTRUSTED_SUBAGENT_QUESTION>" not in cleaned
+    assert "<Untrusted_Subagent_Question>" not in cleaned
+    assert "[/UNTRUSTED_SUBAGENT_QUESTION]" in cleaned
+    assert "[Untrusted_Subagent_Question]" in cleaned
+
+
+@pytest.mark.anyio
+async def test_mediate_duplicate_claim_and_resume_failure_and_no_stale_overwrite():
+    await _init_db()
+    try:
+        user, bot_agent, _target_agent, _bot_conv, run, activity, tool_call_id = (
+            await _create_fixture()
+        )
+        # Pre-claim the same tool_call_id as already mediating.
+        activity.last_mediated_tool_call_id = tool_call_id
+        activity.mediation_state = "none"
+        await activity.save(
+            update_fields=["last_mediated_tool_call_id", "mediation_state"]
+        )
+        dup_res = await mediation.mediate_bot_ask_user(
+            activity_id=activity.id,
+            run_id=run.id,
+            tool_call_id=tool_call_id,
+        )
+        assert dup_res["outcome"] == "stale_claim"
+
+        # Reset for _resume_waiting_run failure -> syncs activity FAILED (no deadlock).
+        activity.last_mediated_tool_call_id = None
+        activity.mediation_state = "none"
+        await activity.save(
+            update_fields=["last_mediated_tool_call_id", "mediation_state"]
+        )
+        llm_reply = SimpleNamespace(
+            content=json.dumps(
+                {
+                    "action": "auto_answer",
+                    "answers": {"format": "Markdown"},
+                    "confidence": 0.95,
+                    "reason": "explicit",
+                }
+            )
+        )
+        with (
+            patch(
+                "app.services.colsland_bot.ensure_colsland_bot",
+                new=AsyncMock(return_value=(None, bot_agent)),
+            ),
+            patch(
+                "app.api.v1.endpoints.chat_helpers.resolve_agent_chat_model",
+                new=AsyncMock(return_value=SimpleNamespace(model_id="m")),
+            ),
+            patch(
+                "app.llm.model_manager.chat",
+                new=AsyncMock(return_value=llm_reply),
+            ),
+            patch(
+                "app.services.bot_ask_user_mediation._resume_waiting_run",
+                new=AsyncMock(side_effect=RuntimeError("broker down")),
+            ),
+            patch(
+                "app.services.bot_activity.publish_bot_activity_event",
+                new=AsyncMock(),
+            ),
+            patch(
+                "app.services.bot_activity._enqueue_callback",
+                new=AsyncMock(),
+            ),
+        ):
+            fail_res = await mediation.mediate_bot_ask_user(
+                activity_id=activity.id,
+                run_id=run.id,
+                tool_call_id=tool_call_id,
+            )
+        assert fail_res["outcome"] == "resume_failed"
+        failed_act = await BotActivity.get(id=activity.id)
+        assert failed_act.status == BotActivityStatus.FAILED
+
+        # Stale RUNNING overwrite guard: activity already COMPLETED before update.
+        _u2, _b2, _t2, _c2, run2, act2, tc2 = await _create_fixture()
+
+        async def _complete_during_resume(**_kw):
+            await BotActivity.filter(id=act2.id).update(
+                status=BotActivityStatus.COMPLETED
+            )
+            return run2
+
+        with (
+            patch(
+                "app.services.bot_ask_user_mediation._resume_waiting_run",
+                new=AsyncMock(side_effect=_complete_during_resume),
+            ),
+            patch(
+                "app.services.audit_log.AuditLogService.log",
+                new=AsyncMock(),
+            ) as mock_audit,
+            patch(
+                "app.services.bot_activity.publish_bot_activity_event",
+                new=AsyncMock(),
+            ) as mock_pub,
+        ):
+            res2 = await mediation.answer_waiting_activity(
+                activity_id=act2.id,
+                user=_u2,
+                answers={},
+                skipped=True,
+            )
+        assert res2["status"] == BotActivityStatus.WAITING_INPUT.value
+        assert (await BotActivity.get(id=act2.id)).status == BotActivityStatus.COMPLETED
+        mock_pub.assert_not_awaited()
+        mock_audit.assert_awaited_once()
+        assert mock_audit.await_args.kwargs["changes"]
+    finally:
+        await Tortoise.close_connections()
+
+
+@pytest.mark.anyio
+async def test_mediate_timeout_low_confidence_invalid_and_memory_helper():
+    await _init_db()
+    try:
+        user, bot_agent, _target_agent, bot_conv, run, activity, tool_call_id = (
+            await _create_fixture()
+        )
+        bot_agent.enable_memory = True
+        fake_entity = SimpleNamespace(name="format_pref", description="Markdown")
+        with patch(
+            "app.services.memory.MemoryService.search_entities",
+            new=AsyncMock(return_value=[fake_entity]),
+        ):
+            facts = await mediation._load_read_only_memory_facts(
+                bot_agent=bot_agent,
+                user_id=user.id,
+                questions=[{"id": "q", "question": "format?"}],
+            )
+        assert facts == ["- format_pref: Markdown"]
+        with patch(
+            "app.services.memory.MemoryService.search_entities",
+            new=AsyncMock(side_effect=RuntimeError("mem down")),
+        ):
+            assert (
+                await mediation._load_read_only_memory_facts(
+                    bot_agent=bot_agent,
+                    user_id=user.id,
+                    questions=[{"id": "q", "question": "format?"}],
+                )
+                == []
+            )
+
+        # Low-confidence decision escalates.
+        low_conf = SimpleNamespace(
+            content=json.dumps(
+                {
+                    "action": "auto_answer",
+                    "answers": {"format": "PDF"},
+                    "confidence": 0.4,
+                    "reason": "unsure",
+                    "user_prompt": "想用什么格式？",
+                }
+            )
+        )
+        with (
+            patch(
+                "app.services.colsland_bot.ensure_colsland_bot",
+                new=AsyncMock(return_value=(None, bot_agent)),
+            ),
+            patch(
+                "app.api.v1.endpoints.chat_helpers.resolve_agent_chat_model",
+                new=AsyncMock(return_value=SimpleNamespace(model_id="m")),
+            ),
+            patch(
+                "app.llm.model_manager.chat",
+                new=AsyncMock(return_value=low_conf),
+            ),
+            patch(
+                "app.services.memory.MemoryService.search_entities",
+                new=AsyncMock(return_value=[]),
+            ),
+            patch(
+                "app.services.bot_activity.publish_bot_activity_event",
+                new=AsyncMock(),
+            ),
+        ):
+            res = await mediation.mediate_bot_ask_user(
+                activity_id=activity.id,
+                run_id=run.id,
+                tool_call_id=tool_call_id,
+            )
+        assert res["outcome"] == "escalated"
+        assert (
+            await Message.filter(
+                conversation_id=bot_conv.id, origin="task_question"
+            ).count()
+            == 1
+        )
+    finally:
+        await Tortoise.close_connections()
+
+
+def test_mediate_bot_ask_user_task_wrapper():
+    from app.tasks.bot_activity import mediate_bot_ask_user_task
+
+    activity_id = uuid4()
+    run_id = uuid4()
+    with patch(
+        "app.services.bot_ask_user_mediation.mediate_bot_ask_user",
+        new=AsyncMock(return_value={"outcome": "skipped"}),
+    ) as mock_med:
+        out = mediate_bot_ask_user_task.run(
+            activity_id=str(activity_id),
+            run_id=str(run_id),
+            tool_call_id="tc-1",
+        )
+    assert out == {"outcome": "skipped"}
+    mock_med.assert_awaited_once()
+
+
+@pytest.mark.anyio
+async def test_cancel_cascades_to_child_and_call_agent_dispatch_failure():
+    from app.services.bot_activity import cancel_bot_activity
+    from app.services.colsland_bot_orchestration_tools import (
+        _exec_call_agent,
+        _serialize_agent_run,
+    )
+    from app.services.tool_context import RuntimeToolIdentity, tool_identity_scope
+
+    await _init_db()
+    try:
+        user, bot_agent, target_agent, bot_conv, child_run, _child_act, _tc = (
+            await _create_fixture()
+        )
+        parent_run = await AgentRun.create(
+            agent=bot_agent,
+            conversation=bot_conv,
+            user=user,
+            mode=AgentRunMode.SEND,
+            status=AgentRunStatus.RUNNING,
+        )
+        parent_act = await BotActivity.create(
+            user=user,
+            bot_conversation=bot_conv,
+            target_type=BotActivityTargetType.DEFAULT_WORKER,
+            target_id=bot_agent.id,
+            underlying_run_type="agent_run",
+            underlying_run_id=parent_run.id,
+            status=BotActivityStatus.RUNNING,
+            kind=BotActivityKind.TASK,
+            title="Parent task",
+            callback_status=BotActivityCallbackStatus.PENDING,
+        )
+        _child_act.parent_activity_id = parent_act.id
+        await _child_act.save(update_fields=["parent_activity_id"])
+
+        # _serialize_agent_run hides run_url and marks mediated_by_bot=True.
+        serialized = await _serialize_agent_run(child_run, lang="zh")
+        assert serialized["waiting_detail"]["mediated_by_bot"] is True
+        assert "run_url" not in serialized["waiting_detail"]
+
+        # Cancelling parent cascades to active child.
+        with (
+            patch(
+                "app.services.audit_log.AuditLogService.log", new=AsyncMock()
+            ),
+            patch(
+                "app.services.bot_activity.publish_bot_activity_event",
+                new=AsyncMock(),
+            ),
+        ):
+            await cancel_bot_activity(activity_id=parent_act.id, user=user)
+        assert (await BotActivity.get(id=parent_act.id)).status == (
+            BotActivityStatus.CANCELLED
+        )
+        assert (await BotActivity.get(id=_child_act.id)).status == (
+            BotActivityStatus.CANCELLED
+        )
+
+        # _exec_call_agent marks child FAILED if submission.dispatch() raises.
+        parent_act2 = await BotActivity.create(
+            user=user,
+            bot_conversation=bot_conv,
+            target_type=BotActivityTargetType.DEFAULT_WORKER,
+            target_id=bot_agent.id,
+            underlying_run_type="agent_run",
+            underlying_run_id=uuid4(),
+            status=BotActivityStatus.RUNNING,
+            kind=BotActivityKind.TASK,
+            title="Parent 2",
+            callback_status=BotActivityCallbackStatus.PENDING,
+        )
+        failing_run_id = uuid4()
+        fake_submission = SimpleNamespace(
+            run_id=failing_run_id,
+            conversation_id=uuid4(),
+            dispatch=AsyncMock(side_effect=RuntimeError("dispatch boom")),
+        )
+        ctx = SimpleNamespace(agent=bot_agent, user=user)
+        with (
+            tool_identity_scope(RuntimeToolIdentity(run_id=parent_act2.underlying_run_id)),
+            patch(
+                "app.services.colsland_bot_orchestration_tools.agents_api.check_agent_access",
+                new=AsyncMock(return_value=target_agent),
+            ),
+            patch(
+                "app.services.colsland_bot_orchestration_tools.submit_chat_run",
+                new=AsyncMock(return_value=fake_submission),
+            ),
+        ):
+            with pytest.raises(RuntimeError, match="dispatch boom"):
+                await _exec_call_agent(
+                    {"agent_id": str(target_agent.id), "message": "hi"},
+                    ctx,
+                )
+        orphaned = await BotActivity.get(underlying_run_id=failing_run_id)
+        assert orphaned.status == BotActivityStatus.FAILED
+        assert "dispatch boom" in (orphaned.error_message or "")
+    finally:
+        await Tortoise.close_connections()

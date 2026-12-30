@@ -833,7 +833,14 @@ export function BotRightPanel({
                                 : t('activityMediationHumanAnswered')
                         const answerValues = entry.answers
                           ? Object.values(entry.answers)
-                              .map((v) => String(v))
+                              .filter((v) => v !== null && v !== undefined)
+                              .map((v) =>
+                                Array.isArray(v)
+                                  ? v.map((item) => String(item)).join(', ')
+                                  : typeof v === 'object'
+                                    ? JSON.stringify(v)
+                                    : String(v),
+                              )
                               .filter(Boolean)
                               .join(', ')
                           : ''

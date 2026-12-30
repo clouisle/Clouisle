@@ -886,8 +886,6 @@ export function BotChatWorkspace() {
                         message={message}
                         isLastAssistant={index === lastAssistantIndex}
                         isStreaming={isStreaming}
-                        activities={activities}
-                        onOpenActivityPanel={openPanel}
                         onEditMessage={handleEditMessage}
                         onRegenerate={handleRegenerate}
                         onSwitchVersion={handleSwitchVersion}

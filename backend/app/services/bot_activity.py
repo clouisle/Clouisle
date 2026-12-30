@@ -1127,6 +1127,24 @@ async def cancel_bot_activity(
         "activity_patch",
         serialize_bot_activity(activity),
     )
+
+    child_ids = list(
+        await BotActivity.filter(
+            parent_activity_id=activity.id,
+            user_id=user.id,
+            status__in=ACTIVE_BOT_ACTIVITY_STATUSES,
+        ).values_list("id", flat=True)
+    )
+    for child_id in child_ids:
+        try:
+            await cancel_bot_activity(activity_id=child_id, user=user)
+        except Exception:
+            logger.warning(
+                "Failed cascading cancel from activity %s to child %s",
+                activity.id,
+                child_id,
+                exc_info=True,
+            )
     return activity
 
 

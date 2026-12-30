@@ -1100,8 +1100,9 @@ async def test_bot_activity_migration_sqlite_and_postgres():
         async def _pg_query(sql: str):
             if "information_schema.tables" in sql:
                 return (
-                    3,
+                    4,
                     [
+                        {"table_name": "users"},
                         {"table_name": "conversations"},
                         {"table_name": "messages"},
                         {"table_name": "bot_activities"},
@@ -1147,13 +1148,43 @@ async def test_bot_activity_migration_sqlite_and_postgres():
         assert "CREATE TRIGGER" not in script
         assert "CREATE OR REPLACE FUNCTION" not in script
 
+        # Fresh PostgreSQL DB before Tortoise.generate_schemas(): no tables exist yet.
+        async def _pg_query_empty(sql: str):
+            if "information_schema.tables" in sql:
+                return (0, [])
+            return (0, [])
+
+        fake_pg_empty = SimpleNamespace(
+            capabilities=SimpleNamespace(dialect="postgres"),
+            execute_query=AsyncMock(side_effect=_pg_query_empty),
+            execute_script=AsyncMock(),
+        )
+        with (
+            patch(
+                "app.core.bot_activity_migration.Tortoise.get_connection",
+                return_value=fake_pg_empty,
+            ),
+            patch(
+                "app.core.bot_activity_migration.execute_startup_migration_query",
+                new=AsyncMock(),
+            ) as mock_empty_exec,
+            patch(
+                "app.core.bot_activity_migration.ensure_concurrent_index",
+                new=AsyncMock(),
+            ) as mock_empty_idx,
+        ):
+            await init_bot_activity_schema()
+        mock_empty_exec.assert_not_awaited()
+        mock_empty_idx.assert_not_awaited()
+
         # Fresh DB already has model unique_together constraint/index on
         # (user_id, idempotency_key): skip creating a duplicate partial index.
         async def _pg_query_existing_unique(sql: str):
             if "information_schema.tables" in sql:
                 return (
-                    3,
+                    4,
                     [
+                        {"table_name": "users"},
                         {"table_name": "conversations"},
                         {"table_name": "messages"},
                         {"table_name": "bot_activities"},

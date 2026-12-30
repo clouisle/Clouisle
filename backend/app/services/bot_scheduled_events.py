@@ -166,29 +166,47 @@ def compute_next_cron_run_at(
             data={"detail": f"Invalid cron expression: {cron_expr}"},
         ) from exc
 
+    dom_restricted = parts[2].strip() != "*"
+    dow_restricted = parts[4].strip() != "*"
     zone = ZoneInfo(tz_name)
     anchor_local = (base_time or now_utc()).astimezone(zone)
-    candidate = anchor_local.replace(second=0, microsecond=0) + timedelta(minutes=1)
+    candidate = (
+        anchor_local.replace(second=0, microsecond=0).astimezone(UTC)
+        + timedelta(minutes=1)
+    ).astimezone(zone)
     deadline = candidate + timedelta(days=366 * 4)
     while candidate <= deadline:
         if candidate.month not in months:
             if candidate.month == 12:
                 candidate = candidate.replace(
-                    year=candidate.year + 1, month=1, day=1, hour=0, minute=0
+                    year=candidate.year + 1, month=1, day=1, hour=0, minute=0, fold=0
                 )
             else:
                 candidate = candidate.replace(
-                    month=candidate.month + 1, day=1, hour=0, minute=0
+                    month=candidate.month + 1, day=1, hour=0, minute=0, fold=0
                 )
             continue
-        if candidate.day not in days or candidate.weekday() not in weekdays:
-            candidate = (candidate + timedelta(days=1)).replace(hour=0, minute=0)
+        dom_match = candidate.day in days
+        dow_match = candidate.weekday() in weekdays
+        day_matches = (
+            (dom_match or dow_match)
+            if (dom_restricted and dow_restricted)
+            else (dom_match and dow_match)
+        )
+        if not day_matches:
+            candidate = (candidate + timedelta(days=1)).replace(
+                hour=0, minute=0, fold=0
+            )
             continue
         if candidate.hour not in hours:
-            candidate = (candidate + timedelta(hours=1)).replace(minute=0)
+            candidate = (candidate.astimezone(UTC) + timedelta(hours=1)).astimezone(
+                zone
+            ).replace(minute=0)
             continue
         if candidate.minute not in minutes:
-            candidate += timedelta(minutes=1)
+            candidate = (
+                candidate.astimezone(UTC) + timedelta(minutes=1)
+            ).astimezone(zone)
             continue
         return candidate.astimezone(UTC)
 
@@ -236,6 +254,7 @@ async def _ensure_bot_conversation_owned(
         id=bot_conversation_id,
         user_id=user_id,
         is_internal_worker=False,
+        agent__is_colsland_bot=True,
     ).exists()
     if not exists:
         raise BusinessError(
@@ -397,6 +416,16 @@ async def create_scheduled_event(
         resource_name=item.title,
         operation="create",
         status="success",
+        changes=AuditLogService.build_changes(
+            {},
+            {
+                "status": item.status.value,
+                "schedule_kind": kind.value,
+                "event_type": normalized_type,
+                "timezone": effective_tz,
+                "next_run_at": next_run_at.isoformat() if next_run_at else None,
+            },
+        ),
         metadata={
             "schedule_kind": kind.value,
             "event_type": normalized_type,
@@ -499,11 +528,27 @@ async def sweep_due_bot_scheduled_events(
                     row.status = BotScheduledEventStatus.COMPLETED
                     row.next_run_at = None
                 else:
-                    row.next_run_at = compute_next_cron_run_at(
-                        row.cron_expr,
-                        row.timezone,
-                        base_time=current,
-                    )
+                    try:
+                        row.next_run_at = compute_next_cron_run_at(
+                            row.cron_expr,
+                            row.timezone,
+                            base_time=current,
+                        )
+                    except Exception:
+                        logger.warning(
+                            "Pausing broken scheduled event %s (cron=%r tz=%r)",
+                            row.id,
+                            row.cron_expr,
+                            row.timezone,
+                            exc_info=True,
+                        )
+                        row.status = BotScheduledEventStatus.PAUSED
+                        row.next_run_at = None
+                        await row.save(
+                            using_db=conn,
+                            update_fields=["status", "next_run_at", "updated_at"],
+                        )
+                        continue
             else:
                 row.status = BotScheduledEventStatus.COMPLETED
                 row.next_run_at = None

@@ -316,5 +316,192 @@ async def test_activate_branch_preserves_concurrent_proactive_message():
         await activate_conversation_branch(conv.id, [user_msg, reply_msg])
         refreshed = await Message.get(id=proactive_msg.id)
         assert refreshed.is_active is True
+
+        # Switch away to a sibling reply -> deactivates proactive_msg on old branch.
+        alt_reply = await Message.create(
+            conversation_id=conv.id,
+            role=MessageRole.ASSISTANT,
+            content="另一种回复",
+            branch_parent_id=user_msg.id,
+            round_id=uuid4(),
+            round_index=1,
+            round_role=MessageRoundRole.ASSISTANT_FINAL,
+            is_round_canonical=True,
+            is_active=True,
+        )
+        await activate_conversation_branch(conv.id, [user_msg, alt_reply])
+        assert (await Message.get(id=proactive_msg.id)).is_active is False
+
+        # Switching back to the original branch MUST re-activate its proactive child.
+        await activate_conversation_branch(conv.id, [user_msg, reply_msg])
+        assert (await Message.get(id=proactive_msg.id)).is_active is True
+    finally:
+        await Tortoise.close_connections()
+
+
+def test_cron_dom_dow_or_semantics_and_dec_rollover_and_steps():
+    # Both DOM and DOW restricted -> standard Vixie cron OR semantics:
+    # 2026-12-30 is Wednesday (DOW=3). Restrict DOM=15 OR DOW=4 (Thu) -> 2026-12-31.
+    base = datetime(2026, 12, 30, 8, 0, tzinfo=UTC)
+    nxt = svc.compute_next_cron_run_at("0 9 15 * 4", "UTC", base_time=base)
+    assert nxt == datetime(2026, 12, 31, 9, 0, tzinfo=UTC)
+
+    # Dec -> Jan year rollover.
+    rollover = svc.compute_next_cron_run_at(
+        "0 9 2 1 *", "UTC", base_time=datetime(2026, 12, 30, 12, 0, tzinfo=UTC)
+    )
+    assert rollover == datetime(2027, 1, 2, 9, 0, tzinfo=UTC)
+
+    # Step & range parsing.
+    step_next = svc.compute_next_cron_run_at(
+        "*/15 9-10 * * 1,3,5",
+        "UTC",
+        base_time=datetime(2026, 12, 30, 9, 14, tzinfo=UTC),
+    )
+    assert step_next == datetime(2026, 12, 30, 9, 15, tzinfo=UTC)
+
+    with pytest.raises(BusinessError):
+        svc.compute_next_cron_run_at("*/0 * * * *", "UTC", base_time=base)
+    with pytest.raises(BusinessError):
+        svc.compute_next_cron_run_at("61 * * * *", "UTC", base_time=base)
+
+
+def test_cron_dst_fallback_preserves_repeated_hour():
+    # America/New_York falls back at 2026-11-01 02:00 EDT (06:00 UTC) -> 01:00 EST (fold=1).
+    base = datetime(2026, 11, 1, 5, 50, tzinfo=UTC)  # 01:50 EDT
+    nxt = svc.compute_next_cron_run_at(
+        "*/15 * * * *", "America/New_York", base_time=base
+    )
+    # Must fire at 01:00 EST (06:00 UTC), NOT skip to 02:00 EST (07:00 UTC).
+    assert nxt == datetime(2026, 11, 1, 6, 0, tzinfo=UTC)
+
+
+@pytest.mark.anyio
+async def test_sweep_isolates_broken_row_and_rejects_non_bot_conversation():
+    await _init_db()
+    try:
+        user, _other, _agent, bot_conv = await _create_fixture()
+        regular_agent = await Agent.create(
+            name="Regular Agent",
+            status=AgentStatus.PUBLISHED,
+            is_colsland_bot=False,
+            created_by=user,
+        )
+        regular_conv = await Conversation.create(
+            agent=regular_agent,
+            user=user,
+            title="Not a bot chat",
+            is_internal_worker=False,
+        )
+
+        # Reject non-Bot conversation IDs (Medium #7).
+        with pytest.raises(BusinessError) as exc:
+            await svc.create_scheduled_event(
+                user=user,
+                bot_conversation_id=regular_conv.id,
+                title="bad target",
+                schedule_kind=BotScheduleKind.ONCE,
+                run_at=datetime.now(UTC) + timedelta(minutes=5),
+            )
+        assert exc.value.status_code == 404
+
+        due = datetime.now(UTC) - timedelta(seconds=5)
+        bad = await BotScheduledEvent.create(
+            id=uuid4(),
+            user=user,
+            bot_conversation=bot_conv,
+            schedule_kind=BotScheduleKind.CRON,
+            cron_expr="invalid cron",
+            timezone="UTC",
+            event_type=BotEventType.PROACTIVE_REMINDER.value,
+            title="Broken cron",
+            payload={"title": "Broken cron", "content": "x"},
+            status=BotScheduledEventStatus.ACTIVE,
+            next_run_at=due,
+        )
+        good = await BotScheduledEvent.create(
+            id=uuid4(),
+            user=user,
+            bot_conversation=bot_conv,
+            schedule_kind=BotScheduleKind.ONCE,
+            run_at=due,
+            timezone="UTC",
+            event_type=BotEventType.PROACTIVE_REMINDER.value,
+            title="Good reminder",
+            payload={"title": "Good reminder", "content": "ok"},
+            status=BotScheduledEventStatus.ACTIVE,
+            next_run_at=due,
+        )
+
+        with patch(
+            "app.services.bot_scheduled_events.emit_bot_event",
+            new=AsyncMock(),
+        ) as mock_emit:
+            count = await svc.sweep_due_bot_scheduled_events()
+
+        assert count == 1
+        mock_emit.assert_awaited_once()
+        assert (await BotScheduledEvent.get(id=bad.id)).status == (
+            BotScheduledEventStatus.PAUSED
+        )
+        assert (await BotScheduledEvent.get(id=bad.id)).next_run_at is None
+        assert (await BotScheduledEvent.get(id=good.id)).status == (
+            BotScheduledEventStatus.COMPLETED
+        )
+    finally:
+        await Tortoise.close_connections()
+
+
+def test_sweep_due_bot_scheduled_events_task_wrapper():
+    from app.tasks.bot_activity import sweep_due_bot_scheduled_events_task
+
+    with patch(
+        "app.services.bot_scheduled_events.sweep_due_bot_scheduled_events",
+        new=AsyncMock(return_value=3),
+    ):
+        assert sweep_due_bot_scheduled_events_task.run() == {"dispatched": 3}
+
+
+@pytest.mark.anyio
+async def test_schedule_rest_endpoints():
+    from app.api.v1.colsland.endpoints import bot as bot_api
+    from app.schemas.colsland import BotScheduledEventCreateIn
+
+    await _init_db()
+    try:
+        user, _other, bot_agent, bot_conv = await _create_fixture()
+        with (
+            patch(
+                "app.services.colsland_bot.ensure_colsland_bot",
+                new=AsyncMock(return_value=(None, bot_agent)),
+            ),
+            patch(
+                "app.services.audit_log.AuditLogService.log", new=AsyncMock()
+            ),
+        ):
+            created = await bot_api.create_my_bot_scheduled_event(
+                body=BotScheduledEventCreateIn(
+                    title="API reminder",
+                    schedule_kind="once",
+                    run_at=datetime.now(UTC) + timedelta(minutes=10),
+                    content="Check in",
+                ),
+                current_user=user,
+            )
+            event_id = created["data"].id
+            assert created["data"].bot_conversation_id == bot_conv.id
+
+            listed = await bot_api.list_my_bot_scheduled_events(
+                conversation_id=bot_conv.id,
+                include_inactive=False,
+                current_user=user,
+            )
+            assert len(listed["data"]["items"]) == 1
+
+            cancelled = await bot_api.cancel_my_bot_scheduled_event(
+                event_id=event_id,
+                current_user=user,
+            )
+            assert cancelled["data"].status == "cancelled"
     finally:
         await Tortoise.close_connections()

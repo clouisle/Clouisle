@@ -237,6 +237,7 @@ async def test_activate_branch_includes_noncanonical_round_steps(monkeypatch):
         round_id=round_id,
         is_round_canonical=False,
     )
+    injected_query = Query([])
     round_query = Query([round_step])
     stray = message(conversation_id=conversation_id)
     active_query = Query([stray])
@@ -246,7 +247,13 @@ async def test_activate_branch_includes_noncanonical_round_steps(monkeypatch):
         branching.Message,
         "filter",
         MagicMock(
-            side_effect=[round_query, active_query, deactivate_query, activate_query]
+            side_effect=[
+                injected_query,
+                round_query,
+                active_query,
+                deactivate_query,
+                activate_query,
+            ]
         ),
     )
     db = object()

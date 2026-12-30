@@ -1112,7 +1112,7 @@ async def _exec_call_agent(
         from app.core.timezone import now_utc
 
         now = now_utc()
-        await BotActivity.create(
+        child_activity = await BotActivity.create(
             id=uuid4(),
             user_id=ctx.user.id,
             bot_conversation_id=parent_activity.bot_conversation_id,
@@ -1130,7 +1130,17 @@ async def _exec_call_agent(
             callback_status=BotActivityCallbackStatus.SUPPRESSED,
             heartbeat_at=now,
         )
-        await submission.dispatch()
+        try:
+            await submission.dispatch()
+        except Exception as exc:
+            failed_at = now_utc()
+            await BotActivity.filter(id=child_activity.id).update(
+                status=BotActivityStatus.FAILED,
+                error_message=_truncate_text(str(exc), 500),
+                finished_at=failed_at,
+                updated_at=failed_at,
+            )
+            raise
     await AuditLogService.log(
         user=ctx.user,
         action="call_agent",

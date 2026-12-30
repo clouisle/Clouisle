@@ -170,7 +170,7 @@ async def init_bot_activity_schema() -> None:
         """
         SELECT table_name FROM information_schema.tables
         WHERE table_schema = current_schema()
-          AND table_name IN ('conversations', 'messages', 'bot_activities')
+          AND table_name IN ('users', 'conversations', 'messages', 'bot_activities')
         """
     )
     present_tables = {row["table_name"] for row in existing}
@@ -282,42 +282,43 @@ async def init_bot_activity_schema() -> None:
             """
         )
 
-    await execute_startup_migration_query(
-        connection,
-        """
-        CREATE TABLE IF NOT EXISTS bot_scheduled_events (
-            id UUID PRIMARY KEY,
-            user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-            bot_conversation_id UUID NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
-            schedule_kind VARCHAR(16) NOT NULL DEFAULT 'once',
-            run_at TIMESTAMPTZ,
-            cron_expr VARCHAR(120),
-            timezone VARCHAR(64) NOT NULL DEFAULT 'UTC',
-            event_type VARCHAR(64) NOT NULL DEFAULT 'proactive.reminder',
-            title VARCHAR(200) NOT NULL,
-            payload JSONB NOT NULL DEFAULT '{}'::jsonb,
-            status VARCHAR(16) NOT NULL DEFAULT 'active',
-            next_run_at TIMESTAMPTZ,
-            last_run_at TIMESTAMPTZ,
-            run_count INTEGER NOT NULL DEFAULT 0,
-            max_runs INTEGER,
-            idempotency_key VARCHAR(128),
-            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-            updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-            CONSTRAINT uq_bot_scheduled_events_user_idempotency
-                UNIQUE (user_id, idempotency_key)
+    if {"users", "conversations"}.issubset(present_tables):
+        await execute_startup_migration_query(
+            connection,
+            """
+            CREATE TABLE IF NOT EXISTS bot_scheduled_events (
+                id UUID PRIMARY KEY,
+                user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                bot_conversation_id UUID NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+                schedule_kind VARCHAR(16) NOT NULL DEFAULT 'once',
+                run_at TIMESTAMPTZ,
+                cron_expr VARCHAR(120),
+                timezone VARCHAR(64) NOT NULL DEFAULT 'UTC',
+                event_type VARCHAR(64) NOT NULL DEFAULT 'proactive.reminder',
+                title VARCHAR(200) NOT NULL,
+                payload JSONB NOT NULL DEFAULT '{}'::jsonb,
+                status VARCHAR(16) NOT NULL DEFAULT 'active',
+                next_run_at TIMESTAMPTZ,
+                last_run_at TIMESTAMPTZ,
+                run_count INTEGER NOT NULL DEFAULT 0,
+                max_runs INTEGER,
+                idempotency_key VARCHAR(128),
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                CONSTRAINT uq_bot_scheduled_events_user_idempotency
+                    UNIQUE (user_id, idempotency_key)
+            )
+            """,
         )
-        """,
-    )
-    await _ensure_optional_index(
-        connection,
-        "idx_bot_scheduled_events_due",
-        """
-        CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_bot_scheduled_events_due
-            ON bot_scheduled_events (status, next_run_at)
-            WHERE status = 'active'
-        """,
-    )
+        await _ensure_optional_index(
+            connection,
+            "idx_bot_scheduled_events_due",
+            """
+            CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_bot_scheduled_events_due
+                ON bot_scheduled_events (status, next_run_at)
+                WHERE status = 'active'
+            """,
+        )
 
 
 __all__ = ["init_bot_activity_schema"]

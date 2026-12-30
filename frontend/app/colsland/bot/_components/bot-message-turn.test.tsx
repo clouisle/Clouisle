@@ -264,37 +264,7 @@ describe('BotMessageTurn', () => {
     expect(onSwitchVersion).toHaveBeenCalledWith('a1', 2)
   })
 
-  test('renders linked activity cards on user-triggered turns and callback messages', () => {
-    const onOpenActivityPanel = mock(() => {})
-    const activities = [
-      {
-        id: 'act-1',
-        user_id: 'user-1',
-        bot_conversation_id: 'conv-1',
-        source_message_id: 'u-linked',
-        target_type: 'default_worker',
-        status: 'running',
-        kind: 'task',
-        title: 'Research competitors',
-        progress_summary: 'Scanning docs',
-        artifact_refs: [],
-        callback_status: 'pending',
-      },
-      {
-        id: 'act-2',
-        user_id: 'user-1',
-        bot_conversation_id: 'conv-1',
-        target_type: 'default_worker',
-        status: 'completed',
-        kind: 'task',
-        title: 'Summarize findings',
-        result_summary: 'Done',
-        artifact_refs: [],
-        callback_status: 'delivered',
-        card_message_id: 'a-callback',
-      },
-    ] as React.ComponentProps<typeof BotMessageTurn>['activities']
-
+  test('does not render inline activity cards on user or callback messages', () => {
     const userContainer = render({
       message: {
         id: 'u-linked',
@@ -302,11 +272,10 @@ describe('BotMessageTurn', () => {
         createdAt: new Date(),
         parts: [{ type: 'text', text: 'Start the background work' }],
       },
-      activities,
-      onOpenActivityPanel,
     })
-    const userCards = userContainer.querySelectorAll('[data-testid="bot-inline-activity-card"]')
-    expect(userCards).toHaveLength(0)
+    expect(
+      userContainer.querySelectorAll('[data-testid="bot-inline-activity-card"]'),
+    ).toHaveLength(0)
 
     const assistantContainer = render({
       message: {
@@ -316,14 +285,10 @@ describe('BotMessageTurn', () => {
         metadata: { linkedActivityId: 'act-2' },
         parts: [{ type: 'text', text: 'Task complete.' }],
       },
-      activities,
-      onOpenActivityPanel,
     })
-    const assistantCards = assistantContainer.querySelectorAll(
-      '[data-testid="bot-inline-activity-card"]',
-    )
-    expect(assistantCards).toHaveLength(0)
-    expect(onOpenActivityPanel).toHaveBeenCalledTimes(0)
+    expect(
+      assistantContainer.querySelectorAll('[data-testid="bot-inline-activity-card"]'),
+    ).toHaveLength(0)
   })
 
   test('renders stopped placeholder when assistant has no content', () => {

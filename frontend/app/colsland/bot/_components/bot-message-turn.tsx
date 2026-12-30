@@ -21,7 +21,6 @@ import { bundledLanguages, codeToTokens } from 'shiki'
 import type { BundledLanguage, BundledTheme } from 'shiki'
 import { createMathPlugin } from '@streamdown/math'
 import { toast } from 'sonner'
-import type { BotActivity } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
@@ -202,8 +201,6 @@ export interface BotMessageTurnProps {
   message: ChatMessage
   isLastAssistant?: boolean
   isStreaming?: boolean
-  activities?: BotActivity[]
-  onOpenActivityPanel?: () => void
   onCopy?: (text: string) => void
   onEditMessage?: (messageId: string, content: string) => Promise<void>
   onRegenerate?: (messageId: string) => void

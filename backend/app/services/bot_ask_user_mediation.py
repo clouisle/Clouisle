@@ -27,6 +27,8 @@ import re
 from typing import Any
 from uuid import UUID
 
+from tortoise.expressions import Q
+
 from app.core.i18n import resolve_language, t
 from app.core.timezone import now_utc
 from app.models.agent import Message, MessageRole
@@ -93,8 +95,12 @@ _HIGH_RISK_KEYWORDS: tuple[str, ...] = (
 
 def _sanitize_untrusted(value: Any, max_chars: int = _MAX_SANITIZED_CHARS) -> str:
     text = str(value or "").replace("\r", " ").strip()
-    text = text.replace("</untrusted_subagent_question>", "[/untrusted_subagent_question]")
-    text = text.replace("<untrusted_subagent_question>", "[untrusted_subagent_question]")
+    text = re.sub(
+        r"</?untrusted_subagent_question>",
+        lambda m: f"[{m.group(0)[1:-1]}]",
+        text,
+        flags=re.IGNORECASE,
+    )
     if len(text) <= max_chars:
         return text
     return text[: max_chars - 1].rstrip() + "…"
@@ -371,6 +377,7 @@ async def _escalate_to_user(
         id=activity.id,
         worker_generation=int(activity.worker_generation or 0),
         status=BotActivityStatus.WAITING_INPUT,
+        mediation_state="mediating",
         last_mediated_tool_call_id=tool_call_id,
     ).update(
         mediation_state="escalated",
@@ -473,16 +480,23 @@ async def mediate_bot_ask_user(
         else "en"
     )
     mediating_text = t("bot_activity_mediating_question", lang=user_locale)
-    claimed = await BotActivity.filter(
-        id=activity.id,
-        worker_generation=observed_generation,
-        status=BotActivityStatus.WAITING_INPUT,
-    ).update(
-        mediation_state="mediating",
-        last_mediated_tool_call_id=tool_call_id,
-        progress_summary=mediating_text,
-        heartbeat_at=now,
-        updated_at=now,
+    claimed = (
+        await BotActivity.filter(
+            id=activity.id,
+            worker_generation=observed_generation,
+            status=BotActivityStatus.WAITING_INPUT,
+        )
+        .filter(
+            Q(last_mediated_tool_call_id__isnull=True)
+            | ~Q(last_mediated_tool_call_id=tool_call_id)
+        )
+        .update(
+            mediation_state="mediating",
+            last_mediated_tool_call_id=tool_call_id,
+            progress_summary=mediating_text,
+            heartbeat_at=now,
+            updated_at=now,
+        )
     )
     if claimed != 1:
         return {"outcome": "stale_claim"}
@@ -628,12 +642,28 @@ async def mediate_bot_ask_user(
             user_locale=user_locale,
         )
 
-    resumed = await _resume_waiting_run(
-        run=run,
-        tool_call_id=tool_call_id,
-        answers=decision["answers"],
-        skipped=False,
-    )
+    try:
+        resumed = await _resume_waiting_run(
+            run=run,
+            tool_call_id=tool_call_id,
+            answers=decision["answers"],
+            skipped=False,
+        )
+    except Exception as exc:
+        logger.warning(
+            "Failed resuming run %s after auto-answer for activity %s",
+            run.id,
+            activity.id,
+            exc_info=True,
+        )
+        from app.services.bot_activity import sync_bot_activity_terminal
+
+        await sync_bot_activity_terminal(
+            run.id,
+            status=BotActivityStatus.FAILED,
+            error_message=str(exc) or "Failed to resume run",
+        )
+        return {"outcome": "resume_failed"}
     if resumed is None:
         return {"outcome": "already_consumed"}
 
@@ -655,11 +685,23 @@ async def mediate_bot_ask_user(
         "created_at": answered_at.isoformat(),
     }
     history = _append_mediation_history(activity, entry)
-    new_count = int(activity.auto_answer_count or 0) + 1
+    prev_count = int(activity.auto_answer_count or 0)
+    new_count = prev_count + 1
+    before_state = {
+        "status": activity.status.value,
+        "mediation_state": str(activity.mediation_state or "none"),
+        "auto_answer_count": prev_count,
+    }
+    after_state = {
+        "status": BotActivityStatus.RUNNING.value,
+        "mediation_state": "auto_answered",
+        "auto_answer_count": new_count,
+    }
     progress_text = t("bot_activity_auto_answered", lang=user_locale)
-    await BotActivity.filter(
+    updated = await BotActivity.filter(
         id=activity.id,
         worker_generation=observed_generation,
+        status=BotActivityStatus.WAITING_INPUT,
     ).update(
         status=BotActivityStatus.RUNNING,
         mediation_state="auto_answered",
@@ -669,13 +711,6 @@ async def mediate_bot_ask_user(
         heartbeat_at=answered_at,
         updated_at=answered_at,
     )
-    activity.status = BotActivityStatus.RUNNING
-    activity.mediation_state = "auto_answered"
-    activity.auto_answer_count = new_count
-    activity.mediation_history = history
-    activity.progress_summary = progress_text
-    activity.heartbeat_at = answered_at
-    activity.updated_at = answered_at
 
     await AuditLogService.log(
         user=user,
@@ -685,6 +720,7 @@ async def mediate_bot_ask_user(
         resource_name=activity.title,
         operation="update",
         status="success",
+        changes=AuditLogService.build_changes(before_state, after_state),
         metadata={
             "source": "bot_proxy",
             "activity_id": str(activity.id),
@@ -694,12 +730,20 @@ async def mediate_bot_ask_user(
             "answers": decision["answers"],
         },
     )
-    await publish_bot_activity_event(
-        activity.user_id,
-        activity.bot_conversation_id,
-        "activity_patch",
-        serialize_bot_activity(activity),
-    )
+    if updated == 1:
+        activity.status = BotActivityStatus.RUNNING
+        activity.mediation_state = "auto_answered"
+        activity.auto_answer_count = new_count
+        activity.mediation_history = history
+        activity.progress_summary = progress_text
+        activity.heartbeat_at = answered_at
+        activity.updated_at = answered_at
+        await publish_bot_activity_event(
+            activity.user_id,
+            activity.bot_conversation_id,
+            "activity_patch",
+            serialize_bot_activity(activity),
+        )
     return {"outcome": "auto_answered", "auto_answer_count": new_count}
 
 
@@ -791,10 +835,19 @@ async def answer_waiting_activity(
         "created_at": answered_at.isoformat(),
     }
     history = _append_mediation_history(activity, entry)
+    before_state = {
+        "status": activity.status.value,
+        "mediation_state": str(activity.mediation_state or "none"),
+    }
+    after_state = {
+        "status": BotActivityStatus.RUNNING.value,
+        "mediation_state": "none",
+    }
     progress_text = t("bot_activity_progress_running", lang=user_locale)
-    await BotActivity.filter(
+    updated = await BotActivity.filter(
         id=activity.id,
         worker_generation=int(activity.worker_generation or 0),
+        status=BotActivityStatus.WAITING_INPUT,
     ).update(
         status=BotActivityStatus.RUNNING,
         mediation_state="none",
@@ -803,12 +856,6 @@ async def answer_waiting_activity(
         heartbeat_at=answered_at,
         updated_at=answered_at,
     )
-    activity.status = BotActivityStatus.RUNNING
-    activity.mediation_state = "none"
-    activity.mediation_history = history
-    activity.progress_summary = progress_text
-    activity.heartbeat_at = answered_at
-    activity.updated_at = answered_at
 
     await AuditLogService.log(
         user=user,
@@ -818,6 +865,7 @@ async def answer_waiting_activity(
         resource_name=activity.title,
         operation="update",
         status="success",
+        changes=AuditLogService.build_changes(before_state, after_state),
         metadata={
             "source": "human",
             "activity_id": str(activity.id),
@@ -826,15 +874,26 @@ async def answer_waiting_activity(
             "answers": payload_answers,
         },
     )
-    await publish_bot_activity_event(
-        activity.user_id,
-        activity.bot_conversation_id,
-        "activity_patch",
-        serialize_bot_activity(activity),
-    )
+    if updated == 1:
+        activity.status = BotActivityStatus.RUNNING
+        activity.mediation_state = "none"
+        activity.mediation_history = history
+        activity.progress_summary = progress_text
+        activity.heartbeat_at = answered_at
+        activity.updated_at = answered_at
+        await publish_bot_activity_event(
+            activity.user_id,
+            activity.bot_conversation_id,
+            "activity_patch",
+            serialize_bot_activity(activity),
+        )
     return {
         "activity_id": str(activity.id),
-        "status": activity.status.value,
+        "status": (
+            BotActivityStatus.RUNNING.value
+            if updated == 1
+            else activity.status.value
+        ),
         "skipped": skipped,
     }
 
