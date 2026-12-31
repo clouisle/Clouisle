@@ -1,0 +1,29 @@
+extends: default
+
+ignore: |
+  .github/workflows/issue-triage.lock.yml
+  deploy/helm/
+
+rules:
+  # GitHub Actions workflows omit the document marker.
+  document-start: disable
+  # GitHub Actions workflows mix aligned and indented sequences.
+  indentation:
+    spaces: 2
+    indent-sequences: whatever
+  # Allow the compact `[ "main" ]` flow style used in workflow triggers and
+  # the `@<sha> # vX` annotation style for pinned actions.
+  # Helm templates contain Go `{{ ... }}` expressions.
+  braces: disable
+  brackets:
+    min-spaces-inside: 0
+    max-spaces-inside: 1
+  comments:
+    min-spaces-from-content: 1
+  # Pin comments and long shell commands exceed 80 columns.
+  line-length:
+    max: 200
+  # `on:` is a workflow trigger key, not a boolean value.
+  truthy:
+    check-keys: false
+    allowed-values: ['true', 'false']

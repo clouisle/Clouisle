@@ -1,0 +1,19 @@
+title = "Clouisle gitleaks configuration"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Placeholder credentials used in documentation examples, test fixtures, and sample manifests."
+regexes = [
+  '''(?i)^YOUR_(TOKEN|ADMIN_TOKEN|API_KEY|ACCESS_TOKEN|JWT_TOKEN|TOKEN_OR_API_KEY)$''',
+  '''(?i)^clou_your_api_key(_here)?$''',
+  '''^clou_a1b2c3d4e5f6[0-9a-fA-F.]*$''',
+  '''^sk_abc123xyz[0-9a-zA-Z.]*$''',
+  '''^eyJhbGciOiJIUzI1NiIs(InR5cCI6IkpXVCJ9\.\.\.|\.\.\.)$''',
+  '''^eyJhbGciOiJub25lIn0\.e30\.sig$''',
+  '''^kF2xY7pQ9rT4vW6zA1bC3dE5gH8jK0mN2sU4wX6yZ1a=$''',
+  '''(?i)^changethis$''',
+  '''^Y2hhbmdldGhpcy10by1hLXNlY3VyZS1yYW5kb20tc2VjcmV0LWtleQ==$''',
+  '''^SECRET_KEY: (changethis|Y2hhbmdldGhpcy10by1hLXNlY3VyZS1yYW5kb20tc2VjcmV0LWtleQ==)$''',
+]

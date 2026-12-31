@@ -13,6 +13,10 @@ permissions:
 jobs:
   backend-check:
     runs-on: ubuntu-latest
+    env:
+      # Resolve from official PyPI on CI runners; the committed uv.lock
+      # records https://pypi.org/simple URLs as the canonical source.
+      UV_DEFAULT_INDEX: https://pypi.org/simple
     defaults:
       run:
         working-directory: ./backend
