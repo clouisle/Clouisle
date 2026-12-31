@@ -1,0 +1,23 @@
+title = "Clouisle gitleaks configuration"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Documentation examples and test fixtures only contain placeholder credentials."
+paths = [
+  # API reference docs and guides show example curl calls with YOUR_API_KEY / YOUR_ADMIN_TOKEN.
+  '''^docs/.*''',
+  # Test suites define synthetic keys, tokens, and JWTs for fixtures.
+  '''^backend/tests/.*''',
+  # Kubernetes sample manifests use "changeme" placeholders and installer templates.
+  '''^deploy/k8s/.*''',
+  # In-product API reference panels render the same placeholder curl snippets.
+  '''^frontend/app/\(platform\)/app/apps/.*/_components/.*api-content\.tsx$''',
+]
+regexes = [
+  '''(?i)^YOUR_[A-Z_]+$''',
+  '''(?i)^changeme$''',
+  '''(?i)^changethis$''',
+  '''(?i)^auditLogs\.[A-Za-z0-9_.]+$''',
+]
