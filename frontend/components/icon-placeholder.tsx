@@ -56,14 +56,13 @@ type IconPlaceholderProps = React.ComponentProps<"svg"> & {
 
 export function IconPlaceholder({
   lucide,
-  tabler,
-  hugeicons,
-  phosphor,
-  remixicon,
+  // Other icon-library names are accepted for registry compatibility; Clouisle ships Lucide only.
+  tabler: _tabler,
+  hugeicons: _hugeicons,
+  phosphor: _phosphor,
+  remixicon: _remixicon,
   ...props
 }: IconPlaceholderProps) {
-  // Other icon-library names are accepted for registry compatibility; Clouisle ships Lucide only.
-  void [tabler, hugeicons, phosphor, remixicon]
   const Icon = LUCIDE_ICONS[lucide as LucideIconName]
 
   if (!Icon) {

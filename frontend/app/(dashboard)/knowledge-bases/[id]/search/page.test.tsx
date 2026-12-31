@@ -24,7 +24,7 @@ function findAll(node: unknown, type: unknown): TreeNode[] {
 
 test('resolves the route ID and renders the dashboard search shell', async () => {
   routeId = 'kb-1'
-  const tree = await SearchTestPage()
+  const tree = SearchTestPage()
 
   expect(findAll(tree, Header)).toHaveLength(1)
   expect(findAll(tree, SearchTestClient)).toEqual([
@@ -34,7 +34,7 @@ test('resolves the route ID and renders the dashboard search shell', async () =>
 
 test('provides the knowledge-base ID to the search client', async () => {
   routeId = 'kb-42'
-  const tree = await SearchTestPage()
+  const tree = SearchTestPage()
 
   expect(findAll(tree, SearchTestClient)).toEqual([
     { type: SearchTestClient, props: { knowledgeBaseId: 'kb-42' } },

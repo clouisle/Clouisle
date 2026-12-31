@@ -133,7 +133,7 @@ export function SettingsDialog({ open, onOpenChange }: SettingsDialogProps) {
   // Load user when dialog opens
   React.useEffect(() => {
     if (open) {
-      loadUser()
+      void loadUser()
     }
   }, [open])
 

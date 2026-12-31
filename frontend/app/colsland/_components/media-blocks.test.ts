@@ -306,7 +306,10 @@ describe('authenticated media blocks', () => {
     setMediaContext({ projectId: 'project-1', canEdit: true })
     const original = colslandApi.getAssetMediaUrl
     const played: string[] = []
-    const nativePlay = HTMLMediaElement.prototype.play
+    const nativePlayDescriptor = Object.getOwnPropertyDescriptor(
+      HTMLMediaElement.prototype,
+      'play',
+    )
     HTMLMediaElement.prototype.play = function play(this: HTMLMediaElement) {
       played.push(this.tagName.toLowerCase())
       return Promise.resolve()
@@ -408,7 +411,9 @@ describe('authenticated media blocks', () => {
         expect(video.playbackRate).toBe(1.5)
         expect(element.querySelector('.colsland-media-speed-menu')).toBeNull()
       } finally {
-        HTMLMediaElement.prototype.play = nativePlay
+        if (nativePlayDescriptor) {
+          Object.defineProperty(HTMLMediaElement.prototype, 'play', nativePlayDescriptor)
+        }
         editor.unmount()
         element.remove()
       }

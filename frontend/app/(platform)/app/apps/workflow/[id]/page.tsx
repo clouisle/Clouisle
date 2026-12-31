@@ -503,7 +503,7 @@ export function WorkflowEditorContent({
     }
 
     if (workflowId) {
-      loadData()
+      void loadData()
     }
   }, [workflowId, api, backHref, router, setNodes, setEdges])
 
@@ -1159,7 +1159,7 @@ export function WorkflowEditorContent({
     setNodes(updatedNodes)
     setHasChanges(true)
     setTimeout(() => {
-      reactFlowInstance.fitView({ padding: 0.2, duration: 300 })
+      void reactFlowInstance.fitView({ padding: 0.2, duration: 300 })
     }, 100)
     toast.success(t('editor.nodesArranged'))
   }, [canUpdateWorkflow, nodes, setNodes, setHasChanges, reactFlowInstance, t])
@@ -1352,7 +1352,7 @@ export function WorkflowEditorContent({
       // Save: Cmd/Ctrl + S
       if ((e.metaKey || e.ctrlKey) && e.key === 's') {
         e.preventDefault()
-        handleSave()
+        void handleSave()
       }
       // Copy: Cmd/Ctrl + C
       if ((e.metaKey || e.ctrlKey) && e.key === 'c' && !e.shiftKey) {
@@ -1893,7 +1893,7 @@ export function WorkflowEditorContent({
                 setShowValidationChecklist(false)
                 
                 // 移动视图到节点位置
-                reactFlowInstance.setCenter(
+                void reactFlowInstance.setCenter(
                   targetNode.position.x + 100,
                   targetNode.position.y + 50,
                   { zoom: 1, duration: 300 }

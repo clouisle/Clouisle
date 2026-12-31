@@ -93,7 +93,7 @@ function hasText(node: Node, text: string) { return [node.props.children].flat()
 async function runEffects() {
   const cleanups: Array<() => void> = []
   for (const effect of effects) {
-    const cleanup = await effect()
+    const cleanup = effect()
     if (cleanup) cleanups.push(cleanup)
   }
   return cleanups

@@ -1,15 +1,16 @@
 import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from 'bun:test'
 import React from 'react'
 
-import { act, create, type ReactTestRenderer } from '@/test-utils/rtl-renderer'
+import { act, create } from '@/test-utils/rtl-renderer'
+import type { ReactTestRenderer } from '../../../test-utils/rtl-renderer'
 import {
   colslandApi,
-  type FileTree,
   type FileTreeNode,
   type ProjectAsset,
   type ProjectDocumentSummary,
   type TrashData,
 } from '@/lib/api'
+import type { FileTree } from '../../../lib/api'
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
 
@@ -349,7 +350,7 @@ async function settle(times = 4) {
   for (let index = 0; index < times; index += 1) {
     await act(async () => {
       const { promise, resolve } = Promise.withResolvers<void>()
-      setTimeout(resolve, 0)
+      setTimeout(() => resolve(), 0)
       await promise
     })
   }

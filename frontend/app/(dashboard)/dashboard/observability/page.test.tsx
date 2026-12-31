@@ -630,9 +630,10 @@ for (const scenario of [
   test(`same-day selection includes every microsecond across a ${scenario.hours}-hour local day`, async () => {
     const originalTimezone = process.env.TZ
     process.env.TZ = 'America/New_York'
-    let renderer: ReactTestRenderer | undefined
+    const mounted: ReactTestRenderer[] = []
     try {
-      renderer = await render()
+      const renderer = await render()
+      mounted.push(renderer)
       openRange(renderer)
       const day = new Date(2026, scenario.month, scenario.day, 12)
       selectRange(renderer, { from: day, to: day })
@@ -645,7 +646,7 @@ for (const scenario of [
       await navigate(renderer, query)
       expect(getSummary).toHaveBeenLastCalledWith({ period: 'custom', start_time: scenario.start, end_time: scenario.end, team_id: undefined })
     } finally {
-      if (renderer) act(() => renderer!.unmount())
+      for (const current of mounted) act(() => current.unmount())
       if (originalTimezone === undefined) delete process.env.TZ
       else process.env.TZ = originalTimezone
     }

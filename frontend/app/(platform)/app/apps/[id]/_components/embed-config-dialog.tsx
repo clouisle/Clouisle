@@ -220,7 +220,7 @@ export function EmbedConfigDialog({
   }, [targetId, targetType, apiKeyInput, selectedMode, config, iframeUrl])
 
   const handleCopy = () => {
-    navigator.clipboard.writeText(codeSnippet)
+    void navigator.clipboard.writeText(codeSnippet)
     setCopied(true)
     setTimeout(() => setCopied(false), 2000)
   }

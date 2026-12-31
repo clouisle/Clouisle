@@ -287,7 +287,7 @@ export function FeishuIntegrationTab({
   }, [departmentsAvailable, t])
 
   React.useEffect(() => {
-    loadDepartments()
+    void loadDepartments()
   }, [loadDepartments])
 
   const toggleDepartment = (department: FeishuDepartment, checked: boolean) => {
@@ -441,7 +441,7 @@ export function FeishuIntegrationTab({
   }
 
   React.useEffect(() => {
-    if (tab === 'notification' && savedNotificationEnabled && config.is_enabled) loadTestRecipients()
+    if (tab === 'notification' && savedNotificationEnabled && config.is_enabled) void loadTestRecipients()
   }, [tab, savedNotificationEnabled, config.is_enabled, loadTestRecipients])
 
   return (

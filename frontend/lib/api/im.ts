@@ -198,7 +198,7 @@ export const imApi = {
       }
     }
 
-    connect()
+    void connect()
 
     return () => {
       closed = true

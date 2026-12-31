@@ -82,7 +82,7 @@ function findAll(node: unknown, predicate: (node: Node) => boolean): Node[] {
   return [...(predicate(current) ? [current] : []), ...[current.props.children].flat().flatMap((child) => findAll(child, predicate))]
 }
 function byType(tree: Node, type: string) { return findAll(tree, (node) => (node.type as { displayName?: string })?.displayName === type) }
-async function runEffects() { for (const effect of effects) await effect() }
+async function runEffects() { for (const effect of effects) effect() }
 
 beforeEach(() => {
   state = []

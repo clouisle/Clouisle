@@ -235,7 +235,7 @@ export default function AppsPage() {
   }, [commitSources, teamId, debouncedSearchQuery])
 
   React.useEffect(() => {
-    fetchFirstPage()
+    void fetchFirstPage()
     return () => {
       // Invalidate this effect's generation so a response settling after a
       // dependency change or unmount can never commit.
@@ -347,9 +347,9 @@ export default function AppsPage() {
 
   const handleRetry = () => {
     if (loadError === 'initial') {
-      fetchFirstPage()
+      void fetchFirstPage()
     } else {
-      loadMore()
+      void loadMore()
     }
   }
 
@@ -371,7 +371,7 @@ export default function AppsPage() {
       toast.success(t('appDeleted'))
       setDeleteDialogOpen(false)
       setDeletingApp(null)
-      fetchFirstPage()
+      void fetchFirstPage()
     } catch {
       // toast handled by API interceptor
     }
@@ -386,7 +386,7 @@ export default function AppsPage() {
         await workflowsApi.duplicateWorkflow(app.id)
       }
       toast.success(t('appDuplicated'))
-      fetchFirstPage()
+      void fetchFirstPage()
     } catch {
       // toast handled by API interceptor
     }
@@ -418,7 +418,7 @@ export default function AppsPage() {
         }
       }
       toast.success(app.status === 'published' ? t('appUnpublished') : t('appPublished'))
-      fetchFirstPage()
+      void fetchFirstPage()
     } catch {
       // toast handled by API interceptor
     }
@@ -687,7 +687,7 @@ export default function AppsPage() {
                           <DropdownMenuSeparator />
                           <DropdownMenuItem onClick={(e) => {
                             e.preventDefault()
-                            handleTogglePublish(app)
+                            void handleTogglePublish(app)
                           }}>
                             <Send className="mr-2 h-4 w-4" />
                             {app.status === 'published' ? t('unpublish') : t('publish')}
@@ -697,7 +697,7 @@ export default function AppsPage() {
                       {canDuplicateApp(app) && (
                         <DropdownMenuItem onClick={(e) => {
                           e.preventDefault()
-                          handleDuplicate(app)
+                          void handleDuplicate(app)
                         }}>
                           <Copy className="mr-2 h-4 w-4" />
                           {t('duplicate')}
@@ -706,7 +706,7 @@ export default function AppsPage() {
                       {canExportApp(app) && (
                         <DropdownMenuItem onClick={(e) => {
                           e.preventDefault()
-                          handleExport(app)
+                          void handleExport(app)
                         }}>
                           <Download className="mr-2 h-4 w-4" />
                           {packageT('export')}
@@ -760,7 +760,7 @@ export default function AppsPage() {
         initialType={initialCreateType}
         onSuccess={() => {
           setCreateDialogOpen(false)
-          fetchFirstPage()
+          void fetchFirstPage()
         }}
       />
 

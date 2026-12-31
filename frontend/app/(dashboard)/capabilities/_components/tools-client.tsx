@@ -188,7 +188,7 @@ export function ToolsClient() {
                 // 忽略错误
             }
         }
-        loadTeams()
+        void loadTeams()
     }, [currentTeamId])
 
     const selectedTypes = React.useMemo(() => Array.from(typeFilter), [typeFilter])
@@ -232,7 +232,7 @@ export function ToolsClient() {
             setPage(1)
             return
         }
-        loadTools()
+        void loadTools()
     }, [debouncedSearchQuery, page, loadTools])
 
     const filteredTools = tools
@@ -431,7 +431,7 @@ export function ToolsClient() {
             }
             setHttpDialogOpen(false)
             setEditingHttpTool(null)
-            loadTools()
+            void loadTools()
         } catch (error) {
             console.error('Failed to save tool:', error)
             throw error
@@ -452,7 +452,7 @@ export function ToolsClient() {
             }
             setMcpDialogOpen(false)
             setEditingMcpTool(null)
-            loadTools()
+            void loadTools()
         } catch (error) {
             console.error('Failed to save tool:', error)
             throw error
@@ -470,7 +470,7 @@ export function ToolsClient() {
         try {
             await adminToolsApi.toggle(tool.id)
             toast.success(tool.is_enabled ? t('toolDisabled') : t('toolEnabled'))
-            loadTools()
+            void loadTools()
         } catch {
             // 错误已由 API 客户端处理
         }
@@ -482,7 +482,7 @@ export function ToolsClient() {
         try {
             await adminToolsApi.duplicate(tool.id)
             toast.success(t('toolDuplicated'))
-            loadTools()
+            void loadTools()
         } catch {
             // 错误已由 API 客户端处理
         }
@@ -507,12 +507,12 @@ export function ToolsClient() {
 
     // 共享成功回调
     const handleShareSuccess = () => {
-        loadTools()
+        void loadTools()
     }
 
     // Dialog 成功回调
     const handleDialogSuccess = () => {
-        loadTools()
+        void loadTools()
         setSelectedTools(new Set())
     }
 
@@ -528,7 +528,7 @@ export function ToolsClient() {
             await Promise.all(promises)
             toast.success(t('bulkDeleted', { count: selectedTools.size }))
             setSelectedTools(new Set())
-            loadTools()
+            void loadTools()
         } catch {
             // 错误已由 API 客户端处理
         } finally {

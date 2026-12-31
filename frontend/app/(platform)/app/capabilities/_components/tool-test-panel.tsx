@@ -157,7 +157,7 @@ export function ToolTestPanel({ tool, open, onOpenChange, teamId, api = toolsApi
         setSelectedMcpTool('')
         return
       }
-      loadMcpTools()
+      void loadMcpTools()
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, tool, binding.connection_mode, binding.connection_id, requiresConnectionSelection])

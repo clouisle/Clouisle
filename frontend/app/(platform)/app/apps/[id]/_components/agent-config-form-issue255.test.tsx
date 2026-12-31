@@ -75,7 +75,7 @@ mock.module('react', () => {
 })
 mock.module('@/lib/i18n', () => ({
   useTranslations: () => (key: string, values?: Record<string, unknown>) =>
-    values ? `${key}:${values.count}` : key,
+    values ? `${key}:${typeof values.count === 'string' || typeof values.count === 'number' ? values.count : ''}` : key,
 }))
 mock.module('@/contexts/team-context', () => ({ useTeam: () => ({ currentTeam }) }))
 mock.module('@/lib/api', () => ({

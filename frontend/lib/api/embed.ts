@@ -78,12 +78,19 @@ type EmbedRunInput = {
 }
 
 async function requestEmbedRun<T>(path: string, apiKey: string, init?: RequestInit): Promise<T> {
+  const headers: Record<string, string> = { ...makeHeaders(apiKey) }
+  if (init?.headers) {
+    if (init.headers instanceof Headers) {
+      init.headers.forEach((value, key) => { headers[key] = value })
+    } else if (Array.isArray(init.headers)) {
+      for (const [key, value] of init.headers) headers[key] = value
+    } else {
+      Object.assign(headers, init.headers)
+    }
+  }
   const response = await fetch(`${API_BASE_URL}${path}`, {
     ...init,
-    headers: {
-      ...makeHeaders(apiKey),
-      ...(init?.headers ?? {}),
-    },
+    headers,
   })
   const data = await response.json().catch(() => ({})) as { data?: T; msg?: unknown }
   if (!response.ok) {
@@ -562,7 +569,7 @@ export const embedApi = {
       }
     }
 
-    connect()
+    void connect()
     return () => controller.abort()
   },
 }

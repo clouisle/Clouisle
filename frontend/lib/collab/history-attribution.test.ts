@@ -45,7 +45,7 @@ function attrsFor(
   return map
     .slice(client, clock, len)
     .flatMap(range => range.attrs ?? [])
-    .map(attr => String(attr.val))
+    .map(attr => (typeof attr.val === 'string' ? attr.val : JSON.stringify(attr.val)))
 }
 
 test('attributes adjacent insertions to their real authors', () => {
@@ -96,7 +96,7 @@ test('attributes a deletion to the verified deleter, not the original inserter',
     deleted!.clock,
     deleted!.len,
   )
-  expect(deleteRanges.flatMap(range => range.attrs ?? []).map(attr => String(attr.val))).toEqual(['bob'])
+  expect(deleteRanges.flatMap(range => range.attrs ?? []).map(attr => (typeof attr.val === 'string' ? attr.val : JSON.stringify(attr.val)))).toEqual(['bob'])
 })
 
 test('an unverified record-level author is never used for attribution', () => {

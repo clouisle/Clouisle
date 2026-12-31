@@ -169,7 +169,7 @@ export function RegisterForm() {
     const challenge = captcha ? parseClickChallenge(captcha.challenge) : null
     if (!captcha || !challenge) {
       setFieldErrors({ captcha: t('captchaLoadFailed') })
-      loadCaptcha()
+      void loadCaptcha()
       return
     }
 
@@ -188,7 +188,7 @@ export function RegisterForm() {
     } catch {
       setCaptchaToken('')
       setFieldErrors({ captcha: t('captchaInvalid') })
-      loadCaptcha()
+      void loadCaptcha()
     } finally {
       setCaptchaLoading(false)
     }
@@ -254,7 +254,7 @@ export function RegisterForm() {
 
   React.useEffect(() => {
     if (shouldShowCaptcha && !captcha && !captchaLoading) {
-      loadCaptcha()
+      void loadCaptcha()
     }
   }, [captcha, captchaLoading, loadCaptcha, shouldShowCaptcha])
 
@@ -288,7 +288,7 @@ export function RegisterForm() {
 
     if (siteSettings?.enable_captcha && !captchaToken) {
       setFieldErrors({ captcha: t('captchaRequired') })
-      if (!captcha) loadCaptcha()
+      if (!captcha) void loadCaptcha()
       return
     }
 
@@ -333,7 +333,7 @@ export function RegisterForm() {
       if (err instanceof ApiError && (err.code === 5302 || err.code === 5303)) {
         setSiteSettings((prev) => ({ ...(prev || {}), enable_captcha: true }) as PublicSiteSettings)
         setFieldErrors({ captcha: t('captchaInvalid') })
-        loadCaptcha()
+        void loadCaptcha()
       }
     } finally {
       setLoading(false)

@@ -250,7 +250,7 @@ describe('useWorkflowRun', () => {
   test('starts without a query message and stop without a run is a no-op', async () => {
     const options = { workflowId: 'workflow-1' }
     let hook = render(options)
-    hook.stop()
+    void hook.stop()
     expect(closeConnection).not.toHaveBeenCalled()
     expect(cancelWorkflowRun).not.toHaveBeenCalled()
 
@@ -268,7 +268,7 @@ describe('useWorkflowRun', () => {
     await hook.start({ query: 'hello' })
     hook = render(options)
 
-    hook.stop()
+    void hook.stop()
     expect(closeConnection).toHaveBeenCalledTimes(1)
     expect(cancelWorkflowRun).toHaveBeenCalledWith('run-1')
 

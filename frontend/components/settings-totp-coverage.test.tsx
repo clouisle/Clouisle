@@ -42,7 +42,8 @@ mock.module('react', () => ({
 mock.module('@/lib/theme', () => ({ useTheme: () => ({ theme: 'system', setTheme }) }))
 mock.module('@/lib/i18n', () => ({
   useLocale: () => 'en',
-  useTranslations: () => (key: string, values?: Record<string, unknown>) => values?.days ? `${key}:${values.days}` : key,
+  useTranslations: () => (key: string, values?: Record<string, unknown>) =>
+    typeof values?.days === 'string' || typeof values?.days === 'number' ? `${key}:${values.days}` : key,
 }))
 mock.module('@/lib/link', () => ({ default: element }))
 mock.module('lucide-react', () => ({
@@ -156,7 +157,7 @@ test('settings drawer exposes visible choices and calls focused actions', () => 
   clickLabeled(tree, 'dark')?.()
   clickLabeled(tree, 'headerMinimal')?.()
   clickLabeled(tree, 'directionLTR')?.()
-  clickButton(tree, 'reset')?.()
+  void clickButton(tree, 'reset')?.()
 
   expect(setTheme).toHaveBeenCalledWith('dark')
   expect(setPlatformHeaderVariant).toHaveBeenCalledWith('minimal')
@@ -168,7 +169,7 @@ test('password expiration banner loads warning and can be dismissed', async () =
   getPasswordStatus.mockResolvedValueOnce({ is_exempt: false, days_until_expiration: 3 })
   resetHooks([null, false, true])
   PasswordExpirationBanner()
-  await effects[0]?.()
+  await Promise.resolve(effects[0]?.())
 
   expect(getPasswordStatus).toHaveBeenCalled()
   expect(stateUpdates[0]).toContainEqual({ is_exempt: false, days_until_expiration: 3 })
@@ -214,7 +215,7 @@ test('forced totp setup uses temp token and exposes backup-code actions', async 
   resetHooks([4, false, { secret: 'forced', qr_code: 'qr', backup_codes: ['aa', 'bb'] }, '', false])
   const backupCodes = TOTPSetupWizardForced({ tempToken: 'temp-token', onComplete: mock(() => {}), onCancel: mock(() => {}) })
   expect(textContent(backupCodes)).toContain('aa')
-  clickButton(backupCodes, 'setupStep4Copy')?.()
+  void clickButton(backupCodes, 'setupStep4Copy')?.()
 
   expect(writeText).toHaveBeenCalledWith('aa\nbb')
   expect(toastSuccess).toHaveBeenCalledWith('setupStep4CodesCopied')

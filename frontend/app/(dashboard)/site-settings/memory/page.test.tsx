@@ -81,6 +81,7 @@ mock.module('@/components/permission-guard', () => ({
 
 const { default: SiteSettingsMemoryPage } = await import('./page')
 
+// oxlint-disable-next-line typescript/no-redundant-type-constituents
 let renderer: ReactTestRenderer | null = null
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true

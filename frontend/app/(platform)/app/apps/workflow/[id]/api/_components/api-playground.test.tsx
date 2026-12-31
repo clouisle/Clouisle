@@ -64,6 +64,7 @@ const { ApiPlayground } = await import('./api-playground')
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
 
+// oxlint-disable-next-line typescript/no-redundant-type-constituents
 let renderer: ReactTestRenderer | undefined
 const originalApiUrl = process.env.NEXT_PUBLIC_API_URL
 const variables = [

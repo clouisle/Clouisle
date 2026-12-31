@@ -12,7 +12,7 @@ Object.assign(globalThis, {
   HTMLElement: window.HTMLElement,
   HTMLButtonElement: window.HTMLButtonElement,
   HTMLInputElement: window.HTMLInputElement,
-  getComputedStyle: window.getComputedStyle,
+  getComputedStyle: window.getComputedStyle.bind(window),
   requestAnimationFrame: (callback: FrameRequestCallback) => setTimeout(callback, 0),
   cancelAnimationFrame: clearTimeout,
 })

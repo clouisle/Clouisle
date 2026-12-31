@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, mock, test } from 'bun:test'
 import React from 'react'
-import { act, create, type ReactTestRenderer } from '@/test-utils/rtl-renderer'
-import type { FileTree, ProjectAsset } from '@/lib/api'
+import { act, create } from '@/test-utils/rtl-renderer'
+import type { ReactTestRenderer } from '../../../../../../test-utils/rtl-renderer'
+import type { ProjectAsset } from '@/lib/api'
+import type { FileTree } from '../../../../../../lib/api'
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
 

@@ -50,6 +50,7 @@ mock.module('@/components/ui/tooltip', () => ({
 }))
 
 const { WebSearchEngineSelect } = await import('./web-search-engine-select')
+// oxlint-disable-next-line typescript/no-redundant-type-constituents
 let renderer: ReactTestRenderer | undefined
 beforeEach(() => { spyOn(toolsApi, 'getWebSearchEngines').mockResolvedValue(['searxng']) })
 afterEach(() => { if (renderer) act(() => renderer!.unmount()); renderer = undefined; mock.restore() })

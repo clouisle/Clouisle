@@ -123,7 +123,7 @@ export function PermissionsClient() {
   }, [page, pageSize, selectedScopes, debouncedSearchQuery])
 
   React.useEffect(() => {
-    loadPermissions()
+    void loadPermissions()
   }, [loadPermissions])
 
   React.useEffect(() => {
@@ -136,7 +136,7 @@ export function PermissionsClient() {
       }
     }
 
-    loadScopeOptions()
+    void loadScopeOptions()
   }, [])
 
   const filteredPermissions = permissions
@@ -216,7 +216,7 @@ export function PermissionsClient() {
       await Promise.all(promises)
       toast.success(t('bulkDeleted', { count: selectedPermissions.size }))
       setSelectedPermissions(new Set())
-      loadPermissions()
+      void loadPermissions()
     } catch {
       // 错误已由 API 客户端处理
     } finally {
@@ -226,7 +226,7 @@ export function PermissionsClient() {
   
   // Dialog 成功回调
   const handleDialogSuccess = () => {
-    loadPermissions()
+    void loadPermissions()
     setSelectedPermissions(new Set())
   }
   

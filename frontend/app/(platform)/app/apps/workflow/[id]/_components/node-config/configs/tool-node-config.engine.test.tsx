@@ -49,6 +49,7 @@ const { ToolNodeConfig } = await import('./tool-node-config')
 const queryMapping = { name: 'query', type: 'string', required: true, source: 'constant' as const, constantValue: 'cats' }
 const engineMapping = { name: 'search_engine', type: 'string', required: false, source: 'constant' as const }
 
+// oxlint-disable-next-line typescript/no-redundant-type-constituents
 let renderer: ReactTestRenderer | undefined
 
 async function renderTool(parameterMappings: ToolNodeConfigData['parameterMappings']) {

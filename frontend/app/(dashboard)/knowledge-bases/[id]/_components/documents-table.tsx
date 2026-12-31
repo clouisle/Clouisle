@@ -161,7 +161,7 @@ export function DocumentsTable({ knowledgeBaseId, refreshTrigger, onRefresh }: D
         return
       }
     }
-    loadDocuments()
+    void loadDocuments()
   }, [debouncedSearchQuery, page, loadDocuments, refreshTrigger])
   
   // 自动刷新处理中的文档 (静默刷新，不显示加载状态)
@@ -169,7 +169,7 @@ export function DocumentsTable({ knowledgeBaseId, refreshTrigger, onRefresh }: D
     const hasProcessing = documents.some(doc => doc.status === 'processing' || doc.status === 'pending')
     if (hasProcessing) {
       const timer = setInterval(() => {
-        loadDocuments(false) // 静默刷新
+        void loadDocuments(false) // 静默刷新
       }, 5000) // 每 5 秒刷新
       return () => clearInterval(timer)
     }

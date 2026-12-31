@@ -11,7 +11,7 @@ const artifactListProps: Array<{
 }> = []
 
 mock.module('@/lib/i18n', () => ({
-  useTranslations: () => (key: string, values?: Record<string, unknown>) => `${key}:${values?.count ?? ''}`,
+  useTranslations: () => (key: string, values?: Record<string, string | number>) => `${key}:${values?.count ?? ''}`,
 }))
 mock.module('lucide-react', () => ({
   ArrowDown: () => <svg data-icon="arrow-down" />,

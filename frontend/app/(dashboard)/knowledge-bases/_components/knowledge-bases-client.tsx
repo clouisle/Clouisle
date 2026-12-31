@@ -116,7 +116,7 @@ export function KnowledgeBasesClient() {
         // 错误已由 API 客户端处理
       }
     }
-    loadTeams()
+    void loadTeams()
   }, [])
   
   // 加载知识库列表
@@ -157,7 +157,7 @@ export function KnowledgeBasesClient() {
         return
       }
     }
-    loadKnowledgeBases()
+    void loadKnowledgeBases()
   }, [debouncedSearchQuery, page, loadKnowledgeBases])
   
   // 筛选
@@ -235,7 +235,7 @@ export function KnowledgeBasesClient() {
       const newStatus = kb.status === 'active' ? 'archived' : 'active'
       await adminKnowledgeBasesApi.updateKnowledgeBase(kb.id, { status: newStatus })
       toast.success(kb.status === 'active' ? t('kbDeactivated') : t('kbActivated'))
-      loadKnowledgeBases()
+      void loadKnowledgeBases()
     } catch {
       // 错误已由 API 客户端处理
     }
@@ -243,7 +243,7 @@ export function KnowledgeBasesClient() {
   
   // Dialog 成功回调
   const handleDialogSuccess = () => {
-    loadKnowledgeBases()
+    void loadKnowledgeBases()
     setSelectedKbs(new Set())
   }
   
@@ -271,7 +271,7 @@ export function KnowledgeBasesClient() {
       await Promise.all(promises)
       toast.success(t('bulkDeleted', { count: selectedKbs.size }))
       setSelectedKbs(new Set())
-      loadKnowledgeBases()
+      void loadKnowledgeBases()
     } catch {
       // 错误已由 API 客户端处理
     } finally {

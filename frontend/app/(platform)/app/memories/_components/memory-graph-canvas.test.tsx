@@ -59,7 +59,10 @@ mock.module('react', () => ({
 }))
 mock.module('@/lib/i18n', () => ({
   useTranslations: (namespace: string) => Object.assign(
-    (key: string, values?: Record<string, unknown>) => values?.count === undefined ? `${namespace}.${key}` : `${namespace}.${key}.${values.count}`,
+    (key: string, values?: Record<string, unknown>) =>
+      typeof values?.count === 'string' || typeof values?.count === 'number'
+        ? `${namespace}.${key}.${values.count}`
+        : `${namespace}.${key}`,
     { has: (key: string) => key !== 'relationTypes.custom_relation' }
   ),
 }))
@@ -215,7 +218,7 @@ test('select mode, escape, and batch delete update toolbar and sheet props', asy
   tree = render()
   expect(findByType(tree, GraphToolbar).props).toMatchObject({ entityCount: 1, relationCount: 0 })
 
-  ;(findByType(tree, GraphToolbar).props.onDeleteSelected as () => Promise<void>)()
+  ;void (findByType(tree, GraphToolbar).props.onDeleteSelected as () => Promise<void>)()
   expect(deleteEntity).not.toHaveBeenCalled()
 
   window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))

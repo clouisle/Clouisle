@@ -35,6 +35,7 @@ mock.module('streamdown', () => ({
 const { Reasoning, ReasoningContent, ReasoningTrigger } = await import('./reasoning')
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
+// oxlint-disable-next-line typescript/no-redundant-type-constituents
 let renderer: ReactTestRenderer | undefined
 
 afterEach(() => {

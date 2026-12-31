@@ -329,6 +329,7 @@ test('renders streamed answer output, completion metadata, traces, and clipboard
   })
 
   await (button(tree, 'copy').props.onClick as () => Promise<void>)()
+  // oxlint-disable-next-line typescript/unbound-method
   expect(navigator.clipboard.writeText).toHaveBeenCalledWith('Hello world')
   expect(toast.success).toHaveBeenCalledWith('editor.copiedToClipboard')
 })

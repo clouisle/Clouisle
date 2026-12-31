@@ -5,7 +5,7 @@ import { DocumentDetailClient } from './_components/document-detail-client'
 import { useParams } from '@/lib/navigation'
 
 export default function DocumentDetailPage() {
-  const { id = '', docId = '' } = useParams<{ id: string; docId: string }>()
+  const { id, docId } = useParams<{ id: string; docId: string }>()
   
   return (
     <div className="flex h-svh flex-col overflow-hidden">

@@ -17,7 +17,7 @@ let permissions = new Set(['admin:model:create', 'admin:model:update', 'admin:mo
 
 mock.module('@/lib/i18n', () => ({
   useTranslations: () => {
-    const translate = (key: string, values?: Record<string, unknown>) => values?.count === undefined ? key : `${key}:${values.count}`
+    const translate = (key: string, values?: Record<string, unknown>) => values?.count === undefined ? key : `${key}:${typeof values.count === 'string' || typeof values.count === 'number' ? values.count : ''}`
     translate.has = (key: string) => key === 'providers.openai' || key === 'modelTypes.chat'
     return translate
   },
@@ -95,7 +95,7 @@ async function settle() { await act(async () => {}) }
 async function settleSearchDebounce() {
   await act(async () => {
     const { promise, resolve } = Promise.withResolvers<void>()
-    setTimeout(resolve, 350)
+    setTimeout(() => resolve(), 350)
     await promise
   })
 }

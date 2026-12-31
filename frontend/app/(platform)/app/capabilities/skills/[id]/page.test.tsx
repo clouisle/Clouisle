@@ -1,6 +1,6 @@
 import { afterEach, expect, mock, test } from "bun:test";
 import React from "react";
-import { act, create, type ReactTestRenderer } from "@/test-utils/rtl-renderer";
+import { act, create, type ReactTestRenderer } from "../../../../../../test-utils/rtl-renderer";
 
 const push = mock(() => {});
 let teamState: { currentTeam: { id: string } | null; isLoading: boolean } = {

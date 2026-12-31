@@ -125,10 +125,9 @@ async function renderApiContent(agent: Partial<Agent> = {}) {
   Object.assign(globalThis, {
     window: cleanupWindow,
     document,
-    navigator: {
-      ...navigator,
-      clipboard: { writeText },
-    },
+    navigator: Object.create(navigator, {
+      clipboard: { value: { writeText }, configurable: true },
+    }),
     HTMLElement: cleanupWindow.HTMLElement,
     SVGElement: cleanupWindow.SVGElement,
     MouseEvent: cleanupWindow.MouseEvent,

@@ -107,6 +107,7 @@ mock.module("recharts", () => ({ Area: Chart, AreaChart: Chart, Bar: Chart, BarC
 const { default: MonitorPage } = await import("./page");
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+// oxlint-disable-next-line typescript/no-redundant-type-constituents
 let renderer: ReactTestRenderer | undefined;
 
 afterEach(() => {

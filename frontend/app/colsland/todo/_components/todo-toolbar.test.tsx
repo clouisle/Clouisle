@@ -2,7 +2,8 @@ import { afterEach, beforeAll, describe, expect, mock, test } from 'bun:test'
 import React from 'react'
 import { NextIntlClientProvider } from '@/lib/i18n'
 
-import { act, create, type ReactTestRenderer } from '@/test-utils/rtl-renderer'
+import { act, create } from '@/test-utils/rtl-renderer'
+import type { ReactTestRenderer } from '../../../../test-utils/rtl-renderer'
 import platformMessages from '@/i18n/en/platform.json'
 import type { TodoMember, TodoProject, TodoManagedTeam } from '@/lib/api'
 import {
@@ -305,8 +306,10 @@ describe('todo toolbar search and filters', () => {
     expect(search.value).toBe('release')
 
     act(() => {
-      const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')?.set
-      setter?.call(search, 'apollo')
+      Object.getOwnPropertyDescriptor(
+        window.HTMLInputElement.prototype,
+        'value',
+      )?.set?.call(search, 'apollo')
       search.dispatchEvent(new window.Event('input', { bubbles: true }))
     })
     expect((document.querySelector(`[aria-label="${label('searchPlaceholder')}"]`) as HTMLInputElement).value).toBe('apollo')

@@ -213,7 +213,7 @@ export default function KnowledgeBasePage() {
         console.error('Failed to load teams:', error)
       }
     }
-    loadTeams()
+    void loadTeams()
   }, [])
 
   // Auto-open create dialog when navigated with ?action=create
@@ -437,7 +437,7 @@ export default function KnowledgeBasePage() {
                     </DropdownMenuItem>
                   </Link>
                   {canExportKb(kb) && (
-                    <DropdownMenuItem onClick={(e) => { e.preventDefault(); handleExport(kb) }}>
+                    <DropdownMenuItem onClick={(e) => { e.preventDefault(); void handleExport(kb) }}>
                       <Download className="mr-2 h-4 w-4" />
                       {packageT('export')}
                     </DropdownMenuItem>

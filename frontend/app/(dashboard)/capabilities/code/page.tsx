@@ -296,7 +296,7 @@ function CodeToolPageContent() {
         // 忽略错误
       }
     }
-    loadTeams()
+    void loadTeams()
   }, [currentTeamId])
 
   const loadTool = useCallback(async (id: string) => {
@@ -346,7 +346,7 @@ function CodeToolPageContent() {
 
   useEffect(() => {
     if (toolId) {
-      loadTool(toolId)
+      void loadTool(toolId)
     }
   }, [toolId, loadTool])
 

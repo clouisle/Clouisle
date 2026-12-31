@@ -30,10 +30,10 @@ export function useRouter(): AppRouter {
 
   return React.useMemo<AppRouter>(() => ({
     push: (href, options) => {
-      navigate(href, { preventScrollReset: options?.scroll === false })
+      void navigate(href, { preventScrollReset: options?.scroll === false })
     },
     replace: (href, options) => {
-      navigate(href, { replace: true, preventScrollReset: options?.scroll === false })
+      void navigate(href, { replace: true, preventScrollReset: options?.scroll === false })
     },
     back: () => navigate(-1),
     forward: () => navigate(1),

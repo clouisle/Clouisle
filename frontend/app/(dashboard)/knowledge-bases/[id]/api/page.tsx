@@ -5,7 +5,7 @@ import { useParams } from '@/lib/navigation'
 import { KnowledgeBaseApiClient } from './_components/knowledge-base-api-client'
 
 export default function KnowledgeBaseApiPage() {
-  const { id = '' } = useParams<{ id: string }>()
+  const { id } = useParams<{ id: string }>()
 
   return (
     <div className="flex h-full flex-col">

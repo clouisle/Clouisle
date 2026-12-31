@@ -32,7 +32,7 @@ mock.module('@/lib/navigation', () => ({ useRouter: () => ({ push }) }))
 mock.module('@/lib/i18n', () => ({
   useLocale: () => 'en',
   useTranslations: () => Object.assign(
-    (key: string, values?: Record<string, unknown>) => values?.seconds === undefined ? key : `${key}:${values.seconds}`,
+    (key: string, values?: Record<string, string | number>) => values?.seconds === undefined ? key : `${key}:${values.seconds}`,
     { has: (key: string) => !key.startsWith('custom') },
   ),
 }))

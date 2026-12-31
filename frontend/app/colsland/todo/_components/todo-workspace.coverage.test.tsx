@@ -2,7 +2,8 @@ import { afterEach, describe, expect, mock, spyOn, test } from 'bun:test'
 import React from 'react'
 import { NextIntlClientProvider } from '@/lib/i18n'
 
-import { act, create, type ReactTestRenderer } from '@/test-utils/rtl-renderer'
+import { act, create } from '@/test-utils/rtl-renderer'
+import type { ReactTestRenderer } from '../../../../test-utils/rtl-renderer'
 import { colslandTodoApi, authApi, type Todo, type TodoListResponse, type User } from '@/lib/api'
 import platformMessages from '@/i18n/en/platform.json'
 import { TodoWorkspace } from './todo-workspace'
@@ -126,7 +127,7 @@ async function settle(times = 4) {
   for (let index = 0; index < times; index += 1) {
     await act(async () => {
       const { promise, resolve } = Promise.withResolvers<void>()
-      setTimeout(resolve, 0)
+      setTimeout(() => resolve(), 0)
       await promise
     })
   }

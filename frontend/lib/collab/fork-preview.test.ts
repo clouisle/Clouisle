@@ -83,7 +83,7 @@ describe('beginIsolatedPreview', () => {
     const committed = Y.encodeStateAsUpdate(forkDoc)
     preview!.commit(committed)
     expect(merges).toEqual([{ keepChanges: false }])
-    expect(mainDoc.getXmlFragment('document-store').toString()).toContain('accepted')
+    expect(mainDoc.getXmlFragment('document-store').toJSON()).toContain('accepted')
 
     // A second settlement is ignored.
     preview!.commit(new Uint8Array())

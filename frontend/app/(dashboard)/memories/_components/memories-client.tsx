@@ -129,7 +129,7 @@ export function MemoriesClient() {
                 return
             }
         }
-        loadEntities()
+        void loadEntities()
     }, [debouncedSearchQuery, page, loadEntities])
 
     // Reset filters
@@ -199,7 +199,7 @@ export function MemoriesClient() {
             toast.success(t('deleteEntity'))
             setDeleteDialogOpen(false)
             setSelectedEntity(null)
-            loadEntities()
+            void loadEntities()
         } catch {
             // Error handled by API client
         }
@@ -219,7 +219,7 @@ export function MemoriesClient() {
             toast.success(commonT('deleteSuccess'))
             setBulkDeleteDialogOpen(false)
             setSelectedEntities(new Set())
-            loadEntities()
+            void loadEntities()
         } catch {
             // Error handled by API client
         }
@@ -528,7 +528,7 @@ export function MemoriesClient() {
                         open={entityDialogOpen}
                         onOpenChange={setEntityDialogOpen}
                         onSuccess={() => {
-                            loadEntities()
+                            void loadEntities()
                             setEntityDialogOpen(false)
                             setSelectedEntity(null)
                         }}

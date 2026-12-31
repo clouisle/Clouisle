@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, mock, test } from 'bun:test'
 import React from 'react'
 import { MemoryRouter, Route, Routes, useLocation, useNavigate, useParams, useSearchParams as useRouteSearchParams } from 'react-router-dom'
-import { act, create, type ReactTestRenderer } from '@/test-utils/rtl-renderer'
+import { act, create, type ReactTestRenderer } from '../../../../test-utils/rtl-renderer'
 
 const push = mock()
 const replace = mock()

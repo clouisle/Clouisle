@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, spyOn } from 'bun:test'
 import { api } from './client'
 import { siteSettingsApi } from './site-settings'
 
-let getSpy: ReturnType<typeof spyOn> | undefined
+let getSpy: { mockRestore(): void } | undefined
 
 afterEach(() => {
   getSpy?.mockRestore()

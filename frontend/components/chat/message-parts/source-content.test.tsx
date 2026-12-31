@@ -37,7 +37,7 @@ mock.module("react", () => ({
   },
 }));
 mock.module("@/lib/i18n", () => ({
-  useTranslations: () => (key: string, values?: Record<string, unknown>) =>
+  useTranslations: () => (key: string, values?: Record<string, string | number>) =>
     values?.count === undefined ? key : `${key}:${values.count}`,
 }));
 mock.module("lucide-react", () => ({

@@ -18,9 +18,8 @@ mock.module('@/components/ui/trace', () => ({
     const { open, toggle } = useContext(CollapsibleContext)
     return <button data-slot="trace-collapsible-trigger" aria-expanded={open} onClick={toggle} {...props}>{children}</button>
   },
-  TraceCollapsibleContent: ({ children, forceMount, ...props }: React.ComponentProps<'div'> & { forceMount?: boolean }) => {
+  TraceCollapsibleContent: ({ children, forceMount: _forceMount, ...props }: React.ComponentProps<'div'> & { forceMount?: boolean }) => {
     const { open } = useContext(CollapsibleContext)
-    void forceMount
     return open ? <div data-slot="trace-collapsible-content" {...props}>{children}</div> : null
   },
   TraceLine: ({ children, status, ...props }: React.ComponentProps<'span'> & { status?: string }) => <span data-slot="trace-line" data-status={status} {...props}>{children}</span>,

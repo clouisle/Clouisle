@@ -1564,7 +1564,7 @@ function LastRunContent({ trace, t }: { trace: NodeTrace; t: (key: string) => st
   const statusClassName = nodeStatusConfig[trace.status]?.className || ''
 
   const copyToClipboard = (text: string) => {
-    navigator.clipboard.writeText(text)
+    void navigator.clipboard.writeText(text)
   }
 
   return (

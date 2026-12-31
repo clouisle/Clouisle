@@ -220,7 +220,7 @@ export default function LogsPage() {
   }
 
   React.useEffect(() => {
-    fetchAgent()
+    void fetchAgent()
   }, [fetchAgent])
 
   React.useEffect(() => {
@@ -402,7 +402,7 @@ export default function LogsPage() {
                           className="font-mono text-[11px] text-muted-foreground hover:text-foreground cursor-pointer"
                           onClick={(e) => {
                             e.stopPropagation()
-                            handleRowClick(conv.id)
+                            void handleRowClick(conv.id)
                           }}
                           render={<button />}
                         >

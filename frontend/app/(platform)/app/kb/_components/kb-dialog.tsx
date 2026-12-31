@@ -111,7 +111,7 @@ export function KnowledgeBaseDialog({
       }
     }
     if (open) {
-      loadModels()
+      void loadModels()
     }
   }, [open, currentTeam])
   

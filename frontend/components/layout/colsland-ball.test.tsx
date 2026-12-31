@@ -6,6 +6,7 @@ import { ColslandBall, type ColslandOrbState } from './colsland-ball'
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
 
 describe('ColslandBall', () => {
+  // oxlint-disable-next-line typescript/no-redundant-type-constituents
   let renderer: ReactTestRenderer | undefined
   afterEach(() => { if (renderer) act(() => renderer!.unmount()); renderer = undefined })
 

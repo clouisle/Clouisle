@@ -10,7 +10,7 @@ let searchState = ''
 mock.module('@/lib/i18n', () => ({
   useLocale: () => 'en',
   useTranslations: () => {
-    const t = (key: string, values?: Record<string, unknown>) => values?.count === undefined ? key : `${key}:${values.count}`
+    const t = (key: string, values?: Record<string, unknown>) => values?.count === undefined ? key : `${key}:${typeof values.count === 'string' || typeof values.count === 'number' ? values.count : ''}`
     t.has = (key: string) => !key.endsWith('.webhook') && !key.endsWith('.unknown')
     return t
   },

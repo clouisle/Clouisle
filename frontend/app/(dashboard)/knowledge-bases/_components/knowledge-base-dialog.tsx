@@ -126,7 +126,7 @@ export function KnowledgeBaseDialog({
       }
     }
     if (open) {
-      loadData()
+      void loadData()
     }
   }, [open, isEditing])
   

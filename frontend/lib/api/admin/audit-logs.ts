@@ -3,7 +3,7 @@ import { api } from '../client'
 export interface AuditLog {
   id: string
   created_at: string
-  status: 'success' | 'failed' | string
+  status: 'success' | 'failed' | (string & {})
   action: string
   operation: string
   username?: string | null

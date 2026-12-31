@@ -205,7 +205,7 @@ export function WorkflowSettingsDrawer({
   // 当展开版本历史时加载
   React.useEffect(() => {
     if (versionHistoryOpen && workflow) {
-      loadVersions()
+      void loadVersions()
     }
   }, [versionHistoryOpen, workflow, loadVersions])
 
@@ -224,7 +224,7 @@ export function WorkflowSettingsDrawer({
       setSelectedVersion(null)
       toast.success(t('settings.restoredToVersion', { version: selectedVersion.version }))
       // 重新加载版本历史
-      loadVersions()
+      void loadVersions()
     } catch {
       // toast handled by API interceptor
     } finally {
@@ -312,7 +312,7 @@ export function WorkflowSettingsDrawer({
   const handleCopyWebhookUrl = () => {
     if (!webhookUrl) return
 
-    navigator.clipboard.writeText(webhookUrl)
+    void navigator.clipboard.writeText(webhookUrl)
     setCopied(true)
     toast.success(t('editor.copiedToClipboard'))
     setTimeout(() => setCopied(false), 2000)

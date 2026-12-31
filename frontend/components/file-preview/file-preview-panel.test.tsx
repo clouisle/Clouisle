@@ -90,8 +90,8 @@ test('loads text from a provided file loader and keeps it downloadable', async (
   const loadFile = mock(async () => new Blob(['hello preview'], { type: 'text/plain' }))
   const createObjectURL = mock(() => 'blob:preview')
   const revokeObjectURL = mock(() => {})
-  const originalCreateObjectURL = URL.createObjectURL
-  const originalRevokeObjectURL = URL.revokeObjectURL
+  const originalCreateObjectURL = URL.createObjectURL.bind(URL)
+  const originalRevokeObjectURL = URL.revokeObjectURL.bind(URL)
   Object.assign(URL, { createObjectURL, revokeObjectURL })
 
   try {
@@ -134,7 +134,7 @@ test('loads an unsupported knowledge-base file so it remains downloadable', asyn
 test('loads a same-origin text preview from its URL', async () => {
   window.location.href = 'http://localhost/'
   const originalFetch = globalThis.fetch
-  const originalWindowFetch = window.fetch
+  const originalWindowFetch = window.fetch.bind(window)
   const fetchMock = mock(async () => new Response('remote preview', {
     status: 200,
     headers: { 'content-type': 'text/plain' },
@@ -161,7 +161,7 @@ test('loads a same-origin text preview from its URL', async () => {
 test('maps a URL preview 403 response to a permission error', async () => {
   window.location.href = 'http://localhost/'
   const originalFetch = globalThis.fetch
-  const originalWindowFetch = window.fetch
+  const originalWindowFetch = window.fetch.bind(window)
   const fetchMock = mock(async () => new Response(null, { status: 403 }))
   globalThis.fetch = fetchMock as unknown as typeof fetch
   Object.assign(window, { fetch: fetchMock })
@@ -264,8 +264,8 @@ test('renders video preview for video files', async () => {
 })
 
 test('keeps a loaded HTML artifact mounted during preview resizing', async () => {
-  const originalCreateObjectURL = URL.createObjectURL
-  const originalRevokeObjectURL = URL.revokeObjectURL
+  const originalCreateObjectURL = URL.createObjectURL.bind(URL)
+  const originalRevokeObjectURL = URL.revokeObjectURL.bind(URL)
   const createObjectURL = mock(() => 'blob:artifact-preview')
   const revokeObjectURL = mock(() => {})
   Object.assign(URL, { createObjectURL, revokeObjectURL })
@@ -452,7 +452,7 @@ test('rejects an oversized file before asking for a loader', async () => {
 test('rejects a URL preview whose content-length exceeds the limit', async () => {
   window.location.href = 'http://localhost/'
   const originalFetch = globalThis.fetch
-  const originalWindowFetch = window.fetch
+  const originalWindowFetch = window.fetch.bind(window)
   const fetchMock = mock(async () => new Response('small', {
     status: 200,
     headers: { 'content-type': 'text/plain', 'content-length': '9999' },
@@ -477,7 +477,7 @@ test('rejects a URL preview whose content-length exceeds the limit', async () =>
 test('falls back to response.text when the body is not streamable', async () => {
   window.location.href = 'http://localhost/'
   const originalFetch = globalThis.fetch
-  const originalWindowFetch = window.fetch
+  const originalWindowFetch = window.fetch.bind(window)
   const fetchMock = mock(async () => ({
     ok: true,
     status: 200,
@@ -522,7 +522,7 @@ test('rejects an off-origin preview URL without fetching it', async () => {
 test('maps a URL 401 response to the login-required message', async () => {
   window.location.href = 'http://localhost/'
   const originalFetch = globalThis.fetch
-  const originalWindowFetch = window.fetch
+  const originalWindowFetch = window.fetch.bind(window)
   const fetchMock = mock(async () => new Response('unauthorized', { status: 401 }))
   globalThis.fetch = fetchMock as unknown as typeof fetch
   Object.assign(window, { fetch: fetchMock })
@@ -544,7 +544,7 @@ test('maps a URL 401 response to the login-required message', async () => {
 test('reports a generic URL preview failure', async () => {
   window.location.href = 'http://localhost/'
   const originalFetch = globalThis.fetch
-  const originalWindowFetch = window.fetch
+  const originalWindowFetch = window.fetch.bind(window)
   const fetchMock = mock(async () => new Response('boom', { status: 500 }))
   globalThis.fetch = fetchMock as unknown as typeof fetch
   Object.assign(window, { fetch: fetchMock })
@@ -582,7 +582,7 @@ test('decodes non-UTF-8 CSV bytes with the GB18030 fallback', async () => {
 test('rejects an oversized non-text blob after loading', async () => {
   window.location.href = 'http://localhost/'
   const originalFetch = globalThis.fetch
-  const originalWindowFetch = window.fetch
+  const originalWindowFetch = window.fetch.bind(window)
   const fetchMock = mock(async () => new Response('abcdef', {
     status: 200,
     headers: { 'content-type': 'image/png' },
@@ -672,7 +672,7 @@ test('falls back to the source when mermaid rendering fails', async () => {
 test('rejects a streamed text preview that exceeds the limit while reading', async () => {
   window.location.href = 'http://localhost/'
   const originalFetch = globalThis.fetch
-  const originalWindowFetch = window.fetch
+  const originalWindowFetch = window.fetch.bind(window)
   const fetchMock = mock(async () => new Response(
     new ReadableStream({
       start(controller) {
@@ -702,7 +702,7 @@ test('rejects a streamed text preview that exceeds the limit while reading', asy
 test('rejects an oversized decoded text response', async () => {
   window.location.href = 'http://localhost/'
   const originalFetch = globalThis.fetch
-  const originalWindowFetch = window.fetch
+  const originalWindowFetch = window.fetch.bind(window)
   const fetchMock = mock(async () => ({
     ok: true,
     status: 200,

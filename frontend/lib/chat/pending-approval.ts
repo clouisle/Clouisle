@@ -2,7 +2,7 @@ import type { AgentRunStatus } from '@/lib/api/agents'
 
 /** Minimal server-authoritative run fields used to derive chat interactions. */
 export interface RunInteractionStatusLike {
-  status: AgentRunStatus | string
+  status: AgentRunStatus | (string & {})
   pending_tool_call_id?: string | null
   pending_tool_name?: string | null
   pending_tool_input?: Record<string, unknown> | null
@@ -59,7 +59,7 @@ export function getPendingAskUserToolCallId(
 
 /** Whether an active/waiting run may still receive MCP interaction responses. */
 export function isRunOpenForInteractions(
-  status: AgentRunStatus | string | null | undefined
+  status: AgentRunStatus | (string & {}) | null | undefined
 ): boolean {
   return (
     status === 'queued'

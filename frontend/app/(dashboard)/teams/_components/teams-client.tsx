@@ -108,7 +108,7 @@ export function TeamsClient() {
   }, [page, pageSize, debouncedSearchQuery])
 
   React.useEffect(() => {
-    loadTeams()
+    void loadTeams()
   }, [loadTeams])
 
   // 可选择的团队（非默认团队）
@@ -179,7 +179,7 @@ export function TeamsClient() {
     try {
       await teamsApi.deleteTeam(selectedTeam.id)
       toast.success(t('teamDeleted'))
-      loadTeams()
+      void loadTeams()
     } catch {
       // 错误已由 API 客户端处理
     } finally {
@@ -200,7 +200,7 @@ export function TeamsClient() {
       await Promise.all(promises)
       toast.success(t('bulkDeleted', { count: selectedTeams.size }))
       setSelectedTeams(new Set())
-      loadTeams()
+      void loadTeams()
     } catch {
       // 错误已由 API 客户端处理
     } finally {
@@ -210,7 +210,7 @@ export function TeamsClient() {
   
   // Dialog 成功回调
   const handleDialogSuccess = () => {
-    loadTeams()
+    void loadTeams()
     setSelectedTeams(new Set())
   }
   

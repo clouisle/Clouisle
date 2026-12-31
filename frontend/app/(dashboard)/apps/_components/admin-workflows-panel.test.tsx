@@ -115,7 +115,7 @@ async function render() {
 
 async function waitForDebounce() {
   const { promise, resolve } = Promise.withResolvers<void>()
-  setTimeout(resolve, 350)
+  setTimeout(() => resolve(), 350)
   await act(async () => {
     await promise
   })

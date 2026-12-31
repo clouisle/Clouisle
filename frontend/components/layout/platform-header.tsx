@@ -159,7 +159,7 @@ export function PlatformHeader() {
         // 获取用户信息失败，可能未登录
       }
     }
-    fetchUser()
+    void fetchUser()
   }, [])
 
   const [prevUnreadCount, setPrevUnreadCount] = React.useState(0)
@@ -225,10 +225,10 @@ export function PlatformHeader() {
     const unsubscribe = imApi.subscribeEvents({
       onReconnect: () => void fetchUnread(),
       onNewMessage: () => {
-        fetchUnread()
+        void fetchUnread()
       },
       onConversationRead: () => {
-        fetchUnread()
+        void fetchUnread()
       },
     })
     return () => {
@@ -237,7 +237,7 @@ export function PlatformHeader() {
   }, [user?.id, fetchUnread])
 
   React.useEffect(() => {
-    fetchUnread()
+    void fetchUnread()
   }, [fetchUnread, pathname])
 
   // 轮询未读通知数量（每 30 秒）
@@ -491,7 +491,7 @@ export function PlatformHeader() {
                 className="relative h-8 w-8 cursor-pointer text-navbar-foreground hover:bg-navbar-hover hover:text-navbar-hover-foreground"
                 onClick={() => {
                   if (!user?.id) return
-                  requestNotificationPermission()
+                  void requestNotificationPermission()
                   openMessageCenter()
                 }}
                 data-testid="platform-message-center-button"

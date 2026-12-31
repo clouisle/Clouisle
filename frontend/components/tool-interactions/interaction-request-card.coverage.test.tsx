@@ -5,7 +5,7 @@ import type { RunInteraction, RunInteractionResponseInput } from '@/lib/api'
 
 mock.module('@/lib/i18n', () => ({
   useTranslations: () => (key: string, values?: Record<string, unknown>) =>
-    values?.field ? `${key}:${String(values.field)}` : key,
+    values?.field ? `${key}:${typeof values.field === 'object' ? JSON.stringify(values.field) : String(values.field as string | number | boolean)}` : key,
 }))
 mock.module('lucide-react', () => ({
   AlertTriangle: () => <span data-icon="warning" />,

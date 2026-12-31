@@ -46,7 +46,7 @@ export default function SSOCallbackPage() {
         }
       }
 
-      syncLocale()
+      void syncLocale()
       toast.success(t('loginSuccess'))
       router.push(redirect)
     } else {

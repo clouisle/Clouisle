@@ -14,7 +14,7 @@ mock.module('@/components/ui/trace', () => ({
       <button data-testid="close" onClick={() => onOpenChange?.(false)}>close</button>
     </div>
   ),
-  TraceCollapsibleContent: ({ children, forceMount, ...props }: React.ComponentProps<'div'> & { forceMount?: boolean }) => { void forceMount; return <div data-slot="trace-collapsible-content" {...props}>{children}</div> },
+  TraceCollapsibleContent: ({ children, forceMount: _forceMount, ...props }: React.ComponentProps<'div'> & { forceMount?: boolean }) => <div data-slot="trace-collapsible-content" {...props}>{children}</div>,
   TraceCollapsibleTrigger: ({ children }: React.ComponentProps<'button'>) => <button data-slot="trace-collapsible-trigger">{children}</button>,
   TraceIcon: ({ children, ...props }: React.ComponentProps<'span'>) => <span data-slot="trace-icon" {...props}>{children}</span>,
   TraceLine: ({ children, status, ...props }: React.ComponentProps<'span'> & { status?: string }) => <span data-slot="trace-line" data-status={status} {...props}>{children}</span>,
@@ -31,6 +31,7 @@ beforeAll(async () => {
 })
 
 describe('Reasoning', () => {
+  // oxlint-disable-next-line typescript/no-redundant-type-constituents
   let renderer: ReactTestRenderer | undefined
   const originalNow = Date.now
   const originalSetTimeout = globalThis.setTimeout

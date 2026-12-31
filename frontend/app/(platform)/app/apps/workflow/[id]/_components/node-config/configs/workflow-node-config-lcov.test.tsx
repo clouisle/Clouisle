@@ -148,7 +148,7 @@ test('LLMNodeConfig loads enabled team chat models and recovers from API failure
   currentTeam = { id: 'team-1' }
   getTeamModels.mockResolvedValueOnce([model('vision', 'open', true), model('off', 'open', false, false)])
   LLMNodeConfig({})
-  await effects[0]()
+  await Promise.resolve(effects[0]())
 
   expect(getTeamModels).toHaveBeenCalledWith('team-1', 'chat')
   expect(setState).toHaveBeenCalledWith(true)
@@ -159,7 +159,7 @@ test('LLMNodeConfig loads enabled team chat models and recovers from API failure
   currentTeam = { id: 'team-2' }
   getTeamModels.mockRejectedValueOnce(new Error('offline'))
   LLMNodeConfig({})
-  await effects[0]()
+  await Promise.resolve(effects[0]())
 
   expect(getTeamModels).toHaveBeenCalledWith('team-2', 'chat')
   expect(setState).toHaveBeenLastCalledWith(false)

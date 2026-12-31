@@ -1162,10 +1162,18 @@ export function RichEditor({
   // Session scope of the comparison currently prepared by the version
   // storage. It survives `takePrepared`, so the preview can tell the reader
   // whose net changes are highlighted.
+  const subscribeHistoryDiff = React.useCallback(
+    (listener: () => void) => historyDiffBridge.subscribe(listener),
+    [historyDiffBridge],
+  )
+  const getHistorySession = React.useCallback(
+    () => historyDiffBridge.getSession(),
+    [historyDiffBridge],
+  )
   const historySession = React.useSyncExternalStore(
-    historyDiffBridge.subscribe,
-    historyDiffBridge.getSession,
-    historyDiffBridge.getSession,
+    subscribeHistoryDiff,
+    getHistorySession,
+    getHistorySession,
   )
   const historySessionAuthor =
     historySession?.authorId
@@ -1771,13 +1779,12 @@ export function RichEditor({
       return
     }
     let cancelled = false
-    const listAgents = colslandApi.listAgents
-    if (typeof listAgents !== 'function') {
+    if (typeof colslandApi.listAgents !== 'function') {
       setProjectAgents([])
       return
     }
-    void listAgents
-      .call(colslandApi, projectId)
+    void colslandApi
+      .listAgents(projectId)
       .then(items => {
         if (!cancelled) setProjectAgents(items)
       })
@@ -1954,9 +1961,9 @@ export function RichEditor({
   )
 
   const activeDraft = React.useMemo(() => {
-    void draftCheckVersion
     if (!editable || historyOpen || !activeDraftBlockId) return null
     return inspectDraftAgentBlock(activeDraftBlockId)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editable, historyOpen, activeDraftBlockId, draftCheckVersion, inspectDraftAgentBlock])
 
   const activeDraftRef = React.useRef(activeDraft)

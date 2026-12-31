@@ -7,10 +7,14 @@ const routes: Array<{ api: PackagesApi; prefix: string }> = [
   { api: adminPackagesApi, prefix: '/admin/packages' },
 ]
 
-let postSpy: ReturnType<typeof spyOn> | undefined
-let getSpy: ReturnType<typeof spyOn> | undefined
-let createObjectUrlSpy: ReturnType<typeof spyOn> | undefined
-let revokeObjectUrlSpy: ReturnType<typeof spyOn> | undefined
+interface RestorableSpy {
+  mockRestore(): void
+}
+
+let postSpy: (RestorableSpy & { mock: { calls: unknown[][] } }) | undefined
+let getSpy: RestorableSpy | undefined
+let createObjectUrlSpy: RestorableSpy | undefined
+let revokeObjectUrlSpy: RestorableSpy | undefined
 const originalDocument = Object.getOwnPropertyDescriptor(globalThis, 'document')
 
 afterEach(() => {

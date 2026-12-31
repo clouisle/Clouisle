@@ -140,7 +140,7 @@ axios.post(url, data)
                 size="sm"
                 onClick={(e) => {
                   e.stopPropagation()
-                  handleCopy(example.code, index)
+                  void handleCopy(example.code, index)
                 }}
               >
                 {copiedIndex === index ? (

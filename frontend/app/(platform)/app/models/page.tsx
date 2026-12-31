@@ -61,7 +61,7 @@ export default function ModelsPage() {
   }, [currentTeam])
 
   React.useEffect(() => {
-    fetchTeamModels()
+    void fetchTeamModels()
   }, [fetchTeamModels])
 
   // 获取供应商选项（只显示存在的）

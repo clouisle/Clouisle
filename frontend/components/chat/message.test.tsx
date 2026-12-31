@@ -155,7 +155,7 @@ mock.module('streamdown', () => ({
     lastStreamdownProps = props as unknown as Record<string, unknown>
     lastMarkdownLinkRenderer = props.components?.a
     lastLinkCheck = props.linkSafety?.onLinkCheck
-    const content = String(props.children)
+    const content = typeof props.children === 'string' ? props.children : ''
     const isCodeFence = /^ {0,3}(?:`{3,}|~{3,})/.test(content)
     const hasClosingFence = /(?:^|\n) {0,3}(?:`{3,}|~{3,})[ \t]*$/.test(content)
     return <div>{props.BlockComponent && isCodeFence ? <props.BlockComponent content={content} index={0} shouldParseIncompleteMarkdown={false} isIncomplete={Boolean(props.isAnimating && !hasClosingFence)} /> : props.children}</div>
@@ -274,7 +274,7 @@ describe('message rendering', () => {
       onOpenCodePreview={onOpenCodePreview}
     />)
 
-    act(() => container.querySelector('[data-file-attachment="brief.docx"]')?.dispatchEvent(new window.MouseEvent('click', { bubbles: true })))
+    act(() => { container.querySelector('[data-file-attachment="brief.docx"]')?.dispatchEvent(new window.MouseEvent('click', { bubbles: true })) })
 
     expect(onOpenCodePreview).toHaveBeenCalledWith({
       id: 'file:/brief.docx',
@@ -509,7 +509,7 @@ describe('message behavior', () => {
 
     // Escape closes the editor without submitting
     act(() => button(container, 'chat.message.edit').click())
-    act(() => container.querySelector('textarea')!.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })))
+    act(() => { container.querySelector('textarea')!.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })) })
     expect(container.querySelector('textarea')).toBeNull()
   })
 
@@ -1679,7 +1679,7 @@ describe('message behavior', () => {
     const artifactLink = render(<MarkdownLink href={artifactUrl} target="_blank">Open report</MarkdownLink>)
     expect(artifactLink.querySelector('a')?.target).toBe('_blank')
     const click = new window.MouseEvent('click', { bubbles: true, cancelable: true, button: 0 })
-    act(() => artifactLink.querySelector('a')!.dispatchEvent(click))
+    act(() => { artifactLink.querySelector('a')!.dispatchEvent(click) })
 
     expect(click.defaultPrevented).toBe(true)
     expect(onOpenCodePreview).toHaveBeenCalledWith({
@@ -1715,7 +1715,7 @@ describe('message behavior', () => {
         button: 0,
         ctrlKey,
       })
-      act(() => linkContainer.querySelector('a')!.dispatchEvent(click))
+      act(() => { linkContainer.querySelector('a')!.dispatchEvent(click) })
       expect(click.defaultPrevented).toBe(false)
     }
 
@@ -1754,7 +1754,7 @@ describe('message behavior', () => {
       constructor(text: string) { this.text = text }
     }
     const voice = { lang: 'en-GB' } as SpeechSynthesisVoice
-    const speak = mock((value: TestUtterance) => { void value })
+    const speak = mock((_value: TestUtterance) => {})
     const cancel = mock(() => {})
     const addEventListener = mock(() => {})
     const removeEventListener = mock(() => {})
@@ -1779,7 +1779,7 @@ describe('message behavior', () => {
     expect(onRequestScrollIntoView).toHaveBeenCalledTimes(1)
     expect(button(container, 'chat.message.stopListening')).not.toBeNull()
 
-    act(() => utterance.onboundary?.({ charIndex: 24 }))
+    act(() => { utterance.onboundary?.({ charIndex: 24 }) })
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)) })
     expect(utterance.text.slice(24, 34)).toBe('Next item!')
     act(() => button(container, 'chat.message.stopListening').click())
@@ -1787,7 +1787,7 @@ describe('message behavior', () => {
     expect(button(container, 'chat.message.listen')).not.toBeNull()
 
     act(() => button(container, 'chat.message.listen').click())
-    act(() => utterance.onerror?.())
+    act(() => { utterance.onerror?.() })
     expect(button(container, 'chat.message.listen')).not.toBeNull()
   })
 
@@ -2141,7 +2141,7 @@ describe('message behavior', () => {
   test('highlights the actively spoken plain-text sentence and clears it on completion', async () => {
     type TestUtterance = { onboundary?: (event: { charIndex: number }) => void; onend?: () => void }
     class Utterance {}
-    const speak = mock((value: TestUtterance) => { void value })
+    const speak = mock((_value: TestUtterance) => {})
     Object.assign(window, {
       SpeechSynthesisUtterance: Utterance,
       speechSynthesis: {
@@ -2157,10 +2157,10 @@ describe('message behavior', () => {
     await act(async () => {})
     act(() => button(container, 'chat.message.listen').click())
     const utterance = speak.mock.calls[0][0]
-    act(() => utterance.onboundary?.({ charIndex: 16 }))
+    act(() => { utterance.onboundary?.({ charIndex: 16 }) })
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)) })
     expect(container.querySelector('mark[data-speech-highlight="true"]')?.textContent).toBe('Second sentence!')
-    act(() => utterance.onend?.())
+    act(() => { utterance.onend?.() })
     expect(container.querySelector('mark[data-speech-highlight="true"]')).toBeNull()
   })
 

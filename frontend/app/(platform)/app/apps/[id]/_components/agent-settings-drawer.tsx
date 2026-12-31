@@ -157,7 +157,7 @@ export function AgentSettingsDrawer({
         // Ignore errors
       }
     }
-    loadModels()
+    void loadModels()
   }, [currentTeam, open])
 
   // Get selected model info

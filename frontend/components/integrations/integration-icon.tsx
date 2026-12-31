@@ -224,7 +224,7 @@ export function EmailIcon({ size = 28, className, ...props }: BrandSvgProps) {
 }
 
 export interface IntegrationIconProps {
-  providerType: IntegrationProviderType | string
+  providerType: IntegrationProviderType | (string & {})
   iconUrl?: string | null
   size?: number
   className?: string

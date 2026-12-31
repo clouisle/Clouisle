@@ -72,6 +72,7 @@ mock.module('@/lib/chart-theme', () => ({
 }))
 
 const { default: WorkflowMonitorPage } = await import('./page')
+// oxlint-disable-next-line typescript/no-redundant-type-constituents
 let view: ReactTestRenderer | undefined
 
 async function render() {

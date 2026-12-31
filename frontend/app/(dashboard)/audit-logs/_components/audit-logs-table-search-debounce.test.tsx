@@ -4,7 +4,7 @@ import { act, create, type ReactTestRenderer } from '@/test-utils/rtl-renderer'
 
 const list = mock()
 const getActions = mock(async () => [])
-const exportLogs = mock(async (...args: [unknown, 'csv' | 'json']) => { void args; return new Blob([]) })
+const exportLogs = mock(async (..._args: [unknown, 'csv' | 'json']) => new Blob([]))
 
 const element = (tag: string) => {
   const Component = ({ children, render, ...props }: React.PropsWithChildren<{ render?: React.ReactElement } & Record<string, unknown>>) => {
@@ -102,7 +102,7 @@ async function type(renderer: ReactTestRenderer, value: string) {
 async function waitForDebounce(ms: number) {
   await act(async () => {
     const { promise, resolve } = Promise.withResolvers<void>()
-    setTimeout(resolve, ms)
+    setTimeout(() => resolve(), ms)
     await promise
   })
 }
@@ -157,8 +157,8 @@ describe('AuditLogsTable search debounce', () => {
     list.mockImplementation(async () => ({ items: [log], total_pages: 1 }))
     const renderer = await render()
     const createObjectURL = mock(() => 'blob:here')
-    const originalCreateObjectURL = window.URL.createObjectURL
-    const originalRevokeObjectURL = window.URL.revokeObjectURL
+    const originalCreateObjectURL = window.URL.createObjectURL.bind(window.URL)
+    const originalRevokeObjectURL = window.URL.revokeObjectURL.bind(window.URL)
     window.URL.createObjectURL = createObjectURL
     window.URL.revokeObjectURL = mock(() => {})
 

@@ -106,7 +106,7 @@ export function SubWorkflowNodeConfig({
         setIsLoadingWorkflows(false)
       }
     }
-    loadWorkflows()
+    void loadWorkflows()
   }, [currentTeam])
 
   // 当选择工作流后，加载其详细信息获取输入变量
@@ -172,7 +172,7 @@ export function SubWorkflowNodeConfig({
               required: v.required,
               description: v.description || undefined,
               source: 'constant',
-              constantValue: v.default !== undefined ? String(v.default) : '',
+              constantValue: v.default !== undefined ? (typeof v.default === 'string' || typeof v.default === 'number' || typeof v.default === 'boolean' ? String(v.default) : JSON.stringify(v.default)) : '',
             }
           })
           
@@ -197,7 +197,7 @@ export function SubWorkflowNodeConfig({
         // ignore error
       }
     }
-    loadWorkflowDetail()
+    void loadWorkflowDetail()
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [safeConfig.workflowId])
 

@@ -98,7 +98,7 @@ export function ToolShareDialog({
 
   React.useEffect(() => {
     if (open && tool?.id) {
-      loadShares()
+      void loadShares()
       setFieldErrors({})
       setSelectedTeamId('')
       setSelectedPermission('read_only')

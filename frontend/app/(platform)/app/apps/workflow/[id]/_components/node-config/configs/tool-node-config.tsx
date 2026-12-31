@@ -191,7 +191,7 @@ export function ToolNodeConfig({
         setIsLoadingTools(false)
       }
     }
-    loadTools()
+    void loadTools()
   }, [currentTeam])
 
   // 获取当前选中的工具信息
@@ -274,7 +274,7 @@ export function ToolNodeConfig({
         setIsLoadingMcpTools(false)
       }
     }
-    loadMcpTools()
+    void loadMcpTools()
   }, [
     safeConfig.toolType,
     safeConfig.toolId,
@@ -327,7 +327,7 @@ export function ToolNodeConfig({
         required: p.required,
         description: p.description,
         source: 'constant',
-        constantValue: p.default !== undefined ? String(p.default) : '',
+        constantValue: p.default !== undefined ? (typeof p.default === 'string' || typeof p.default === 'number' || typeof p.default === 'boolean' ? String(p.default) : JSON.stringify(p.default)) : '',
       }))
 
       onConfigChange({

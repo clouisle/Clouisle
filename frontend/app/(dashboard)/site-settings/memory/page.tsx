@@ -80,7 +80,7 @@ export default function SiteSettingsMemoryPage() {
   }, [])
 
   React.useEffect(() => {
-    loadData()
+    void loadData()
   }, [loadData])
 
   const handleSave = async () => {

@@ -188,7 +188,7 @@ afterEach(() => {
 })
 async function settle(milliseconds: number) {
   const { promise, resolve } = Promise.withResolvers<void>()
-  setTimeout(resolve, milliseconds)
+  setTimeout(() => resolve(), milliseconds)
   await promise
 }
 

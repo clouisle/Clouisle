@@ -147,7 +147,7 @@ export function AdminWorkflowsPanel() {
       setPage(1)
       return
     }
-    loadWorkflows()
+    void loadWorkflows()
   }, [debouncedSearchQuery, page, loadWorkflows])
 
   const totalPages = pageData ? Math.max(1, Math.ceil(pageData.total / pageSize)) : 1

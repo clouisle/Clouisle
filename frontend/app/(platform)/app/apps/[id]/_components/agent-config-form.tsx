@@ -75,7 +75,7 @@ export function AgentConfigForm({ agent, onSubmit }: AgentConfigFormProps) {
         setIsLoadingModels(false)
       }
     }
-    loadData()
+    void loadData()
   }, [currentTeam])
   
   // Get selected model name

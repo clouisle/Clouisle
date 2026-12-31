@@ -109,7 +109,8 @@ function descendants(value: unknown): Node[] {
 function text(value: unknown): string {
   if (Array.isArray(value)) return value.map(text).join('')
   if (value === null || value === undefined || typeof value === 'boolean') return ''
-  if (typeof value !== 'object') return String(value)
+  if (typeof value === 'string' || typeof value === 'number' || typeof value === 'bigint') return String(value)
+  if (typeof value !== 'object') return ''
   return 'props' in value ? text((value as Node).props.children) : ''
 }
 
@@ -253,7 +254,7 @@ test('renders pending batch banner and navigates with aggregated documents', asy
 
   const tree = await load()
   const nodes = descendants(tree)
-  const continueBtn = nodes.find((node) => node.type === Button && node.props.children && String(node.props.children).includes('pendingBatchContinueAction'))
+  const continueBtn = nodes.find((node) => node.type === Button && node.props.children && text(node.props.children).includes('pendingBatchContinueAction'))
   expect(continueBtn).toBeDefined()
 
   await (continueBtn?.props.onClick as () => Promise<void>)()

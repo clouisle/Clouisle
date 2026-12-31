@@ -130,6 +130,7 @@ mock.module('@/lib/api/agents', () => ({ agentsApi: { getAgents } }))
 // before this component (and its transitive UI imports) are evaluated.
 const { McpToolBrowser } = await import('./mcp-tool-browser')
 
+// oxlint-disable-next-line typescript/no-redundant-type-constituents
 let renderer: ReactTestRenderer | undefined
 afterEach(() => {
   if (renderer) act(() => renderer.unmount())

@@ -257,7 +257,7 @@ export default function WorkflowLogsPage() {
   }
 
   React.useEffect(() => {
-    fetchWorkflow()
+    void fetchWorkflow()
   }, [fetchWorkflow])
 
   React.useEffect(() => {

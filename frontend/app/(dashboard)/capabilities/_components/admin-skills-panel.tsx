@@ -198,7 +198,7 @@ export function AdminSkillsPanel() {
   }, [page, pageSize, debouncedSearchQuery, selectedStatuses, selectedSources, selectedTeams, selectedCreators])
 
   useEffect(() => {
-    loadTeams()
+    void loadTeams()
   }, [loadTeams])
 
   useEffect(() => {
@@ -208,7 +208,7 @@ export function AdminSkillsPanel() {
       setPage(1)
       return
     }
-    loadSkills()
+    void loadSkills()
   }, [debouncedSearchQuery, page, loadSkills])
 
   const openImportDialog = () => {

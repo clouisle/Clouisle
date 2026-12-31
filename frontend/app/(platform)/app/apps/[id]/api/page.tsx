@@ -9,7 +9,7 @@ import { ApiAccessContent } from './_components/api-access-content'
 
 export default function ApiAccessPage() {
   const router = useRouter()
-  const { id: agentId = '' } = useParams<{ id: string }>()
+  const { id: agentId } = useParams<{ id: string }>()
 
   const [agent, setAgent] = React.useState<Agent | null>(null)
   const [isLoading, setIsLoading] = React.useState(true)
@@ -30,7 +30,7 @@ export default function ApiAccessPage() {
   }, [agentId, router])
 
   React.useEffect(() => {
-    fetchAgent()
+    void fetchAgent()
   }, [fetchAgent])
 
   if (isLoading || !agent) {

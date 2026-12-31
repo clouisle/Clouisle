@@ -147,7 +147,7 @@ export function NotificationsAdminClient() {
   }, [page, pageSize, scopeFilter, levelFilter, debouncedSearchQuery])
 
   React.useEffect(() => {
-    fetchList()
+    void fetchList()
   }, [fetchList])
 
   React.useEffect(() => {
@@ -239,7 +239,7 @@ export function NotificationsAdminClient() {
 
   const handleCreateSuccess = () => {
     setCreateOpen(false)
-    fetchList()
+    void fetchList()
   }
 
   const handleSelectAll = (checked: boolean) => {

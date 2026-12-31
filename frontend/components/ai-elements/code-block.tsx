@@ -94,7 +94,7 @@ export const CodeBlock = ({
 
   useEffect(() => {
     let active = true;
-    highlightCode(code, language, showLineNumbers).then(([light, dark]) => {
+    void highlightCode(code, language, showLineNumbers).then(([light, dark]) => {
       if (active) {
         setHtml(getCodeHtml(light));
         setDarkHtml(getCodeHtml(dark));

@@ -86,7 +86,7 @@ export function EntityDialog({ entity, open, onOpenChange, onSuccess }: EntityDi
           // Error handled by API client
         }
       }
-      loadEntity()
+      void loadEntity()
     }
   }, [entity, open])
 

@@ -111,7 +111,7 @@ export interface ToolApprovalMaskedDisplay {
   tool_name?: string | null
   operation?: string
   parameters?: Record<string, unknown>
-  entrypoint?: ToolExecutionEntrypoint | string
+  entrypoint?: ToolExecutionEntrypoint | (string & {})
   entrypoint_id?: string | null
   run_kind?: ToolExecutionRunKind | null
   run_id?: string | null

@@ -114,7 +114,7 @@ describe('math schema', () => {
       expect(html).toContain('$$y$$')
       expect(html).toContain('data-latex="x"')
       expect(html).toContain('data-latex="y"')
-      const parsed = await editor.tryParseHTMLToBlocks(html)
+      const parsed = editor.tryParseHTMLToBlocks(html)
       expect(JSON.stringify(parsed)).toContain('"type":"mathInline"')
       expect(JSON.stringify(parsed)).toContain('"type":"mathBlock"')
     } finally {
@@ -731,7 +731,7 @@ describe('Markdown formula input and paste', () => {
     document.body.append(host)
     editor.mount(host)
     try {
-      const table = await editor.tryParseHTMLToBlocks(
+      const table = editor.tryParseHTMLToBlocks(
         '<table><tr><td>first</td><td>second</td></tr></table>',
       )
       editor.replaceBlocks(editor.document, table)

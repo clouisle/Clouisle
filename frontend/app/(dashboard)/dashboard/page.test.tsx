@@ -43,11 +43,12 @@ mock.module('./_components/analytics-tab', () => ({ AnalyticsTab: (props: object
 // Load after mocks: static imports would load the page before its service/UI boundaries are replaced.
 const { default: DashboardPage } = await import('./page')
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
-let renderer: ReactTestRenderer | undefined
+const renderers: ReactTestRenderer[] = []
+let renderer!: ReactTestRenderer
 
 async function render() {
-  await act(async () => { renderer = create(<DashboardPage />) })
-  return renderer!
+  await act(async () => { renderer = create(<DashboardPage />); renderers.push(renderer) })
+  return renderer
 }
 async function navigate(query: URLSearchParams) {
   params = query
@@ -75,8 +76,7 @@ function deferred<T>() {
 }
 
 afterEach(() => {
-  if (renderer) act(() => renderer!.unmount())
-  renderer = undefined
+  for (const current of renderers.splice(0)) act(() => current.unmount())
   mock.clearAllMocks()
   getStats.mockResolvedValue(stats)
   getTrends.mockResolvedValue({ data: [trend('2026-01-01', 2)] })

@@ -154,7 +154,7 @@ export function LLMNodeConfig({ config = defaultLLMNodeConfig, onChange, getAvai
         setIsLoadingModels(false)
       }
     }
-    loadModels()
+    void loadModels()
   }, [currentTeam])
 
   // 获取选中的模型信息

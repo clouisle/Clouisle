@@ -19,7 +19,7 @@ export function usePermissions() {
         setLoading(false)
       }
     }
-    fetchUser()
+    void fetchUser()
   }, [])
 
   const permissions = useMemo(() => {

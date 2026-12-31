@@ -111,12 +111,12 @@ export function AuditLogsTable() {
             setPage(1);
             return;
         }
-        loadLogs();
+        void loadLogs();
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [debouncedSearch, page, pageSize, statusFilter, actionFilter]);
 
     useEffect(() => {
-        loadActionOptions();
+        void loadActionOptions();
     }, []);
 
     const handlePageChange = (newPage: number) => {

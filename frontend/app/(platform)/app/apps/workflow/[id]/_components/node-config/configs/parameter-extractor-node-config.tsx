@@ -80,7 +80,7 @@ export function ParameterExtractorNodeConfig({
         setIsLoadingModels(false)
       }
     }
-    loadModels()
+    void loadModels()
   }, [currentTeam])
 
   // 获取选中的模型名称

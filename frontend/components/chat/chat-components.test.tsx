@@ -6,7 +6,7 @@ const uploadedUrls: string[] = []
 
 mock.module('@/lib/i18n', () => ({
   useLocale: () => 'en-US',
-  useTranslations: (namespace?: string) => (key: string, values?: Record<string, unknown>) => {
+  useTranslations: (namespace?: string) => (key: string, values?: Record<string, string | number>) => {
     if (key === 'maxFilesReached') return `max ${values?.max}`
     if (key === 'fileTooLarge') return `too large ${values?.maxSize}`
     if (key === 'loadOlderMessages' || key === 'message.loadOlderMessages') return `load ${values?.count}`

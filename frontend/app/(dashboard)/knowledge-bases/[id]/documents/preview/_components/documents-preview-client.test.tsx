@@ -82,7 +82,7 @@ mock.module('@/components/ui/input', () => ({ Input: element('input') }))
 mock.module('@/components/ui/label', () => ({ Label: element('label') }))
 mock.module('@/components/ui/textarea', () => ({ Textarea: element('textarea') }))
 mock.module('@/components/ui/switch', () => ({
-  Switch: ({ checked, onCheckedChange, ...props }: { checked: boolean; onCheckedChange(value: boolean): void }) => ({
+  Switch: ({ checked, onCheckedChange, ...props }: { checked: boolean; onCheckedChange: (value: boolean) => void }) => ({
     type: 'button',
     props: { ...props, role: 'switch', 'aria-checked': checked, onClick: () => onCheckedChange(!checked) },
   }),

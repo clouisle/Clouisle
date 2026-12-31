@@ -59,6 +59,7 @@ const {
   resetLegacyApprovalAudiences,
 } = await import('./tool-policy-editor')
 
+// oxlint-disable-next-line typescript/no-redundant-type-constituents
 let renderer: ReactTestRenderer | undefined
 let latest: {
   identityPolicy: string

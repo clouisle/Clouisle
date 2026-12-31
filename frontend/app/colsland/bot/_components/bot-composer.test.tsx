@@ -73,12 +73,11 @@ describe('BotComposer', () => {
     act(() => sendBtn.click())
     expect(onSubmit).toHaveBeenCalledTimes(2)
 
-    const setValue = Object.getOwnPropertyDescriptor(
-      browser.HTMLTextAreaElement.prototype,
-      'value',
-    )?.set
     act(() => {
-      setValue?.call(textarea, 'updated')
+      Object.getOwnPropertyDescriptor(
+        browser.HTMLTextAreaElement.prototype,
+        'value',
+      )?.set?.call(textarea, 'updated')
       textarea.dispatchEvent(new browser.Event('input', { bubbles: true }))
     })
     expect(onChange).toHaveBeenCalledWith('updated')

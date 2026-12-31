@@ -111,7 +111,7 @@ export function RolesClient() {
   }, [page, pageSize, debouncedSearchQuery])
 
   React.useEffect(() => {
-    loadRoles()
+    void loadRoles()
   }, [loadRoles])
 
   // 可选择的角色（非系统角色）
@@ -179,7 +179,7 @@ export function RolesClient() {
       await Promise.all(promises)
       toast.success(t('bulkDeleted', { count: selectedRoles.size }))
       setSelectedRoles(new Set())
-      loadRoles()
+      void loadRoles()
     } catch {
       // 错误已由 API 客户端处理
     } finally {
@@ -189,7 +189,7 @@ export function RolesClient() {
   
   // Dialog 成功回调
   const handleDialogSuccess = () => {
-    loadRoles()
+    void loadRoles()
     setSelectedRoles(new Set())
   }
   

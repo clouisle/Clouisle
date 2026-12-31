@@ -32,7 +32,7 @@ function getLocale(): string {
  * 兜底文案来自 errors.json（en/zh），与界面语言共用同一份词条，
  * 不在此处维护第二套翻译。
  */
-export function getErrorMessage(key: ClientErrorKey | string): string {
+export function getErrorMessage(key: ClientErrorKey | (string & {})): string {
   const locale = getLocale().toLowerCase()
   const catalog = locale.startsWith('zh') ? zhErrors.errors : enErrors.errors
   const messages = catalog as Record<string, string>

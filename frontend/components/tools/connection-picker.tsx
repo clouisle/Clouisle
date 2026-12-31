@@ -151,7 +151,7 @@ export function ToolConnectionPicker({
         if (!cancelled) setIsLoading(false)
       }
     }
-    load()
+    void load()
     return () => {
       cancelled = true
     }
@@ -373,7 +373,7 @@ export function ToolConnectionManager({
   }, [hasService, tool?.id, builtinToolKey, teamId])
 
   React.useEffect(() => {
-    reload()
+    void reload()
   }, [reload])
 
   const handleCreate = async () => {

@@ -81,7 +81,7 @@ test('evicts failed document loads from cache', async () => {
 })
 
 test('renders thumbnail object URLs from bytes, returns remote URLs, and handles out-of-range pages', async () => {
-  const originalCreateObjectURL = globalThis.URL.createObjectURL
+  const originalCreateObjectURL = Object.getOwnPropertyDescriptor(globalThis.URL, 'createObjectURL')
   globalThis.URL.createObjectURL = mock(() => 'blob:thumbnail-url')
 
   try {
@@ -123,6 +123,8 @@ test('renders thumbnail object URLs from bytes, returns remote URLs, and handles
       })
     ).toBeNull()
   } finally {
-    globalThis.URL.createObjectURL = originalCreateObjectURL
+    if (originalCreateObjectURL) {
+      Object.defineProperty(globalThis.URL, 'createObjectURL', originalCreateObjectURL)
+    }
   }
 })

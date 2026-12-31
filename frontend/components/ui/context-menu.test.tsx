@@ -183,7 +183,7 @@ describe('context-menu primitives', () => {
     expect(content[0].props.className).not.toContain('undefined')
 
     const trigger = nodeWithSlot(renderer, 'context-menu-trigger')[0]
-    act(() => trigger.props.onClick?.())
+    void act(() => trigger.props.onClick?.())
     expect(trigger.props.children).toBe('Open')
   })
 })

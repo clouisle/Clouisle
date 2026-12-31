@@ -2417,7 +2417,7 @@ describe('useChat', () => {
     const sending = result.sendMessage('question')
     await flush()
     await new Promise((resolve) => setTimeout(resolve, 0))
-    result.stop()
+    void result.stop()
     await sending
 
     expect(abort).toHaveBeenCalledTimes(1)

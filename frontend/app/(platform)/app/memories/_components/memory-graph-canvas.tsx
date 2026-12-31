@@ -95,7 +95,7 @@ export function MemoryGraphCanvas() {
   }, [t])
 
   useEffect(() => {
-    fetchData()
+    void fetchData()
   }, [fetchData])
 
   // Filter entities and relations
@@ -213,7 +213,7 @@ export function MemoryGraphCanvas() {
       const svgEl = svgRef.current!
       const cur = zoomTransform(svgEl)
       const nt = zoomIdentity.translate(cur.x - event.deltaX, cur.y - event.deltaY).scale(cur.k)
-      svg.call(zoomBehavior.transform, nt)
+      svg.call((sel, transform) => zoomBehavior.transform(sel, transform), nt)
     }
     const svgEl = svgRef.current
     svgEl.addEventListener('wheel', handleWheelPan, { passive: false })
@@ -664,20 +664,23 @@ export function MemoryGraphCanvas() {
   // Zoom controls
   const handleZoomIn = useCallback(() => {
     if (!svgRef.current || !zoomBehaviorRef.current) return
+    const zb = zoomBehaviorRef.current
     const svg = select(svgRef.current)
-    svg.transition().duration(300).call(zoomBehaviorRef.current.scaleBy, 1.3)
+    svg.transition().duration(300).call((sel, k) => zb.scaleBy(sel, k), 1.3)
   }, [])
 
   const handleZoomOut = useCallback(() => {
     if (!svgRef.current || !zoomBehaviorRef.current) return
+    const zb = zoomBehaviorRef.current
     const svg = select(svgRef.current)
-    svg.transition().duration(300).call(zoomBehaviorRef.current.scaleBy, 0.7)
+    svg.transition().duration(300).call((sel, k) => zb.scaleBy(sel, k), 0.7)
   }, [])
 
   const handleFitView = useCallback(() => {
     if (!svgRef.current || !containerRef.current || !zoomBehaviorRef.current) return
+    const zb = zoomBehaviorRef.current
     const svg = select(svgRef.current)
-    svg.transition().duration(300).call(zoomBehaviorRef.current.transform, zoomIdentity)
+    svg.transition().duration(300).call((sel, transform) => zb.transform(sel, transform), zoomIdentity)
   }, [])
 
   const handleNavigateToEntity = useCallback(

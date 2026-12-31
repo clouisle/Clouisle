@@ -67,7 +67,7 @@ export function RoleDialog({ open, onOpenChange, role, onSuccess }: RoleDialogPr
     }
     
     if (open) {
-      loadPermissions()
+      void loadPermissions()
     }
   }, [open])
   

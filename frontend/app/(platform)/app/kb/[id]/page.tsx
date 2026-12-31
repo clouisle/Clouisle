@@ -33,7 +33,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { DocumentsTable, UploadDocumentDialog, ImportUrlDialog } from './_components'
 import { KnowledgeBaseDialog } from '../_components/kb-dialog'
 export default function KnowledgeBaseDetailPage() {
-  const { id: knowledgeBaseId = '' } = useParams<{ id: string }>()
+  const { id: knowledgeBaseId } = useParams<{ id: string }>()
   const t = useTranslations('knowledgeBases')
   const router = useRouter()
   const { currentTeam } = useTeam()
@@ -85,14 +85,14 @@ export default function KnowledgeBaseDetailPage() {
   
   React.useEffect(() => {
     if (currentTeam) {
-      loadKnowledgeBase()
+      void loadKnowledgeBase()
     }
   }, [loadKnowledgeBase, currentTeam])
   
   // 刷新文档列表
   const refreshDocuments = () => {
     setRefreshTrigger(prev => prev + 1)
-    loadKnowledgeBase(false)
+    void loadKnowledgeBase(false)
   }
   
   const isOwned = Boolean(knowledgeBase && knowledgeBase.is_owned !== false && (!currentTeam || knowledgeBase.team.id === currentTeam.id))

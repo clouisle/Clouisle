@@ -80,6 +80,7 @@ const integration: Integration = {
 
 const renderers: ReactTestRenderer[] = []
 
+// oxlint-disable-next-line typescript/no-redundant-type-constituents
 function render(props: { config?: FeishuConfig; integration?: Integration | null; canUpdate?: boolean; canUpdateLogin?: boolean; tab?: 'configuration' | 'directory' | 'notification' | 'knowledge' } = {}) {
   const onConfigChange = mock(() => {})
   const onIntegrationChange = mock(() => {})

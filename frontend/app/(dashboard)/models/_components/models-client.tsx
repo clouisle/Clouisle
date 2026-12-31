@@ -124,7 +124,7 @@ export function ModelsClient() {
         // 忽略错误
       }
     }
-    loadMetadata()
+    void loadMetadata()
   }, [])
   
   // 加载模型列表
@@ -175,7 +175,7 @@ export function ModelsClient() {
         return
       }
     }
-    loadModels()
+    void loadModels()
   }, [debouncedSearchQuery, page, loadModels])
   
   // 筛选由服务端处理，models 已经是筛选后的结果
@@ -287,7 +287,7 @@ export function ModelsClient() {
     try {
       await modelsApi.updateModel(model.id, { is_enabled: !model.is_enabled })
       toast.success(model.is_enabled ? t('modelDisabled') : t('modelEnabled'))
-      loadModels()
+      void loadModels()
     } catch {
       // 错误已由 API 客户端处理
     }
@@ -298,7 +298,7 @@ export function ModelsClient() {
     try {
       await modelsApi.setDefault(model.id)
       toast.success(t('modelSetDefault'))
-      loadModels()
+      void loadModels()
     } catch {
       // 错误已由 API 客户端处理
     }
@@ -326,7 +326,7 @@ export function ModelsClient() {
   
   // Dialog 成功回调
   const handleDialogSuccess = () => {
-    loadModels()
+    void loadModels()
     setSelectedModels(new Set())
   }
   
@@ -342,7 +342,7 @@ export function ModelsClient() {
       await Promise.all(promises)
       toast.success(t('bulkDeleted', { count: selectedModels.size }))
       setSelectedModels(new Set())
-      loadModels()
+      void loadModels()
     } catch {
       // 错误已由 API 客户端处理
     } finally {

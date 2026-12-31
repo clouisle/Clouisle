@@ -89,7 +89,7 @@ mock.module('@/lib/validation', () => ({
   getValidationSummaryEntries: (errors: Props, inline: string[]) => Object.entries(errors).filter(([key]) => !inline.includes(key)),
   mapValidationErrors: () => ({}),
   normalizeValidationErrors: () => ({}),
-  formatValidationSummaryMessage: (field: string, message: unknown) => `${field}: ${message}`,
+  formatValidationSummaryMessage: (field: string, message: unknown) => `${field}: ${typeof message === 'string' ? message : JSON.stringify(message)}`,
 }))
 const getPendingPauseRequest = mock(async () => null)
 const submitPauseRequest = mock(async () => ({ pause_request_id: 'pause-1', status: 'submitted' }))

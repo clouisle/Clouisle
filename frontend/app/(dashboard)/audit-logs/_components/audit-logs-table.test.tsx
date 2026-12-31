@@ -85,7 +85,7 @@ async function render() {
 async function settleSearchDebounce() {
   await act(async () => {
     const { promise, resolve } = Promise.withResolvers<void>()
-    setTimeout(resolve, 350)
+    setTimeout(() => resolve(), 350)
     await promise
   })
 }

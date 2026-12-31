@@ -1356,7 +1356,8 @@ function isEmptyParagraph(block: {
     return content.every(item => {
       if (typeof item === 'string') return item.length === 0
       if (typeof item === 'object' && item !== null && 'text' in item) {
-        return String((item as { text?: unknown }).text ?? '').length === 0
+        const text = (item as { text?: unknown }).text
+        return (typeof text === 'string' || typeof text === 'number' ? String(text) : '').length === 0
       }
       return false
     })

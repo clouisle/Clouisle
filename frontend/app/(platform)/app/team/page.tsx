@@ -180,7 +180,7 @@ export default function PlatformTeamPage() {
   }, [currentTeam?.id])
 
   React.useEffect(() => {
-    loadTeamDetail()
+    void loadTeamDetail()
   }, [loadTeamDetail])
 
   const loadTeamModels = React.useCallback(async () => {
@@ -200,7 +200,7 @@ export default function PlatformTeamPage() {
   }, [currentTeam?.id])
 
   React.useEffect(() => {
-    loadTeamModels()
+    void loadTeamModels()
   }, [loadTeamModels])
 
 

@@ -395,7 +395,7 @@ export function ProjectTree() {
               size="icon"
               aria-label={t('deleteDocument')}
               className="text-destructive opacity-0 transition group-hover/row:opacity-100 focus-visible:opacity-100 hover:bg-destructive/10 hover:text-destructive"
-              onClick={() => void deleteDocument(document)}
+              onClick={() => deleteDocument(document)}
             >
               <Trash2 className="size-3" aria-hidden="true" />
             </Button>
@@ -541,7 +541,7 @@ export function ProjectTree() {
                 size="icon"
                 aria-label={t('deleteFolder')}
                 className="text-destructive hover:bg-destructive/10 hover:text-destructive"
-                onClick={() => void deleteFolder(folder)}
+                onClick={() => deleteFolder(folder)}
               >
                 <Trash2 className="size-3" aria-hidden="true" />
               </Button>

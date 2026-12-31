@@ -200,7 +200,7 @@ describe('useChat', () => {
     const loadingHook = rerender(options)
     expect(loadingHook.status).toBe('loading')
 
-    loadingHook.stop()
+    void loadingHook.stop()
     await sendPromise
     const hook = rerender(options)
 

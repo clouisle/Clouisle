@@ -68,9 +68,10 @@ mock.module('@/lib/navigation', () => ({ useRouter: () => ({ push }) }))
 mock.module('@/lib/i18n', () => ({
   useLocale: () => 'en',
   useTranslations: (namespace: string) => (key: string, values?: Record<string, unknown>) => {
+    const count = typeof values?.count === 'number' || typeof values?.count === 'string' ? values.count : ''
     if (key === 'documentsSelected') return 'documents selected'
-    if (key === 'confirmBulkDocumentsDelete') return `Delete ${values?.count} documents?`
-    if (key === 'bulkDocumentsDeleted') return `Deleted ${values?.count} documents`
+    if (key === 'confirmBulkDocumentsDelete') return `Delete ${count} documents?`
+    if (key === 'bulkDocumentsDeleted') return `Deleted ${count} documents`
     return `${namespace}.${key}`
   },
 }))
@@ -388,8 +389,7 @@ describe('platform DocumentsTable', () => {
     }))
     const input = view.container.querySelector('input')!
     await act(async () => {
-      const setValue = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!
-      setValue.call(input, 'guide')
+      Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!.call(input, 'guide')
       input.dispatchEvent(new window.Event('input', { bubbles: true }))
     })
     await act(async () => {})

@@ -175,7 +175,7 @@ describe('AgentChatSurface', () => {
     await act(async () => {
       ;(chatContainerProps[0].onOpenCodePreview as (value: ChatPreviewPayload) => void)(preview)
       const { promise, resolve } = Promise.withResolvers<void>()
-      setTimeout(resolve, 50)
+      setTimeout(() => resolve(), 50)
       await promise
     })
 

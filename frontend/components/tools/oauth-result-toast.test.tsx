@@ -20,6 +20,7 @@ mock.module('@/lib/navigation', () => ({
 // Dynamic import applies the module mocks before the hook loads.
 const { OAuthResultToast } = await import('./oauth-result-toast')
 
+// oxlint-disable-next-line typescript/no-redundant-type-constituents
 let renderer: ReactTestRenderer | undefined
 
 beforeEach(() => {

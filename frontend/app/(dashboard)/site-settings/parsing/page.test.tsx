@@ -81,6 +81,7 @@ mock.module('@/components/permission-guard', () => ({ useCanPerform: () => ({ ca
 
 // Mock.module must run before this import; a static import would bypass mocks.
 const { default: Page } = await import('./page')
+// oxlint-disable-next-line typescript/no-redundant-type-constituents
 let renderer: ReactTestRenderer | null = null
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
 

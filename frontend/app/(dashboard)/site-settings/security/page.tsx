@@ -162,7 +162,7 @@ export default function SiteSettingsSecurityPage() {
   }, [canReadLogin])
 
   React.useEffect(() => {
-    loadSettings()
+    void loadSettings()
   }, [loadSettings])
 
   const handleSave = async () => {

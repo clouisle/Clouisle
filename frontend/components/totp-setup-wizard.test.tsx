@@ -91,15 +91,24 @@ async function typeOtp(value: string) {
   await click(value === '12345' ? 'enter-short-code' : value === '123456' ? 'enter-code' : 'enter-second-code')
 }
 
+const writeTextMock = mock(() => Promise.resolve())
+const createObjectURLMock = mock(() => 'blob:fake-codes')
+const revokeObjectURLMock = mock(() => undefined)
+
 beforeEach(() => {
   setup.mockReset()
   enable.mockReset()
   toastSuccess.mockReset()
+  writeTextMock.mockReset()
+  writeTextMock.mockResolvedValue(undefined)
+  createObjectURLMock.mockReset()
+  createObjectURLMock.mockReturnValue('blob:fake-codes')
+  revokeObjectURLMock.mockReset()
   setup.mockResolvedValue(setupData)
   enable.mockResolvedValue(undefined)
-  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: mock(() => Promise.resolve()) } })
-  URL.createObjectURL = mock(() => 'blob:fake-codes') as typeof URL.createObjectURL
-  URL.revokeObjectURL = mock(() => undefined) as typeof URL.revokeObjectURL
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: writeTextMock } })
+  URL.createObjectURL = createObjectURLMock as typeof URL.createObjectURL
+  URL.revokeObjectURL = revokeObjectURLMock as typeof URL.revokeObjectURL
 })
 
 afterEach(() => {
@@ -148,11 +157,11 @@ describe('TOTPSetupWizard', () => {
     expect(container.textContent).toContain('FAKE-BACKUP-2')
 
     await click('setupStep4Copy')
-    expect(navigator.clipboard.writeText).toHaveBeenCalledWith('FAKE-BACKUP-1\nFAKE-BACKUP-2')
+    expect(writeTextMock).toHaveBeenCalledWith('FAKE-BACKUP-1\nFAKE-BACKUP-2')
 
     await click('setupStep4Download')
-    expect(URL.createObjectURL).toHaveBeenCalledTimes(1)
-    expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:fake-codes')
+    expect(createObjectURLMock).toHaveBeenCalledTimes(1)
+    expect(revokeObjectURLMock).toHaveBeenCalledWith('blob:fake-codes')
   })
 
   test('closes and calls success only from finish step', async () => {

@@ -42,8 +42,7 @@ mock.module('@/components/ui/hover-card', () => ({
 }))
 mock.module('@/components/ui/carousel', () => ({
   Carousel: ({ children, ...props }: { children?: React.ReactNode, setApi?: unknown } & Record<string, unknown>) => {
-    const { setApi, ...divProps } = props
-    void setApi
+    const { setApi: _setApi, ...divProps } = props
     return createElement('div', divProps, children)
   },
   CarouselContent: ({ children, ...props }: { children?: React.ReactNode } & Record<string, unknown>) =>

@@ -144,7 +144,7 @@ export function AgentEditor({
   }, [agentId, api, backHref, router])
 
   React.useEffect(() => {
-    fetchAgent()
+    void fetchAgent()
   }, [fetchAgent])
 
   // Manual save
@@ -431,7 +431,7 @@ export function AgentEditor({
 }
 
 export default function AgentConfigPage() {
-  const { id = '' } = useParams<{ id: string }>()
+  const { id } = useParams<{ id: string }>()
   return <AgentEditor agentId={id} />
 }
 

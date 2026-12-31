@@ -112,8 +112,9 @@ function normalizeModelDistribution(data: unknown): ModelDistribution[] {
       const count = Number(record.count ?? record.usage_count ?? record.token_usage ?? 0)
       const percentageValue = Number(record.percentage ?? 0)
 
+      const rawModel = record.model ?? record.model_name ?? record.model_used
       return {
-        model: String(record.model ?? record.model_name ?? record.model_used ?? '').trim(),
+        model: typeof rawModel === 'string' || typeof rawModel === 'number' ? String(rawModel).trim() : '',
         count,
         percentage: Number.isFinite(percentageValue)
           ? percentageValue > 0 && percentageValue <= 1

@@ -13,9 +13,10 @@ const instances: Integration[] = [{
   config: {}, attribute_mapping: {}, credentials_configured: [],
   login_config: { allow_signup: true, require_approval: false, default_role_id: null }, created_at: '', updated_at: '',
 }]
+// oxlint-disable-next-line typescript/no-redundant-type-constituents
 let tabProps: { config: FeishuConfig; integration: Integration | null; canUpdate: boolean; canUpdateLogin: boolean; tab: string } | null = null
 let knowledgeRenders = 0
-let tabState = { value: '', onValueChange: (value: string) => { void value } }
+let tabState = { value: '', onValueChange: (_value: string) => {} }
 
 mock.module('@/lib/link', () => ({ default: ({ children, ...props }: React.PropsWithChildren<Record<string, unknown>>) => <a {...props}>{children}</a> }))
 mock.module('@/lib/i18n', () => ({ useTranslations: () => (key: string) => key }))

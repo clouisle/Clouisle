@@ -86,7 +86,7 @@ export function AppSidebar({ variant = 'inset', collapsible = 'icon', side = 'le
         // 获取用户信息失败，可能未登录
       }
     }
-    fetchUser()
+    void fetchUser()
   }, [])
 
   // 获取用户名首字母作为头像占位

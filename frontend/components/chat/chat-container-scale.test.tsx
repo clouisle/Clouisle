@@ -14,7 +14,7 @@ globalThis.navigator = window.navigator
 globalThis.HTMLElement = window.HTMLElement
 globalThis.Element = window.Element
 globalThis.Node = window.Node
-globalThis.getComputedStyle = window.getComputedStyle
+globalThis.getComputedStyle = window.getComputedStyle.bind(window)
 globalThis.requestAnimationFrame = ((cb: FrameRequestCallback) => setTimeout(() => cb(0), 0)) as typeof requestAnimationFrame
 ;(globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true
 globalThis.ResizeObserver = class {
@@ -24,7 +24,7 @@ globalThis.ResizeObserver = class {
 } as unknown as typeof ResizeObserver
 
 mock.module('@/lib/i18n', () => ({
-  useTranslations: () => (key: string, values?: Record<string, unknown>) => `${key}:${values?.ordinal ?? ''}`,
+  useTranslations: () => (key: string, values?: Record<string, string | number>) => `${key}:${values?.ordinal ?? ''}`,
 }))
 mock.module('lucide-react', () => ({
   ArrowDown: () => <svg data-icon="arrow-down" />,

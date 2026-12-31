@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, mock, test } from 'bun:test'
 import React from 'react'
-import { act, create, type ReactTestRenderer } from '@/test-utils/rtl-renderer'
+import { act, create, type ReactTestRenderer } from '../../../../test-utils/rtl-renderer'
 
 const platformTeamsApi = {
   getTeam: mock(),
@@ -134,7 +134,7 @@ describe('TeamDetailDialog', () => {
     platformTeamsApi.getTeam.mockReturnValue(new Promise((resolve) => { resolveTeam = resolve }))
     let renderer: ReactTestRenderer
 
-    await act(() => { renderer = create(<TeamDetailDialog open onOpenChange={() => {}} teamId="team-1" />) })
+    act(() => { renderer = create(<TeamDetailDialog open onOpenChange={() => {}} teamId="team-1" />) })
     expect(renderer!.root.findAllByProps({ 'data-skeleton': true }).length).toBeGreaterThan(0)
 
     await act(async () => { resolveTeam(team); await Promise.resolve(); await Promise.resolve() })
@@ -191,8 +191,8 @@ describe('TeamDetailDialog', () => {
     expect(button(renderer, 'Ada').findAllByProps({ 'data-icon': 'Check' })).toHaveLength(1)
 
     const searchInput = renderer.root.findByType('input')
-    await act(() => { searchInput.props.onChange({ target: { value: 'a' } }) })
-    await act(() => { searchInput.props.onChange({ target: { value: 'grace' } }) })
+    act(() => { searchInput.props.onChange({ target: { value: 'a' } }) })
+    act(() => { searchInput.props.onChange({ target: { value: 'grace' } }) })
 
     await act(async () => { resolveFresh({ items: [otherUser] }); await Promise.resolve() })
     expect(text(renderer)).toContain('Grace')

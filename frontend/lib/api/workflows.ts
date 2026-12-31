@@ -727,7 +727,7 @@ export const workflowsApi = {
       }
     }
     
-    connect()
+    void connect()
     
     // 返回关闭函数
     return () => {

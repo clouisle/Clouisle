@@ -237,7 +237,7 @@ export default function WorkflowMonitorPage() {
   }, [workflowId, period, user, currentTeam, isUserLoading, isTeamLoading, router])
 
   React.useEffect(() => {
-    fetchData()
+    void fetchData()
   }, [fetchData])
 
   if (isLoading || !workflow || !stats) {

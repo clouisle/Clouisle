@@ -19,6 +19,7 @@ let refIndex = 0
 let activeTab = ''
 let lastBlobParts: unknown[] = []
 let createdUrl = ''
+let revokeObjectURL = mock(() => {})
 let appendedLink: { href?: string; download?: string; clicked?: boolean } | null = null
 // The window.setTimeout mock stores callbacks by id instead of firing them, so
 // debounce delay and cancellation are observable; tests flush them explicitly.
@@ -147,7 +148,7 @@ mock.module('react', () => ({
 }))
 mock.module('@/lib/i18n', () => ({
   useLocale: () => 'en',
-  useTranslations: () => (key: string, values?: Record<string, unknown>) => values ? `${key}:${values.error}` : key,
+  useTranslations: () => (key: string, values?: Record<string, string | number>) => values ? `${key}:${values.error}` : key,
 }))
 mock.module('@/lib/theme', () => ({ useTheme: () => ({ resolvedTheme: 'dark' }) }))
 mock.module('lucide-react', () => ({
@@ -217,7 +218,8 @@ beforeEach(() => {
   globalThis.navigator = { clipboard: { writeText } } as Navigator
   globalThis.Blob = TestBlob as typeof Blob
   globalThis.URL.createObjectURL = mock(() => createdUrl)
-  globalThis.URL.revokeObjectURL = mock(() => {})
+  revokeObjectURL = mock(() => {})
+  globalThis.URL.revokeObjectURL = revokeObjectURL
   globalThis.document = {
     body: {
       appendChild: (link: { href?: string; download?: string; clicked?: boolean }) => { appendedLink = link },
@@ -307,7 +309,7 @@ test('downloads with language extension and revokes object url', () => {
 
   expect(lastBlobParts).toEqual(['print("hi")'])
   expect(appendedLink).toMatchObject({ href: createdUrl, download: 'code.py', clicked: true })
-  expect(URL.revokeObjectURL).toHaveBeenCalledWith(createdUrl)
+  expect(revokeObjectURL).toHaveBeenCalledWith(createdUrl)
 })
 
 test('wraps svg and css previews in runnable documents', () => {
