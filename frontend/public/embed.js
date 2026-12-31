@@ -165,8 +165,9 @@
 
     btn.addEventListener('click', toggle);
 
-    // Listen for close message from iframe
+    // Listen for close message from the embedded iframe only.
     window.addEventListener('message', function (e) {
+      if (e.source !== iframe.contentWindow || e.origin !== origin) return;
       if (e.data && e.data.type === 'clouisle:close') {
         isOpen = false;
         iframe.classList.add('hidden');
