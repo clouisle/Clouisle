@@ -152,6 +152,12 @@ from .bot_activity import (
     BotActivityStatus,
     BotActivityTargetType,
 )
+from .bot_scheduled_event import (
+    BotScheduledDelivery,
+    BotScheduledEvent,
+    BotScheduledEventStatus,
+    BotScheduleKind,
+)
 from .observability import (
     ObservabilityRun,
     ObservabilityAlertRule,
@@ -334,6 +340,10 @@ __all__ = [
     "BotActivityCallbackStatus",
     "ACTIVE_BOT_ACTIVITY_STATUSES",
     "TERMINAL_BOT_ACTIVITY_STATUSES",
+    "BotScheduledDelivery",
+    "BotScheduledEvent",
+    "BotScheduledEventStatus",
+    "BotScheduleKind",
     "ObservabilityRun",
     "ObservabilityAlertRule",
     "ObservabilityAlertEvent",

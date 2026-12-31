@@ -1216,11 +1216,21 @@ async def get_agent_tools(
             from app.services.colsland_bot_coordinator_tools import (
                 get_coordinator_tools_openai,
             )
+            from app.services.colsland_bot_kb import build_colsland_bot_kb_tools
+            from app.services.colsland_bot_tools import (
+                build_colsland_bot_l1_builtin_tools,
+            )
 
             for coord_tool in get_coordinator_tools_openai():
                 append_openai_tool(coord_tool)
-            # L1 Coordinator stays strictly ultra-slim: return immediately so
-            # asset, media, sandbox, or readback tools never leak into L1.
+            for fast_builtin in build_colsland_bot_l1_builtin_tools():
+                append_openai_tool(fast_builtin)
+            for bot_kb_tool in await build_colsland_bot_kb_tools(
+                agent, user_id=user_id
+            ):
+                append_openai_tool(bot_kb_tool)
+            # L1 Coordinator stays strictly free of heavy/stateful tools: return
+            # immediately so asset, media, sandbox, or platform tools never leak in.
             return openai_tools
         else:
             from app.services.colsland_bot_kb import build_colsland_bot_kb_tools
@@ -2544,8 +2554,10 @@ async def get_run_snapshot(
     """Return a durable visible projection with its event cursor."""
     from app.services.agent_run_snapshot import (
         durable_snapshot_floor,
+        filter_projection_visibility,
         live_run_snapshot,
     )
+    from app.services.agent_run_stream import _resolve_excluded_sse_event_types
 
     current_user, api_key = _split_run_auth(auth_result)
     await deps.check_api_key_agent_access(api_key, agent_id)
@@ -2556,6 +2568,8 @@ async def get_run_snapshot(
         projection["through_sequence"] = through_sequence
     projection_through = int(projection.get("through_sequence") or 0)
     projection["through_sequence"] = projection_through
+    hidden_event_types = await _resolve_excluded_sse_event_types(run_id)
+    projection = filter_projection_visibility(projection, hidden_event_types)
     return success(
         data={
             **projection,
@@ -2581,9 +2595,21 @@ async def get_run_events(
     current_user, api_key = _split_run_auth(auth_result)
     await deps.check_api_key_agent_access(api_key, agent_id)
     await _load_owned_run(agent_id, run_id, current_user, api_key=api_key)
-    from app.services.agent_run_stream import AgentRunStream
+    from app.services.agent_run_stream import (
+        AgentRunStream,
+        _resolve_excluded_sse_event_types,
+    )
 
-    events = await AgentRunStream(run_id).get_events(after_sequence, limit)
+    hidden_event_types = await _resolve_excluded_sse_event_types(run_id)
+    stream = AgentRunStream(run_id)
+    if hidden_event_types:
+        events = await stream.get_events(
+            after_sequence,
+            limit,
+            excluded_event_types=hidden_event_types,
+        )
+    else:
+        events = await stream.get_events(after_sequence, limit)
     return success(data=[RunEventOut(**event) for event in events])
 
 

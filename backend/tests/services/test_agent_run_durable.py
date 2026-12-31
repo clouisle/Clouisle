@@ -602,6 +602,7 @@ async def test_submit_user_answers_persists_one_result_and_is_idempotent(
     monkeypatch, fake_redis
 ):
     run = _waiting_run()
+    run.worker_payload["bot_dispatch_generation"] = run.worker_generation - 1
     message_create = AsyncMock()
     monkeypatch.setattr(agent_run_store, "in_transaction", lambda: _Transaction())
     monkeypatch.setattr(
@@ -620,6 +621,7 @@ async def test_submit_user_answers_persists_one_result_and_is_idempotent(
     assert submitted is run
     assert run.status == AgentRunStatus.QUEUED
     assert run.pending_tool_call_id is None
+    assert "bot_dispatch_generation" not in run.worker_payload
     assert run.worker_payload["history_override"][-1] == {
         "role": "tool",
         "content": '{"answers": {"target": "cloud", "note": "ship it"}}',

@@ -6,7 +6,7 @@ from datetime import date, datetime
 from typing import Any, Literal, Optional
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 DEFAULT_PROJECT_ROLE = "editor"
 
@@ -679,6 +679,10 @@ class BotActivityOut(BaseModel):
     batch_id: Optional[UUID] = None
     callback_status: str
     pending_interaction: Optional[dict[str, Any]] = None
+    parent_activity_id: Optional[UUID] = None
+    mediation_state: str = "none"
+    auto_answer_count: int = 0
+    mediation_history: list[dict[str, Any]] = Field(default_factory=list)
     created_at: Optional[datetime] = None
     started_at: Optional[datetime] = None
     finished_at: Optional[datetime] = None
@@ -704,3 +708,56 @@ class BotActivitySteerIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     instruction: str = Field(min_length=1, max_length=4000)
+
+
+class BotScheduledEventCreateIn(BaseModel):
+    """Create a one-shot or recurring proactive Bot scheduled event."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    conversation_id: Optional[UUID] = None
+    title: str = Field(min_length=1, max_length=200)
+    schedule_kind: Literal["once", "cron"] = "once"
+    run_at: Optional[datetime] = None
+    cron_expr: Optional[str] = Field(default=None, max_length=120)
+    timezone: Optional[str] = Field(default=None, max_length=64)
+    event_type: Literal["proactive.reminder", "proactive.task"] = "proactive.reminder"
+    content: Optional[str] = Field(default=None, max_length=4000)
+    instruction: Optional[str] = Field(default=None, max_length=4000)
+    max_runs: Optional[int] = Field(default=None, ge=1)
+    idempotency_key: Optional[str] = Field(default=None, max_length=128)
+
+    @field_validator("idempotency_key", mode="after")
+    @classmethod
+    def _normalize_idempotency_key(cls, value: Optional[str]) -> Optional[str]:
+        if value is None:
+            return None
+        return value.strip() or None
+
+
+class BotScheduledEventOut(BaseModel):
+    """Serialized durable Bot scheduled event."""
+
+    id: UUID
+    user_id: UUID
+    bot_conversation_id: UUID
+    schedule_kind: str
+    run_at: Optional[datetime] = None
+    cron_expr: Optional[str] = None
+    timezone: str
+    event_type: str
+    title: str
+    payload: dict[str, Any] = Field(default_factory=dict)
+    status: str
+    next_run_at: Optional[datetime] = None
+    last_run_at: Optional[datetime] = None
+    run_count: int = 0
+    max_runs: Optional[int] = None
+    created_at: Optional[datetime] = None
+    updated_at: Optional[datetime] = None
+
+
+class BotScheduledEventListOut(BaseModel):
+    """List of durable Bot scheduled events."""
+
+    items: list[BotScheduledEventOut] = Field(default_factory=list)

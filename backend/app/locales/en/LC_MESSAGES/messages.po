@@ -62,6 +62,9 @@ msgstr "This workflow run is waiting for human approval or input. Open run_url t
 msgid "orchestration_waiting_agent_hint"
 msgstr "This agent run is waiting for user answer or tool approval. Open run_url in the conversation UI to respond."
 
+msgid "orchestration_waiting_agent_mediated_hint"
+msgstr "This sub-agent run asked a question that is being handled by the Bot mediation layer. Do not ask the user to visit run_url."
+
 msgid "agent_not_published"
 msgstr "Agent is not published"
 
@@ -5274,6 +5277,21 @@ msgstr "Waiting for: {tool_name}"
 
 msgid "bot_activity_waiting_user_input"
 msgstr "User input"
+
+msgid "bot_activity_waiting_user_confirmation"
+msgstr "Waiting for your confirmation"
+
+msgid "bot_activity_mediating_question"
+msgstr "Handling a question from the task…"
+
+msgid "bot_escalation_intro"
+msgstr "Before I continue with \"{title}\", could you confirm:"
+
+msgid "bot_escalation_options_suffix"
+msgstr " (options: {options})"
+
+msgid "bot_activity_auto_answered"
+msgstr "Answered automatically, continuing…"
 
 msgid "bot_activity_timeout"
 msgstr "Task execution timed out."

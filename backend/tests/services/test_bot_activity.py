@@ -415,13 +415,18 @@ async def test_l1_coordinator_vs_l2_worker_tools_and_prompt():
         alice = await _create_user("alice")
         _bot, bot_agent = await ensure_colsland_bot(alice)
 
-        # L1 Coordinator (default, is_internal_worker=False) exposes ONLY slim tools.
+        # L1 Coordinator (default, is_internal_worker=False) exposes coordinator + fast lookup tools only.
         l1_tools = await chat_api.get_agent_tools(bot_agent, user_id=alice.id)
         l1_names = {t["function"]["name"] for t in l1_tools}
         assert COORDINATOR_TOOL_NAMES.issubset(l1_names)
-        assert "web_search" not in l1_names
+        assert "web_search" in l1_names
+        assert "fetch_webpage" not in l1_names
+        assert "get_current_time" in l1_names
         assert "bash" not in l1_names
-        assert "list_knowledge_bases" not in l1_names
+        assert "write" not in l1_names
+        assert "artifact" not in l1_names
+        assert "platform_list_teams" not in l1_names
+        assert "ask_user" not in l1_names
 
         # L2 Worker (is_internal_worker=True) keeps full toolset.
         l2_tools = await chat_api.get_agent_tools(
@@ -471,8 +476,8 @@ async def test_l1_coordinator_vs_l2_worker_tools_and_prompt():
             is_bot_coordinator=True,
         )
         assert "云海" in l1_zh_prompt
-        assert "你的名字是" in l1_zh_prompt
-        assert "云海" in l2_zh_prompt
+        assert 'Your name is "云海"' in l1_zh_prompt
+        assert 'Your name is "云海"' in l2_zh_prompt
         assert 'Your name is "云海"' in l1_en_prompt
 
         regular_agent = SimpleNamespace(
@@ -1011,10 +1016,17 @@ async def test_bot_activity_migration_sqlite_and_postgres():
         msg_cols = [
             {"name": "id"},
         ]
+        activity_cols = [
+            {"name": "id"},
+        ]
         queries: list[str] = []
 
         async def _query_dict(sql: str):
-            return conv_cols if "conversations" in sql else msg_cols
+            if "conversations" in sql:
+                return conv_cols
+            if "bot_activities" in sql:
+                return activity_cols
+            return msg_cols
 
         async def _query(sql: str):
             queries.append(sql)
@@ -1034,6 +1046,21 @@ async def test_bot_activity_migration_sqlite_and_postgres():
         assert any('"origin"' in q for q in queries)
         assert any("linked_activity_id" in q for q in queries)
         assert any("linked_activity_refs" in q for q in queries)
+        assert any("parent_activity_id" in q for q in queries)
+        assert any("mediation_state" in q for q in queries)
+        assert any("auto_answer_count" in q for q in queries)
+        assert any("last_mediated_tool_call_id" in q for q in queries)
+        assert any("mediation_history" in q for q in queries)
+        assert any("mediation_lease_until" in q for q in queries)
+        assert any(
+            "CREATE TABLE IF NOT EXISTS bot_scheduled_events" in q for q in queries
+        )
+        assert any(
+            "CREATE TABLE IF NOT EXISTS bot_scheduled_events" in q
+            and "REFERENCES users(id) ON DELETE CASCADE" in q
+            and "REFERENCES conversations(id) ON DELETE CASCADE" in q
+            for q in queries
+        )
         # Redundant duplicate index is skipped because Message.linked_activity_id has index=True.
         assert not any("idx_messages_linked_activity_id" in q for q in queries)
 
@@ -1045,6 +1072,16 @@ async def test_bot_activity_migration_sqlite_and_postgres():
                 {"name": "origin"},
                 {"name": "linked_activity_id"},
                 {"name": "linked_activity_refs"},
+            ]
+        )
+        activity_cols.extend(
+            [
+                {"name": "parent_activity_id"},
+                {"name": "mediation_state"},
+                {"name": "auto_answer_count"},
+                {"name": "last_mediated_tool_call_id"},
+                {"name": "mediation_history"},
+                {"name": "mediation_lease_until"},
             ]
         )
         with patch(
@@ -1074,8 +1111,9 @@ async def test_bot_activity_migration_sqlite_and_postgres():
         async def _pg_query(sql: str):
             if "information_schema.tables" in sql:
                 return (
-                    3,
+                    4,
                     [
+                        {"table_name": "users"},
                         {"table_name": "conversations"},
                         {"table_name": "messages"},
                         {"table_name": "bot_activities"},
@@ -1110,7 +1148,21 @@ async def test_bot_activity_migration_sqlite_and_postgres():
             ) as mock_idx,
         ):
             await init_bot_activity_schema()
-        assert mock_exec.await_count == 6
+        migration_sql = [call.args[1] for call in mock_exec.await_args_list]
+        assert any(
+            "ADD COLUMN IF NOT EXISTS mediation_lease_until" in sql
+            for sql in migration_sql
+        )
+        assert any(
+            "CREATE TABLE IF NOT EXISTS bot_scheduled_deliveries" in sql
+            for sql in migration_sql
+        )
+        assert any(
+            "CREATE TABLE IF NOT EXISTS bot_scheduled_events" in sql
+            and "REFERENCES users(id) ON DELETE CASCADE" in sql
+            and "REFERENCES conversations(id) ON DELETE CASCADE" in sql
+            for sql in migration_sql
+        )
         idx_names = [call.args[1] for call in mock_idx.await_args_list]
         assert "idx_conversations_internal_worker" in idx_names
         assert index_built
@@ -1121,13 +1173,43 @@ async def test_bot_activity_migration_sqlite_and_postgres():
         assert "CREATE TRIGGER" not in script
         assert "CREATE OR REPLACE FUNCTION" not in script
 
+        # Fresh PostgreSQL DB before Tortoise.generate_schemas(): no tables exist yet.
+        async def _pg_query_empty(sql: str):
+            if "information_schema.tables" in sql:
+                return (0, [])
+            return (0, [])
+
+        fake_pg_empty = SimpleNamespace(
+            capabilities=SimpleNamespace(dialect="postgres"),
+            execute_query=AsyncMock(side_effect=_pg_query_empty),
+            execute_script=AsyncMock(),
+        )
+        with (
+            patch(
+                "app.core.bot_activity_migration.Tortoise.get_connection",
+                return_value=fake_pg_empty,
+            ),
+            patch(
+                "app.core.bot_activity_migration.execute_startup_migration_query",
+                new=AsyncMock(),
+            ) as mock_empty_exec,
+            patch(
+                "app.core.bot_activity_migration.ensure_concurrent_index",
+                new=AsyncMock(),
+            ) as mock_empty_idx,
+        ):
+            await init_bot_activity_schema()
+        mock_empty_exec.assert_not_awaited()
+        mock_empty_idx.assert_not_awaited()
+
         # Fresh DB already has model unique_together constraint/index on
         # (user_id, idempotency_key): skip creating a duplicate partial index.
         async def _pg_query_existing_unique(sql: str):
             if "information_schema.tables" in sql:
                 return (
-                    3,
+                    4,
                     [
+                        {"table_name": "users"},
                         {"table_name": "conversations"},
                         {"table_name": "messages"},
                         {"table_name": "bot_activities"},
@@ -1223,8 +1305,11 @@ async def test_coordinator_tools_extra_branches():
     )
     from app.schemas.response import BusinessError, ResponseCode
 
-    assert "实时调度规范" in build_coordinator_system_instruction("zh-CN")
-    assert "Real-Time Coordination Rules" in build_coordinator_system_instruction("en")
+    zh_prompt = build_coordinator_system_instruction("zh-CN")
+    en_prompt = build_coordinator_system_instruction("en")
+    assert zh_prompt == en_prompt
+    assert "Personal Assistant & Execution Rules" in en_prompt
+    assert "Proactive Scheduling & Reminders" in en_prompt
     assert (
         "派发后台任务"
         in get_coordinator_tool_display_names("zh")[COORDINATOR_DISPATCH_TOOL]
@@ -1884,6 +1969,28 @@ async def test_bot_activity_service_remaining_branches():
         )
         assert "成功 1，失败 1" in batch_msg
 
+        # The wire contract must still be consumable by a pre-event-bus worker.
+        from app.tasks.bot_activity import deliver_bot_activity_callback_task
+
+        assert deliver_bot_activity_callback_task.name == (
+            "app.tasks.bot_activity.deliver_bot_activity_callback"
+        )
+        with (
+            patch.object(deliver_bot_activity_callback_task, "apply_async") as publish,
+            patch(
+                "app.tasks.bot_activity.process_bot_event_task.apply_async"
+            ) as new_publish,
+        ):
+            await svc._enqueue_callback(act_live)
+            publish.assert_called_once_with(
+                kwargs={
+                    "bot_conversation_id": str(act_live.bot_conversation_id),
+                    "batch_id": None,
+                },
+                queue="bot_callback",
+            )
+            new_publish.assert_not_called()
+
         # _enqueue_callback falls back inline when apply_async raises
         with (
             patch(
@@ -2041,6 +2148,378 @@ async def test_bot_activity_service_remaining_branches():
         assert swept[7].status == BotActivityStatus.FAILED
         assert swept[7].error_message == "Task failed to start before timeout."
         assert swept[7].progress_summary is None
+    finally:
+        await Tortoise.close_connections()
+
+
+@pytest.mark.anyio
+async def test_sweep_redispatches_stale_pending_workflow_activity():
+    from app.models.workflow import (
+        RunStatus,
+        TriggerType,
+        Workflow,
+        WorkflowRun,
+        WorkflowStatus,
+    )
+    from app.services import bot_activity as svc
+
+    await _init_db()
+    try:
+        alice = await User.create(
+            id=uuid4(),
+            username="sweep_wf",
+            email="sweep_wf@example.com",
+            hashed_password="x",
+            is_active=True,
+            is_superuser=True,
+            locale="zh",
+        )
+        _, bot_agent = await ensure_colsland_bot(alice)
+        conv = await Conversation.create(
+            id=uuid4(),
+            agent_id=bot_agent.id,
+            user_id=alice.id,
+            title="Primary",
+            is_internal_worker=False,
+        )
+        team = await Team.create(id=uuid4(), name="SweepWFTeam")
+        workflow = await Workflow.create(
+            id=uuid4(),
+            name="PendingWF",
+            team=team,
+            created_by=alice,
+            status=WorkflowStatus.PUBLISHED,
+        )
+        old_run = await WorkflowRun.create(
+            id=uuid4(),
+            workflow=workflow,
+            trigger_type=TriggerType.MANUAL,
+            status=RunStatus.PENDING,
+            triggered_by=alice,
+            inputs={"input": "run"},
+        )
+        fresh_run = await WorkflowRun.create(
+            id=uuid4(),
+            workflow=workflow,
+            trigger_type=TriggerType.MANUAL,
+            status=RunStatus.PENDING,
+            triggered_by=alice,
+            inputs={"input": "fresh"},
+        )
+        old_ts = now_utc() - timedelta(seconds=600)
+        old_activity = await BotActivity.create(
+            id=uuid4(),
+            user_id=alice.id,
+            bot_conversation_id=conv.id,
+            target_type=BotActivityTargetType.WORKFLOW,
+            target_id=workflow.id,
+            underlying_run_type="workflow_run",
+            underlying_run_id=old_run.id,
+            status=BotActivityStatus.RUNNING,
+            kind=BotActivityKind.WORKFLOW,
+            title="Stale workflow",
+        )
+        await BotActivity.filter(id=old_activity.id).update(updated_at=old_ts)
+        fresh_activity = await BotActivity.create(
+            id=uuid4(),
+            user_id=alice.id,
+            bot_conversation_id=conv.id,
+            target_type=BotActivityTargetType.WORKFLOW,
+            target_id=workflow.id,
+            underlying_run_type="workflow_run",
+            underlying_run_id=fresh_run.id,
+            status=BotActivityStatus.RUNNING,
+            kind=BotActivityKind.WORKFLOW,
+            title="Fresh workflow",
+        )
+        with (
+            patch("app.tasks.workflow.run_workflow_task.delay") as publish_run,
+            patch.object(svc, "publish_bot_activity_event", new=AsyncMock()),
+        ):
+            reconciled = await svc.sweep_lost_bot_activities(max_age_seconds=180)
+        assert reconciled == 0
+        publish_run.assert_called_once_with(
+            run_id=str(old_run.id),
+            workflow_id=str(workflow.id),
+            inputs={"input": "run"},
+            user_id=str(alice.id),
+            team_id=str(team.id),
+        )
+        await fresh_activity.refresh_from_db()
+        assert fresh_activity.status == BotActivityStatus.RUNNING
+
+        # An immediate second sweep must not redispatch again because the
+        # first redispatch refreshed updated_at/heartbeat_at.
+        with (
+            patch("app.tasks.workflow.run_workflow_task.delay") as publish_run_again,
+            patch.object(svc, "publish_bot_activity_event", new=AsyncMock()),
+        ):
+            await svc.sweep_lost_bot_activities(max_age_seconds=180)
+        publish_run_again.assert_not_called()
+        await old_activity.refresh_from_db()
+        assert old_activity.heartbeat_at is not None
+
+        # Once the throttle cutoff passes again, stale work is redispatched.
+        await BotActivity.filter(id=old_activity.id).update(updated_at=old_ts)
+        with (
+            patch("app.tasks.workflow.run_workflow_task.delay") as publish_run_later,
+            patch.object(svc, "publish_bot_activity_event", new=AsyncMock()),
+        ):
+            await svc.sweep_lost_bot_activities(max_age_seconds=180)
+        publish_run_later.assert_called_once_with(
+            run_id=str(old_run.id),
+            workflow_id=str(workflow.id),
+            inputs={"input": "run"},
+            user_id=str(alice.id),
+            team_id=str(team.id),
+        )
+    finally:
+        await Tortoise.close_connections()
+
+
+@pytest.mark.anyio
+async def test_cancel_cascade_runs_on_terminal_sync_and_repeat_cancel():
+    from app.services import bot_activity as svc
+
+    await _init_db()
+    try:
+        alice = await _create_user("cascade_alice")
+        _, bot_agent = await ensure_colsland_bot(alice)
+        conv = await Conversation.create(
+            id=uuid4(),
+            agent_id=bot_agent.id,
+            user_id=alice.id,
+            title="Primary",
+            is_internal_worker=False,
+        )
+        worker_conv = await Conversation.create(
+            id=uuid4(),
+            agent_id=bot_agent.id,
+            user_id=alice.id,
+            title="Worker",
+            is_internal_worker=True,
+        )
+        parent_run = await AgentRun.create(
+            id=uuid4(),
+            agent=bot_agent,
+            conversation=worker_conv,
+            user=alice,
+            mode=AgentRunMode.SEND,
+            status=AgentRunStatus.RUNNING,
+        )
+        parent = await BotActivity.create(
+            id=uuid4(),
+            user_id=alice.id,
+            bot_conversation_id=conv.id,
+            worker_conversation_id=worker_conv.id,
+            underlying_run_type="agent_run",
+            underlying_run_id=parent_run.id,
+            status=BotActivityStatus.RUNNING,
+            kind=BotActivityKind.TASK,
+            title="Parent task",
+        )
+        child_run = await AgentRun.create(
+            id=uuid4(),
+            agent=bot_agent,
+            conversation=worker_conv,
+            user=alice,
+            mode=AgentRunMode.SEND,
+            status=AgentRunStatus.RUNNING,
+        )
+        child = await BotActivity.create(
+            id=uuid4(),
+            user_id=alice.id,
+            bot_conversation_id=conv.id,
+            worker_conversation_id=worker_conv.id,
+            parent_activity_id=parent.id,
+            underlying_run_type="agent_run",
+            underlying_run_id=child_run.id,
+            status=BotActivityStatus.RUNNING,
+            kind=BotActivityKind.TASK,
+            title="Child task",
+        )
+        enqueue_stop = AsyncMock()
+        with (
+            patch("app.services.agent_run_store.enqueue_input", new=enqueue_stop),
+            patch("app.services.audit_log.AuditLogService.log", new=AsyncMock()),
+            patch.object(svc, "publish_bot_activity_event", new=AsyncMock()),
+        ):
+            synced = await svc.sync_bot_activity_terminal(
+                parent_run.id,
+                status=BotActivityStatus.CANCELLED,
+            )
+        assert synced is not None
+        assert synced.status == BotActivityStatus.CANCELLED
+        child = await BotActivity.get(id=child.id)
+        assert child.status == BotActivityStatus.CANCELLED
+        assert child.callback_status == BotActivityCallbackStatus.SUPPRESSED
+        enqueue_stop.assert_awaited_once_with(
+            run_id=child_run.id,
+            kind=AgentRunInputKind.STOP,
+            content=None,
+        )
+
+        active_child = await BotActivity.create(
+            id=uuid4(),
+            user_id=alice.id,
+            bot_conversation_id=conv.id,
+            parent_activity_id=parent.id,
+            status=BotActivityStatus.QUEUED,
+            kind=BotActivityKind.TASK,
+            title="Late child task",
+        )
+        with (
+            patch("app.services.audit_log.AuditLogService.log", new=AsyncMock()),
+            patch.object(svc, "publish_bot_activity_event", new=AsyncMock()),
+        ):
+            repeat = await cancel_bot_activity(activity_id=parent.id, user=alice)
+        assert repeat.status == BotActivityStatus.CANCELLED
+        active_child = await BotActivity.get(id=active_child.id)
+        assert active_child.status == BotActivityStatus.CANCELLED
+
+        # Cascade failures are logged and never escape terminal sync/cancel.
+        failing_child = await BotActivity.create(
+            id=uuid4(),
+            user_id=alice.id,
+            bot_conversation_id=conv.id,
+            parent_activity_id=parent.id,
+            status=BotActivityStatus.RUNNING,
+            kind=BotActivityKind.TASK,
+            title="Failing cascade child",
+        )
+        with patch.object(
+            svc, "cancel_bot_activity", side_effect=RuntimeError("child cancel down")
+        ):
+            await svc._cascade_cancel_active_children(parent, alice)
+        with patch.object(
+            svc.BotActivity, "filter", side_effect=RuntimeError("lookup down")
+        ):
+            await svc._cascade_cancel_active_children(parent, alice)
+        failing_child = await BotActivity.get(id=failing_child.id)
+        assert failing_child.status == BotActivityStatus.RUNNING
+
+        # A cancelled child whose underlying run is still non-terminal must be
+        # retried when parent cancellation runs again.
+        stranded_run = await AgentRun.create(
+            agent=bot_agent,
+            conversation=worker_conv,
+            user=alice,
+            mode=AgentRunMode.SEND,
+            status=AgentRunStatus.WAITING,
+            pending_tool_name="ask_user",
+            pending_tool_call_id="tc-stranded",
+        )
+        stranded_child = await BotActivity.create(
+            id=uuid4(),
+            user_id=alice.id,
+            bot_conversation_id=conv.id,
+            parent_activity_id=parent.id,
+            underlying_run_type="agent_run",
+            underlying_run_id=stranded_run.id,
+            status=BotActivityStatus.CANCELLED,
+            kind=BotActivityKind.AGENT,
+            title="Stranded cancelled child",
+        )
+        with (
+            patch("app.services.audit_log.AuditLogService.log", new=AsyncMock()),
+            patch.object(svc, "publish_bot_activity_event", new=AsyncMock()),
+        ):
+            await cancel_bot_activity(activity_id=parent.id, user=alice)
+        refreshed_run = await AgentRun.get(id=stranded_run.id)
+        assert refreshed_run.status == AgentRunStatus.STOPPED
+        assert (
+            await BotActivity.get(id=stranded_child.id)
+        ).status == BotActivityStatus.CANCELLED
+
+        # Repeating again skips cancelled children whose underlying run is now terminal.
+        with (
+            patch("app.services.audit_log.AuditLogService.log", new=AsyncMock()),
+            patch.object(svc, "publish_bot_activity_event", new=AsyncMock()),
+        ):
+            await cancel_bot_activity(activity_id=parent.id, user=alice)
+        assert (await AgentRun.get(id=stranded_run.id)).status == AgentRunStatus.STOPPED
+    finally:
+        await Tortoise.close_connections()
+
+
+@pytest.mark.anyio
+async def test_proactive_injector_recovers_alerts_on_retry():
+    from app.services import bot_activity as svc
+
+    await _init_db()
+    try:
+        alice = await _create_user("proactive_retry_alice")
+        _, bot_agent = await ensure_colsland_bot(alice)
+        conv = await Conversation.create(
+            id=uuid4(),
+            agent_id=bot_agent.id,
+            user_id=alice.id,
+            title="Primary",
+            is_internal_worker=False,
+        )
+        msg_id = uuid4()
+        send_mock = AsyncMock(side_effect=[RuntimeError("notif down"), None])
+        publish_mock = AsyncMock()
+        with (
+            patch.object(svc, "publish_bot_activity_event", publish_mock),
+            patch(
+                "app.services.auto_notification.AutoNotificationService.send",
+                send_mock,
+            ),
+        ):
+            with pytest.raises(RuntimeError, match="notif down"):
+                await svc.BotTimelineInjector.inject_message(
+                    bot_conversation_id=conv.id,
+                    user_id=alice.id,
+                    content="Standup in 5 minutes",
+                    origin="proactive",
+                    message_id=msg_id,
+                    notify_title="Standup reminder",
+                    notify_content="Standup in 5 minutes",
+                )
+            reused = await svc.BotTimelineInjector.inject_message(
+                bot_conversation_id=conv.id,
+                user_id=alice.id,
+                content="Standup in 5 minutes",
+                origin="proactive",
+                message_id=msg_id,
+                notify_title="Standup reminder",
+                notify_content="Standup in 5 minutes",
+            )
+        assert reused.id == msg_id
+        assert publish_mock.await_count == 2
+        assert send_mock.await_count == 2
+        first_nid = send_mock.await_args_list[0].kwargs["notification_id"]
+        second_nid = send_mock.await_args_list[1].kwargs["notification_id"]
+        assert first_nid == second_nid
+
+        # Reusing a non-proactive message_id does not replay publish/notification effects.
+        cb_id = uuid4()
+        with (
+            patch.object(svc, "publish_bot_activity_event", publish_mock),
+            patch(
+                "app.services.auto_notification.AutoNotificationService.send",
+                AsyncMock(side_effect=RuntimeError("ignored for callback")),
+            ),
+        ):
+            first_cb = await svc.BotTimelineInjector.inject_message(
+                bot_conversation_id=conv.id,
+                user_id=alice.id,
+                content="Task done",
+                origin="task_callback",
+                message_id=cb_id,
+                notify_title="Task done",
+            )
+            reused_cb = await svc.BotTimelineInjector.inject_message(
+                bot_conversation_id=conv.id,
+                user_id=alice.id,
+                content="Task done",
+                origin="task_callback",
+                message_id=cb_id,
+                notify_title="Task done",
+            )
+        assert first_cb.id == reused_cb.id == cb_id
+        assert publish_mock.await_count == 3
     finally:
         await Tortoise.close_connections()
 

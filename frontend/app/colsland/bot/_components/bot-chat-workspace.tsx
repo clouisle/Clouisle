@@ -18,11 +18,9 @@ import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import {
   ApiError,
-  agentsApi,
   parseSSEStream,
   colslandApi,
   uploadApi,
-  type AgentRunAnswerPayload,
   type BotActivity,
   type ChatFileUrl,
   type ColslandBot,
@@ -33,7 +31,7 @@ import { isRunOpenForInteractions } from '@/lib/chat/pending-approval'
 import { useDocumentMetadata } from '@/lib/document-title'
 import { useChat, type ChatImageContent } from '@/hooks/use-chat'
 import { FullPageLoader } from '@/components/full-page-loader'
-import { PendingAskUserForm, type ChatInputFile, type ChatMessage, type ChatPreviewPayload } from '@/components/chat'
+import { PendingAskUserForm, type ChatInputFile, type ChatPreviewPayload } from '@/components/chat'
 import { useAuthenticatedAssetUrl } from '@/components/chat/authenticated-asset'
 import { PendingToolApprovalCard } from '@/components/tool-interactions'
 import { RunInteractionPanel } from '@/components/chat/run-interaction-panel'
@@ -700,49 +698,15 @@ export function BotChatWorkspace() {
       item.pending_interaction?.kind === 'approval' &&
       Boolean(item.pending_interaction.execution_id),
   )
-  const waitingAskUserActivities = waitingActivities.filter(
-    (item) =>
-      item.pending_interaction?.kind === 'ask_user' &&
-      Boolean(item.pending_interaction.run_id) &&
-      Boolean(item.pending_interaction.tool_call_id),
-  )
   const visibleWaitingApprovalActivities = waitingApprovalActivities.filter(
     (item) =>
       item.pending_interaction?.execution_id !== pendingToolApproval?.executionId,
   )
-  const visibleWaitingAskUserActivities = waitingAskUserActivities.filter(
-    (item) => item.pending_interaction?.tool_call_id !== pendingAskUserToolCallId,
-  )
   const hasInteractionCards = Boolean(
     pendingToolApproval ||
       visibleWaitingApprovalActivities.length > 0 ||
-      pendingAskUserToolCallId ||
-      visibleWaitingAskUserActivities.length > 0,
+      pendingAskUserToolCallId,
   )
-
-  const submitWaitingActivityAnswer = async (
-    activity: BotActivity,
-    toolCallId: string,
-    answer: AgentRunAnswerPayload,
-  ) => {
-    const pending = activity.pending_interaction
-    if (!agent?.id || !pending?.run_id) return
-    await agentsApi.postRunAnswer(agent.id, pending.run_id, {
-      tool_call_id: toolCallId,
-      answers: answer.answers,
-      ...(answer.skipped !== undefined ? { skipped: answer.skipped } : {}),
-    })
-    const targetConvId = activity.bot_conversation_id || activeConversationIdRef.current
-    if (!targetConvId) return
-    try {
-      const result = await colslandApi.listActivities(targetConvId)
-      if (activeConversationIdRef.current === targetConvId) {
-        setActivities(result.items ?? [])
-      }
-    } catch {
-      // SSE reconciliation will refresh the activity if the list request fails.
-    }
-  }
 
   const lastMessage = messages[messages.length - 1]
   const hasLastError = Boolean(
@@ -922,8 +886,6 @@ export function BotChatWorkspace() {
                         message={message}
                         isLastAssistant={index === lastAssistantIndex}
                         isStreaming={isStreaming}
-                        activities={activities}
-                        onOpenActivityPanel={openPanel}
                         onEditMessage={handleEditMessage}
                         onRegenerate={handleRegenerate}
                         onSwitchVersion={handleSwitchVersion}
@@ -1007,40 +969,6 @@ export function BotChatWorkspace() {
                   />
                 </div>
               )}
-              {visibleWaitingAskUserActivities.map((activity) => {
-                const pending = activity.pending_interaction
-                const toolCallId = pending?.tool_call_id
-                if (!pending || !toolCallId) return null
-                const askUserMessages: ChatMessage[] = [
-                  {
-                    id: `activity-ask-user-${activity.id}`,
-                    role: 'assistant',
-                    parts: [
-                      {
-                        type: 'tool-call',
-                        toolCallId,
-                        toolName: 'ask_user',
-                        input: pending.tool_input ?? {},
-                        state: 'running',
-                      },
-                    ],
-                  },
-                ]
-                return (
-                  <div
-                    key={`ask-${activity.id}-${toolCallId}`}
-                    className="mx-auto mb-2 w-full max-w-[740px] px-4 sm:px-6"
-                  >
-                    <PendingAskUserForm
-                      messages={askUserMessages}
-                      pendingToolCallId={toolCallId}
-                      onSubmit={(submittedToolCallId, answer) =>
-                        submitWaitingActivityAnswer(activity, submittedToolCallId, answer)
-                      }
-                    />
-                  </div>
-                )
-              })}
               {!hasInteractionCards && pendingRunInputs && pendingRunInputs.length > 0 && (
                 <div className="mx-auto mb-2 w-full max-w-[740px] px-4 sm:px-6">
                   <div className="flex items-center gap-2 rounded-full bg-[#f2f2f3] px-3.5 py-1.5 text-xs text-muted-foreground dark:bg-muted">

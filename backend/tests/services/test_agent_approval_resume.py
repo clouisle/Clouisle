@@ -178,6 +178,9 @@ async def test_ready_approval_queues_marker_then_worker_result_replaces_it(monke
         team, agent, conversation = await _team_and_agent(user)
         tool = await _allow_tool(team)
         run = await _waiting_run(agent, conversation, user)
+        # A pre-upgrade worker may persist the consumed marker when it parks.
+        run.worker_payload["bot_dispatch_generation"] = run.worker_generation - 1
+        await run.save(update_fields=["worker_payload"])
         execution = await _execution(tool=tool, actor=user, team=team, run=run)
         assert execution.status == ToolExecutionStatus.READY
 
@@ -185,6 +188,7 @@ async def test_ready_approval_queues_marker_then_worker_result_replaces_it(monke
         assert queued is not None
         assert queued.status == AgentRunStatus.QUEUED
         assert queued.pending_tool_call_id is None
+        assert "bot_dispatch_generation" not in queued.worker_payload
         marker = queued.worker_payload["resume_tool_approval"]
         assert marker["execution_id"] == str(execution.id)
         assert marker["tool_call_id"] == "call-1"

@@ -89,6 +89,18 @@ function ActivityIcon({ kind }: { kind: BotActivityItem['kind'] }) {
   return <Wrench className="size-4.5" aria-hidden="true" />
 }
 
+const MEDIATION_REASON_KEYS: Record<string, string> = {
+  max_auto_answers_reached: 'activityMediationReasonMaxAutoAnswers',
+  high_risk_or_sensitive_question: 'activityMediationReasonHighRiskOrSensitive',
+  invalid_json_decision: 'activityMediationReasonInvalidJsonDecision',
+  invalid_auto_answer_payload: 'activityMediationReasonInvalidAutoAnswerPayload',
+  mediation_error_or_timeout: 'activityMediationReasonMediationErrorOrTimeout',
+  invalid_decision_shape: 'activityMediationReasonInvalidDecisionShape',
+  unknown_decision_action: 'activityMediationReasonUnknownDecisionAction',
+  invalid_questions_or_user: 'activityMediationReasonInvalidQuestionsOrUser',
+  low_confidence_or_needs_user: 'activityMediationReasonLowConfidenceOrNeedsUser',
+}
+
 export function BotRightPanel({
   bot,
   botDisplayName,
@@ -815,6 +827,62 @@ export function BotRightPanel({
                   </div>
                 </div>
               )}
+              {selectedActivity.mediation_history &&
+                selectedActivity.mediation_history.length > 0 && (
+                  <div className="space-y-1.5" data-testid="bot-activity-mediation-log">
+                    <p className="text-xs font-medium text-muted-foreground">
+                      {t('activityMediationLog')}
+                    </p>
+                    <div className="max-h-48 space-y-2 overflow-y-auto rounded-xl bg-muted/40 p-3">
+                      {selectedActivity.mediation_history.map((entry, idx) => {
+                        const actionLabel =
+                          entry.action === 'auto_answer'
+                            ? t('activityMediationAutoAnswered')
+                            : entry.action === 'escalate'
+                              ? t('activityMediationEscalated')
+                              : entry.action === 'human_skip'
+                                ? t('activityMediationHumanSkipped')
+                                : t('activityMediationHumanAnswered')
+                        const answerValues = entry.answers
+                          ? Object.values(entry.answers)
+                              .filter((v) => v !== null && v !== undefined)
+                              .map((v) =>
+                                Array.isArray(v)
+                                  ? v.map((item) => String(item)).join(', ')
+                                  : typeof v === 'object'
+                                    ? JSON.stringify(v)
+                                    : String(v),
+                              )
+                              .filter(Boolean)
+                              .join(', ')
+                          : ''
+                        return (
+                          <div
+                            key={`${entry.tool_call_id ?? idx}-${entry.created_at ?? idx}`}
+                            className="space-y-0.5 text-xs"
+                          >
+                            <p className="font-medium text-foreground">{actionLabel}</p>
+                            {entry.questions && entry.questions.length > 0 && (
+                              <p className="text-muted-foreground">
+                                {entry.questions.map((q) => q.question).join(' / ')}
+                              </p>
+                            )}
+                            {answerValues && (
+                              <p className="text-foreground/90">{answerValues}</p>
+                            )}
+                            {entry.reason && (
+                              <p className="text-muted-foreground">
+                                {Object.hasOwn(MEDIATION_REASON_KEYS, entry.reason)
+                                  ? t(MEDIATION_REASON_KEYS[entry.reason])
+                                  : entry.reason}
+                              </p>
+                            )}
+                          </div>
+                        )
+                      })}
+                    </div>
+                  </div>
+                )}
             </div>
           )}
           <DialogFooter>

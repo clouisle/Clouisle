@@ -466,6 +466,7 @@ async def test_activate_branch_dedups_version_groups_keeping_newest():
         round_id=new_round,
         round_role=branching.MessageRoundRole.ASSISTANT_FINAL,
     )
+    injected_query = query(all=[])
     round_query = query(all=[])
     active_query = query(all=[v1, old_reply])
     deactivate_query = query(update=1)
@@ -475,7 +476,13 @@ async def test_activate_branch_dedups_version_groups_keeping_newest():
         patch.object(
             branching.Message,
             "filter",
-            side_effect=[round_query, active_query, deactivate_query, activate_query],
+            side_effect=[
+                injected_query,
+                round_query,
+                active_query,
+                deactivate_query,
+                activate_query,
+            ],
         ) as message_filter,
         patch.object(branching.Conversation, "filter", return_value=query(update=1)),
     ):
@@ -486,19 +493,19 @@ async def test_activate_branch_dedups_version_groups_keeping_newest():
         )
 
     # v1 + old_reply (active before) are deactivated.
-    assert set(message_filter.call_args_list[2].kwargs["id__in"]) == {
+    assert set(message_filter.call_args_list[3].kwargs["id__in"]) == {
         v1.id,
         old_reply.id,
     }
     deactivate_query.update.assert_awaited_once_with(is_active=False)
     # Only the newest version (v2) and its reply are activated.
-    assert set(message_filter.call_args_list[3].kwargs["id__in"]) == {
+    assert set(message_filter.call_args_list[4].kwargs["id__in"]) == {
         v2.id,
         new_reply.id,
     }
     activate_query.update.assert_awaited_once_with(is_active=True)
     # The round-steps query only covers the kept assistant-final round.
-    assert message_filter.call_args_list[0].kwargs["round_id__in"] == [new_round]
+    assert message_filter.call_args_list[1].kwargs["round_id__in"] == [new_round]
 
 
 @pytest.mark.anyio
@@ -518,6 +525,7 @@ async def test_activate_branch_persists_canonical_round_steps_and_deactivates_ot
         is_round_canonical=False,
     )
     stray = message(conversation_id=conversation_id)
+    injected_query = query(all=[])
     round_query = query(all=[round_step])
     active_query = query(all=[plain, round_step, stray])
     deactivate_query = query(update=1)
@@ -527,7 +535,13 @@ async def test_activate_branch_persists_canonical_round_steps_and_deactivates_ot
         patch.object(
             branching.Message,
             "filter",
-            side_effect=[round_query, active_query, deactivate_query, activate_query],
+            side_effect=[
+                injected_query,
+                round_query,
+                active_query,
+                deactivate_query,
+                activate_query,
+            ],
         ) as message_filter,
         patch.object(branching.Conversation, "filter", return_value=query(update=1)),
     ):
@@ -535,7 +549,7 @@ async def test_activate_branch_persists_canonical_round_steps_and_deactivates_ot
             conversation_id, [plain, canonical], using_db=db
         )
 
-    assert message_filter.call_args_list[:2] == [
+    assert message_filter.call_args_list[1:3] == [
         call(
             conversation_id=conversation_id,
             round_id__in=[round_id],
@@ -546,9 +560,9 @@ async def test_activate_branch_persists_canonical_round_steps_and_deactivates_ot
     active_query.only.assert_called_once_with("id")
     # Only the stray message is deactivated (it was active but is not in the
     # new path); only the canonical message is activated.
-    assert set(message_filter.call_args_list[2].kwargs["id__in"]) == {stray.id}
+    assert set(message_filter.call_args_list[3].kwargs["id__in"]) == {stray.id}
     deactivate_query.update.assert_awaited_once_with(is_active=False)
-    assert set(message_filter.call_args_list[3].kwargs["id__in"]) == {canonical.id}
+    assert set(message_filter.call_args_list[4].kwargs["id__in"]) == {canonical.id}
     activate_query.update.assert_awaited_once_with(is_active=True)
     round_query.using_db.assert_called_once_with(db)
 
@@ -610,19 +624,25 @@ async def test_activate_branch_noop_when_state_unchanged():
         conversation_id=conversation_id,
         round_role=branching.MessageRoundRole.ASSISTANT_FINAL,
     )
+    injected_query = query(all=[])
     active_query = query(all=[canonical])
 
     with patch.object(
         branching.Message,
         "filter",
-        side_effect=[active_query],
+        side_effect=[injected_query, active_query],
     ) as message_filter:
         await branching.activate_conversation_branch(
             conversation_id, [canonical], using_db=db
         )
 
-    message_filter.assert_called_once()
-    assert message_filter.call_args_list[0] == call(
+    assert message_filter.call_count == 2
+    assert message_filter.call_args_list[0].kwargs["origin__in"] == [
+        "task_callback",
+        "task_question",
+        "proactive",
+    ]
+    assert message_filter.call_args_list[1] == call(
         conversation_id=conversation_id, is_active=True
     )
 
@@ -662,6 +682,7 @@ async def test_activate_branch_excludes_user_message_round_steps():
         round_role=MessageRoundRole.ASSISTANT_FINAL,
     )
     old_reply = message(conversation_id=conversation_id)
+    injected_query = query(all=[])
     steps_query = query(all=[])
     active_query = query(all=[user_msg, old_reply])
     deactivate_query = query(update=1)
@@ -683,7 +704,13 @@ async def test_activate_branch_excludes_user_message_round_steps():
         patch.object(
             branching.Message,
             "filter",
-            side_effect=[steps_query, active_query, deactivate_query, activate_ids],
+            side_effect=[
+                injected_query,
+                steps_query,
+                active_query,
+                deactivate_query,
+                activate_ids,
+            ],
         ) as message_filter,
         patch.object(branching.Conversation, "filter", return_value=lock_query),
         patch.object(branching, "in_transaction", return_value=_Transaction()),
@@ -694,7 +721,7 @@ async def test_activate_branch_excludes_user_message_round_steps():
 
     # round_steps query must only include the assistant-final round,
     # NOT the user message's round (which shares the old reply's tool steps)
-    round_steps_call = message_filter.call_args_list[0]
+    round_steps_call = message_filter.call_args_list[1]
     assert round_steps_call.kwargs["round_id__in"] == [new_round]
     assert user_round not in round_steps_call.kwargs["round_id__in"]
 
@@ -809,6 +836,7 @@ async def test_canonical_path_newest_by_root_superseding_branches():
         round_role="assistant_final",
     )
 
+    injected_query = query(all=[])
     steps_query = query(all=[])
     active_query = query(all=[])
     deact_query = query(update=None)
@@ -819,7 +847,13 @@ async def test_canonical_path_newest_by_root_superseding_branches():
         patch.object(
             branching.Message,
             "filter",
-            side_effect=[steps_query, active_query, deact_query, act_query],
+            side_effect=[
+                injected_query,
+                steps_query,
+                active_query,
+                deact_query,
+                act_query,
+            ],
         ) as message_filter,
         patch.object(branching.Conversation, "filter", return_value=query(update=1)),
     ):
@@ -827,4 +861,130 @@ async def test_canonical_path_newest_by_root_superseding_branches():
             conv_id, [m_v2, m_v1], using_db=conn
         )
     # Verify m_v2 was kept and m_v1 was dropped
-    assert message_filter.call_args_list[0].kwargs["round_id__in"] == [round2]
+    assert message_filter.call_args_list[1].kwargs["round_id__in"] == [round2]
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("origin", ["task_callback", "task_question", "proactive"])
+async def test_activate_branch_preserves_injected_child_for_each_origin(origin):
+    conversation_id = uuid4()
+    db = MagicMock()
+    canonical = message(conversation_id=conversation_id)
+    injected = message(
+        conversation_id=conversation_id,
+        branch_parent_id=canonical.id,
+        origin=origin,
+    )
+    injected_query = query(all=[injected])
+    tail_query = query(all=[])
+    active_query = query(all=[canonical])
+    activate_query = query(update=1)
+
+    with (
+        patch.object(
+            branching.Message,
+            "filter",
+            side_effect=[injected_query, tail_query, active_query, activate_query],
+        ) as message_filter,
+        patch.object(branching.Conversation, "filter", return_value=query(update=1)),
+    ):
+        await branching.activate_conversation_branch(
+            conversation_id, [canonical], using_db=db
+        )
+
+    assert message_filter.call_args_list[0] == call(
+        conversation_id=conversation_id,
+        is_round_canonical=True,
+        origin__in=["task_callback", "task_question", "proactive"],
+        branch_parent_id__in=[canonical.id],
+    )
+    assert message_filter.call_args_list[1] == call(
+        conversation_id=conversation_id,
+        is_round_canonical=True,
+        origin__in=["task_callback", "task_question", "proactive"],
+        branch_parent_id__in=[injected.id],
+    )
+    assert set(message_filter.call_args_list[3].kwargs["id__in"]) == {injected.id}
+    activate_query.update.assert_awaited_once_with(is_active=True)
+    injected_query.using_db.assert_called_once_with(db)
+    tail_query.using_db.assert_called_once_with(db)
+
+
+@pytest.mark.anyio
+async def test_activate_branch_preserves_recursive_injected_chain_excludes_sibling():
+    conversation_id = uuid4()
+    db = MagicMock()
+    root = message(conversation_id=conversation_id)
+    child = message(conversation_id=conversation_id, branch_parent_id=root.id)
+    sibling = message(conversation_id=conversation_id, branch_parent_id=child.id)
+    injected_one = message(
+        conversation_id=conversation_id,
+        branch_parent_id=child.id,
+        origin="task_callback",
+    )
+    injected_two = message(
+        conversation_id=conversation_id,
+        branch_parent_id=injected_one.id,
+        origin="task_question",
+    )
+    injected_three = message(
+        conversation_id=conversation_id,
+        branch_parent_id=injected_two.id,
+        origin="proactive",
+    )
+    hop_one = query(all=[injected_one])
+    hop_two = query(all=[injected_two])
+    hop_three = query(all=[injected_three])
+    hop_end = query(all=[])
+    active_query = query(all=[root, child, sibling, injected_one, injected_two])
+    deactivate_query = query(update=1)
+    activate_query = query(update=1)
+
+    with (
+        patch.object(
+            branching.Message,
+            "filter",
+            side_effect=[
+                hop_one,
+                hop_two,
+                hop_three,
+                hop_end,
+                active_query,
+                deactivate_query,
+                activate_query,
+            ],
+        ) as message_filter,
+        patch.object(branching.Conversation, "filter", return_value=query(update=1)),
+    ):
+        await branching.activate_conversation_branch(
+            conversation_id, [root, child], using_db=db
+        )
+
+    expected_origin_filter = {
+        "conversation_id": conversation_id,
+        "is_round_canonical": True,
+        "origin__in": ["task_callback", "task_question", "proactive"],
+    }
+    assert message_filter.call_args_list[1:4] == [
+        call(**expected_origin_filter, branch_parent_id__in=[injected_one.id]),
+        call(**expected_origin_filter, branch_parent_id__in=[injected_two.id]),
+        call(**expected_origin_filter, branch_parent_id__in=[injected_three.id]),
+    ]
+    first_call = message_filter.call_args_list[0]
+    assert first_call.kwargs == {
+        **expected_origin_filter,
+        "branch_parent_id__in": first_call.kwargs["branch_parent_id__in"],
+    }
+    assert set(first_call.kwargs["branch_parent_id__in"]) == {root.id, child.id}
+    # The non-injected sibling is deactivated; the recursive injected chain is
+    # preserved in both the active set and the activation update.
+    assert message_filter.call_args_list[5].kwargs["id__in"] == [sibling.id]
+    deactivate_query.update.assert_awaited_once_with(is_active=False)
+    assert set(message_filter.call_args_list[6].kwargs["id__in"]) == {
+        injected_three.id,
+    }
+    activate_query.update.assert_awaited_once_with(is_active=True)
+    hop_one.using_db.assert_called_once_with(db)
+    hop_two.using_db.assert_called_once_with(db)
+    hop_three.using_db.assert_called_once_with(db)
+    hop_end.using_db.assert_called_once_with(db)

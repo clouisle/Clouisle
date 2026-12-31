@@ -15,7 +15,11 @@ from app.models.user import Team, User
 from app.services import agent_run_stream
 
 
-async def _database():
+async def _database(
+    *,
+    is_colsland_bot: bool = False,
+    is_internal_worker: bool = False,
+):
     await Tortoise.init(
         db_url="sqlite://:memory:",
         modules={"models": ["app.models"]},
@@ -28,11 +32,17 @@ async def _database():
         hashed_password="x",
     )
     team = await Team.create(id=uuid4(), name=f"event_{uuid4().hex[:8]}")
-    agent = await Agent.create(id=uuid4(), team_id=team.id, name="event-agent")
+    agent = await Agent.create(
+        id=uuid4(),
+        team_id=team.id,
+        name="event-agent",
+        is_colsland_bot=is_colsland_bot,
+    )
     conversation = await Conversation.create(
         id=uuid4(),
         agent_id=agent.id,
         user_id=user.id,
+        is_internal_worker=is_internal_worker,
     )
     return await AgentRun.create(
         id=uuid4(),
@@ -413,6 +423,191 @@ async def test_subscribe_degrades_when_pubsub_setup_fails(monkeypatch):
             event async for event in agent_run_stream.AgentRunStream(run.id).subscribe()
         ]
         assert [event["type"] for event in events] == ["run_end"]
+    finally:
+        await Tortoise.close_connections()
+
+
+_TRACE_EVENTS = [
+    ("run_start", {"status": "running"}),
+    ("reasoning_start", {}),
+    ("reasoning_delta", {"delta": "secret thought"}),
+    ("reasoning_end", {}),
+    ("tool_call", {"tool_call_id": "call-1", "name": "lookup"}),
+    ("tool_result", {"tool_call_id": "call-1", "result": "secret"}),
+    ("tool_progress", {"tool_call_id": "call-1", "message": "working"}),
+    ("content_delta", {"delta": "visible answer"}),
+]
+
+
+async def _publish_trace_events(monkeypatch, run):
+    async def no_redis():
+        raise ConnectionError("redis unavailable")
+
+    monkeypatch.setattr(agent_run_stream, "get_redis", no_redis)
+    stream = agent_run_stream.AgentRunStream(run.id, run.worker_generation)
+    for event_type, payload in _TRACE_EVENTS:
+        await stream.publish(event_type, payload)
+    await AgentRun.filter(id=run.id).update(status=AgentRunStatus.COMPLETED)
+    await stream.publish("run_end", {"status": "completed"})
+
+
+async def _sse_event_types(run_id):
+    chunks = [chunk async for chunk in agent_run_stream.sse_events(run_id)]
+    return [
+        line.removeprefix("event: ")
+        for chunk in chunks
+        for line in chunk.splitlines()
+        if line.startswith("event: ")
+    ]
+
+
+def _run_route_stubs(monkeypatch, run):
+    from unittest.mock import AsyncMock
+
+    from app.api.v1.endpoints import chat
+
+    monkeypatch.setattr(chat.deps, "check_api_key_agent_access", AsyncMock())
+    monkeypatch.setattr(chat, "_load_owned_run", AsyncMock(return_value=run))
+    return chat
+
+
+@pytest.mark.asyncio
+async def test_foreground_bot_hides_trace_events_and_snapshot_parts(monkeypatch):
+    from app.services import agent_run_snapshot as snapshots
+
+    run = await _database(is_colsland_bot=True)
+    try:
+        await _publish_trace_events(monkeypatch, run)
+        assert await _sse_event_types(run.id) == [
+            "run_start",
+            "content_delta",
+            "run_end",
+        ]
+
+        user = await User.get(id=run.user_id)
+        chat = _run_route_stubs(monkeypatch, run)
+        events_result = await chat.get_run_events(
+            run.agent_id, run.id, auth_result=(user, None), limit=200
+        )
+        assert [event.type for event in events_result["data"]] == [
+            "run_start",
+            "content_delta",
+            "run_end",
+        ]
+
+        updated = await AgentRun.get(id=run.id)
+        await AgentRun.filter(id=run.id).update(
+            active_projection={
+                "through_sequence": updated.stream_sequence,
+                "message_id": None,
+                "text": "visible answer",
+                "reasoning": "secret thought",
+                "parts": [
+                    {"type": "text", "text": "visible answer"},
+                    {"type": "reasoning", "text": "secret thought", "state": "done"},
+                    {"type": "tool_call", "payload": {"name": "lookup"}},
+                    {"type": "tool_result", "payload": {"result": "secret"}},
+                    {"type": "tool_progress", "payload": {"message": "working"}},
+                    {"type": "rag_context", "payload": {"documents": ["doc"]}},
+                ],
+            }
+        )
+        monkeypatch.setattr(snapshots, "_projection_reader", None)
+        snapshot = await chat.get_run_snapshot(
+            run.agent_id, run.id, auth_result=(user, None)
+        )
+        data = snapshot["data"]
+        assert data["text"] == "visible answer"
+        assert "reasoning" not in data
+        assert [part["type"] for part in data["parts"]] == ["text", "rag_context"]
+        assert data["parts"][1]["payload"] == {"documents": ["doc"]}
+    finally:
+        await Tortoise.close_connections()
+
+
+@pytest.mark.asyncio
+async def test_foreground_bot_pagination_skips_hidden_event_types(monkeypatch):
+    run = await _database(is_colsland_bot=True)
+    try:
+        await _publish_trace_events(monkeypatch, run)
+        user = await User.get(id=run.user_id)
+        chat = _run_route_stubs(monkeypatch, run)
+
+        first_page = await chat.get_run_events(
+            run.agent_id, run.id, auth_result=(user, None), limit=2
+        )
+        assert [event.type for event in first_page["data"]] == [
+            "run_start",
+            "content_delta",
+        ]
+        last_sequence = first_page["data"][-1].sequence
+
+        second_page = await chat.get_run_events(
+            run.agent_id,
+            run.id,
+            after_sequence=last_sequence,
+            auth_result=(user, None),
+            limit=2,
+        )
+        assert [event.type for event in second_page["data"]] == ["run_end"]
+        assert second_page["data"][0].sequence > last_sequence
+    finally:
+        await Tortoise.close_connections()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("is_colsland_bot", "is_internal_worker"),
+    [(False, False), (True, True)],
+)
+async def test_regular_and_internal_worker_runs_keep_trace_events(
+    monkeypatch, is_colsland_bot, is_internal_worker
+):
+    from app.services import agent_run_snapshot as snapshots
+
+    run = await _database(
+        is_colsland_bot=is_colsland_bot,
+        is_internal_worker=is_internal_worker,
+    )
+    try:
+        await _publish_trace_events(monkeypatch, run)
+        assert (
+            await agent_run_stream._resolve_excluded_sse_event_types(run.id)
+            == frozenset()
+        )
+        expected_types = [*[event_type for event_type, _ in _TRACE_EVENTS], "run_end"]
+        assert await _sse_event_types(run.id) == expected_types
+
+        user = await User.get(id=run.user_id)
+        chat = _run_route_stubs(monkeypatch, run)
+        events_result = await chat.get_run_events(
+            run.agent_id, run.id, auth_result=(user, None), limit=200
+        )
+        assert [event.type for event in events_result["data"]] == expected_types
+
+        updated = await AgentRun.get(id=run.id)
+        await AgentRun.filter(id=run.id).update(
+            active_projection={
+                "through_sequence": updated.stream_sequence,
+                "text": "visible answer",
+                "reasoning": "visible thought",
+                "parts": [
+                    {"type": "text", "text": "visible answer"},
+                    {"type": "reasoning", "text": "visible thought", "state": "done"},
+                    {"type": "tool_progress", "payload": {"message": "working"}},
+                ],
+            }
+        )
+        monkeypatch.setattr(snapshots, "_projection_reader", None)
+        snapshot = await chat.get_run_snapshot(
+            run.agent_id, run.id, auth_result=(user, None)
+        )
+        assert snapshot["data"]["reasoning"] == "visible thought"
+        assert [part["type"] for part in snapshot["data"]["parts"]] == [
+            "text",
+            "reasoning",
+            "tool_progress",
+        ]
     finally:
         await Tortoise.close_connections()
 

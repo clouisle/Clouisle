@@ -1687,13 +1687,20 @@ async def run_agent_round(payload: dict[str, Any]) -> dict[str, Any]:
         return {"status": run.status.value}
     if run.status in (AgentRunStatus.WAITING, AgentRunStatus.COMPLETING):
         return {"status": run.status.value}
-    if run.status == AgentRunStatus.QUEUED:
+    dispatch_generation = payload.pop("bot_dispatch_generation", None)
+    if dispatch_generation is not None:
+        if run.status != AgentRunStatus.QUEUED:
+            return {"status": run.status.value}
+        run = await agent_run_store.claim_queued_run(
+            run.id, expected_generation=dispatch_generation
+        )
+    elif run.status == AgentRunStatus.QUEUED:
         run = await agent_run_store.claim_queued_run(run.id)
-        if run is None:
-            current = await agent_run_store.get_run(UUID(payload["run_id"]))
-            if current is None:
-                raise LookupError("run not found")
-            return {"status": current.status.value}
+    if run is None:
+        current = await agent_run_store.get_run(UUID(payload["run_id"]))
+        if current is None:
+            raise LookupError("run not found")
+        return {"status": current.status.value}
     stream = AgentRunStream(run.id)
     stream.worker_generation = getattr(run, "worker_generation", 0)
     if (
@@ -1872,6 +1879,7 @@ async def run_agent_round(payload: dict[str, Any]) -> dict[str, Any]:
     publisher_task: asyncio.Task[None] | None = None
     canonical_message_id: UUID | None = None
     deferred_resume_run: AgentRun | None = None
+    deferred_bot_waiting_detail: str | None = None
     sandbox_session_id: str | None = None
     sandbox_round_id: str | None = None
     checkpoint_attempted = False
@@ -2565,21 +2573,29 @@ async def run_agent_round(payload: dict[str, Any]) -> dict[str, Any]:
                 round_id=run.active_round_id,
                 message_id=run.canonical_message_id,
             )
-            pending_label = run.pending_tool_name or t(
-                "bot_activity_waiting_user_input", lang=worker_locale
+            is_ask_user_wait = str(run.pending_tool_name or "") == "ask_user"
+            pending_label = (
+                t("bot_activity_waiting_user_input", lang=worker_locale)
+                if is_ask_user_wait or not run.pending_tool_name
+                else run.pending_tool_name
             )
-            await sync_bot_activity_waiting(
-                run.id,
-                is_approval=(
-                    str(run.pending_tool_name or "") != "ask_user"
-                    and bool(run.pending_tool_name)
-                ),
-                detail=t(
+            waiting_detail = (
+                t("bot_activity_mediating_question", lang=worker_locale)
+                if is_ask_user_wait
+                else t(
                     "bot_activity_waiting_detail",
                     lang=worker_locale,
                     tool_name=pending_label,
-                ),
+                )
             )
+            if is_ask_user_wait:
+                deferred_bot_waiting_detail = waiting_detail
+            else:
+                await sync_bot_activity_waiting(
+                    run.id,
+                    is_approval=bool(run.pending_tool_name),
+                    detail=waiting_detail,
+                )
             return {
                 "status": AgentRunStatus.WAITING.value,
                 "tool_call_id": pending_tool_call_id,
@@ -2820,6 +2836,10 @@ async def run_agent_round(payload: dict[str, Any]) -> dict[str, Any]:
                     await publisher_task
             finally:
                 await agent_run_store.release_run_lock(run.id, conversation.id)
+                if deferred_bot_waiting_detail is not None:
+                    await sync_bot_activity_waiting(
+                        run.id, is_approval=False, detail=deferred_bot_waiting_detail
+                    )
                 if deferred_resume_run is not None:
                     try:
                         payload = deferred_resume_run.worker_payload

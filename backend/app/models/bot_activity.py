@@ -169,6 +169,28 @@ class BotActivity(models.Model):
     worker_generation = fields.BigIntField(default=0)
     heartbeat_at = fields.DatetimeField(null=True)
 
+    parent_activity_id = fields.UUIDField(
+        null=True,
+        index=True,
+        description="Optional parent BotActivity when spawned via platform_call_agent",
+    )
+    mediation_state = fields.CharField(
+        max_length=32,
+        default="none",
+        description="ask_user mediation state: none, mediating, auto_answered, escalated",
+    )
+    auto_answer_count = fields.IntField(
+        default=0,
+        description="Number of ask_user prompts automatically answered by the Bot",
+    )
+    last_mediated_tool_call_id = fields.CharField(
+        max_length=128,
+        null=True,
+        description="Idempotency key for the last ask_user tool_call_id mediated",
+    )
+    mediation_lease_until = fields.DatetimeField(null=True)
+    mediation_history: list[dict] = fields.JSONField(default=list)  # type: ignore[assignment]
+
     created_at = fields.DatetimeField(auto_now_add=True)
     started_at = fields.DatetimeField(null=True)
     finished_at = fields.DatetimeField(null=True)

@@ -102,6 +102,71 @@ async def init_bot_activity_schema() -> None:
                     'ALTER TABLE messages ADD COLUMN "linked_activity_refs" TEXT'
                 )
                 logger.info("Added messages.linked_activity_refs")
+
+        activity_cols = await connection.execute_query_dict(
+            'PRAGMA table_info("bot_activities")'
+        )
+        if activity_cols:
+            names = {row["name"] for row in activity_cols}
+            if "parent_activity_id" not in names:
+                await connection.execute_query(
+                    'ALTER TABLE bot_activities ADD COLUMN "parent_activity_id" CHAR(36)'
+                )
+                logger.info("Added bot_activities.parent_activity_id")
+            if "mediation_state" not in names:
+                await connection.execute_query(
+                    'ALTER TABLE bot_activities ADD COLUMN "mediation_state" '
+                    "VARCHAR(32) NOT NULL DEFAULT 'none'"
+                )
+                logger.info("Added bot_activities.mediation_state")
+            if "auto_answer_count" not in names:
+                await connection.execute_query(
+                    'ALTER TABLE bot_activities ADD COLUMN "auto_answer_count" '
+                    "INTEGER NOT NULL DEFAULT 0"
+                )
+                logger.info("Added bot_activities.auto_answer_count")
+            if "last_mediated_tool_call_id" not in names:
+                await connection.execute_query(
+                    "ALTER TABLE bot_activities ADD COLUMN "
+                    '"last_mediated_tool_call_id" VARCHAR(128)'
+                )
+                logger.info("Added bot_activities.last_mediated_tool_call_id")
+            if "mediation_lease_until" not in names:
+                await connection.execute_query(
+                    "ALTER TABLE bot_activities ADD COLUMN mediation_lease_until TIMESTAMP"
+                )
+            if "mediation_history" not in names:
+                await connection.execute_query(
+                    'ALTER TABLE bot_activities ADD COLUMN "mediation_history" '
+                    "TEXT NOT NULL DEFAULT '[]'"
+                )
+                logger.info("Added bot_activities.mediation_history")
+            await connection.execute_query(
+                """
+                CREATE TABLE IF NOT EXISTS bot_scheduled_events (
+                    id CHAR(36) PRIMARY KEY,
+                    user_id CHAR(36) NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                    bot_conversation_id CHAR(36) NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+                    schedule_kind VARCHAR(16) NOT NULL DEFAULT 'once',
+                    run_at TIMESTAMP,
+                    cron_expr VARCHAR(120),
+                    timezone VARCHAR(64) NOT NULL DEFAULT 'UTC',
+                    event_type VARCHAR(64) NOT NULL DEFAULT 'proactive.reminder',
+                    title VARCHAR(200) NOT NULL,
+                    payload TEXT NOT NULL DEFAULT '{}',
+                    status VARCHAR(16) NOT NULL DEFAULT 'active',
+                    next_run_at TIMESTAMP,
+                    last_run_at TIMESTAMP,
+                    run_count INTEGER NOT NULL DEFAULT 0,
+                    max_runs INTEGER,
+                    idempotency_key VARCHAR(128),
+                    created_at TIMESTAMP NOT NULL,
+                    updated_at TIMESTAMP NOT NULL,
+                    UNIQUE (user_id, idempotency_key)
+                )
+                """
+            )
+            await _ensure_scheduled_deliveries(connection, sqlite=True)
         return
 
     # PostgreSQL: check each table individually so this helper is safe both
@@ -110,7 +175,9 @@ async def init_bot_activity_schema() -> None:
         """
         SELECT table_name FROM information_schema.tables
         WHERE table_schema = current_schema()
-          AND table_name IN ('conversations', 'messages', 'bot_activities')
+          AND table_name IN (
+              'users', 'conversations', 'messages', 'bot_activities', 'bot_scheduled_events'
+          )
         """
     )
     present_tables = {row["table_name"] for row in existing}
@@ -157,6 +224,18 @@ async def init_bot_activity_schema() -> None:
         )
 
     if "bot_activities" in present_tables:
+        await execute_startup_migration_query(
+            connection,
+            """
+            ALTER TABLE IF EXISTS bot_activities
+                ADD COLUMN IF NOT EXISTS parent_activity_id UUID,
+                ADD COLUMN IF NOT EXISTS mediation_state VARCHAR(32) NOT NULL DEFAULT 'none',
+                ADD COLUMN IF NOT EXISTS auto_answer_count INTEGER NOT NULL DEFAULT 0,
+                ADD COLUMN IF NOT EXISTS last_mediated_tool_call_id VARCHAR(128),
+                ADD COLUMN IF NOT EXISTS mediation_history JSONB NOT NULL DEFAULT '[]'::jsonb,
+                ADD COLUMN IF NOT EXISTS mediation_lease_until TIMESTAMPTZ
+            """,
+        )
         # Keep the old constraint until the new one is valid. A concurrent
         # index build can wait on snapshots held by other startup sessions
         # blocked on the bootstrap advisory lock.
@@ -210,6 +289,54 @@ async def init_bot_activity_schema() -> None:
             DROP FUNCTION IF EXISTS clouisle_bot_activity_notify();
             """
         )
+
+    if {"users", "conversations"}.issubset(present_tables):
+        await execute_startup_migration_query(
+            connection,
+            """
+            CREATE TABLE IF NOT EXISTS bot_scheduled_events (
+                id UUID PRIMARY KEY,
+                user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                bot_conversation_id UUID NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+                schedule_kind VARCHAR(16) NOT NULL DEFAULT 'once',
+                run_at TIMESTAMPTZ,
+                cron_expr VARCHAR(120),
+                timezone VARCHAR(64) NOT NULL DEFAULT 'UTC',
+                event_type VARCHAR(64) NOT NULL DEFAULT 'proactive.reminder',
+                title VARCHAR(200) NOT NULL,
+                payload JSONB NOT NULL DEFAULT '{}'::jsonb,
+                status VARCHAR(16) NOT NULL DEFAULT 'active',
+                next_run_at TIMESTAMPTZ,
+                last_run_at TIMESTAMPTZ,
+                run_count INTEGER NOT NULL DEFAULT 0,
+                max_runs INTEGER,
+                idempotency_key VARCHAR(128),
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                CONSTRAINT uq_bot_scheduled_events_user_idempotency
+                    UNIQUE (user_id, idempotency_key)
+            )
+            """,
+        )
+        await _ensure_scheduled_deliveries(connection, sqlite=False)
+
+
+async def _ensure_scheduled_deliveries(connection, *, sqlite: bool) -> None:
+    id_type = "CHAR(36)" if sqlite else "UUID"
+    json_type = "TEXT" if sqlite else "JSONB"
+    datetime_type = "TIMESTAMP" if sqlite else "TIMESTAMPTZ"
+    create_table = f"""
+        CREATE TABLE IF NOT EXISTS bot_scheduled_deliveries (
+            id {id_type} PRIMARY KEY,
+            schedule_id {id_type} NOT NULL REFERENCES bot_scheduled_events(id) ON DELETE CASCADE,
+            event {json_type} NOT NULL,
+            retry_at {datetime_type} NOT NULL
+        )
+        """
+    if sqlite:
+        await connection.execute_query(create_table)
+    else:
+        await execute_startup_migration_query(connection, create_table)
 
 
 __all__ = ["init_bot_activity_schema"]

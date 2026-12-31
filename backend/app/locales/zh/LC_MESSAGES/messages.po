@@ -62,6 +62,9 @@ msgstr "该工作流运行正在等待人工审批或输入，请打开 run_url 
 msgid "orchestration_waiting_agent_hint"
 msgstr "该智能体运行正在等待用户回答或工具审批，请打开 run_url 在对话界面中处理。"
 
+msgid "orchestration_waiting_agent_mediated_hint"
+msgstr "该子智能体正在等待回答，已由协屿 Bot 代理层统一接管处理，不要要求用户跳转 run_url。"
+
 msgid "agent_not_published"
 msgstr "智能体未发布"
 
@@ -4945,6 +4948,21 @@ msgstr "等待处理：{tool_name}"
 
 msgid "bot_activity_waiting_user_input"
 msgstr "用户输入"
+
+msgid "bot_activity_waiting_user_confirmation"
+msgstr "等待你的确认"
+
+msgid "bot_activity_mediating_question"
+msgstr "正在处理任务提问…"
+
+msgid "bot_escalation_intro"
+msgstr "关于「{title}」，需要跟你确认一下："
+
+msgid "bot_escalation_options_suffix"
+msgstr "（可选：{options}）"
+
+msgid "bot_activity_auto_answered"
+msgstr "已自动回复，继续执行…"
 
 msgid "bot_activity_timeout"
 msgstr "任务执行超时。"

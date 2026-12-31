@@ -178,6 +178,37 @@ async def test_durable_snapshot_cursor_matches_structured_parts(monkeypatch):
     assert through == 3
 
 
+def test_filter_projection_visibility_strips_hidden_parts_and_reasoning():
+    from app.services.agent_run_stream import BOT_HIDDEN_SSE_EVENT_TYPES
+
+    assert "tool_progress" in BOT_HIDDEN_SSE_EVENT_TYPES
+    projection = {
+        "through_sequence": 9,
+        "text": "visible",
+        "reasoning": "secret",
+        "parts": [
+            {"type": "text", "text": "visible"},
+            {"type": "reasoning", "text": "secret", "state": "done"},
+            {"type": "tool_call", "payload": {"name": "lookup"}},
+            {"type": "tool_result", "payload": {"result": "secret"}},
+            {"type": "tool_progress", "payload": {"message": "working"}},
+            {"type": "rag_context", "payload": {"documents": ["doc"]}},
+        ],
+    }
+
+    filtered = snapshots.filter_projection_visibility(
+        projection, BOT_HIDDEN_SSE_EVENT_TYPES
+    )
+
+    assert filtered["text"] == "visible"
+    assert "reasoning" not in filtered
+    assert [part["type"] for part in filtered["parts"]] == ["text", "rag_context"]
+    # Filtering must not mutate the live projection owned by the worker.
+    assert projection["reasoning"] == "secret"
+    assert len(projection["parts"]) == 6
+    assert snapshots.filter_projection_visibility(projection, frozenset()) is projection
+
+
 @pytest.mark.asyncio
 async def test_durable_snapshot_without_parts_keeps_cursor(monkeypatch):
     monkeypatch.setattr(

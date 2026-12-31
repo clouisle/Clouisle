@@ -24,6 +24,9 @@ from app.schemas.colsland import (
     BotActivityListOut,
     BotActivityOut,
     BotActivitySteerIn,
+    BotScheduledEventCreateIn,
+    BotScheduledEventListOut,
+    BotScheduledEventOut,
     ColslandBotOut,
     ColslandBotUpdate,
 )
@@ -342,3 +345,92 @@ async def steer_my_bot_activity(
         instruction=body.instruction,
     )
     return success(data=result)
+
+
+@router.get("/schedules", response_model=Response[BotScheduledEventListOut])
+async def list_my_bot_scheduled_events(
+    conversation_id: UUID | None = None,
+    include_inactive: bool = False,
+    current_user: User = Depends(deps.get_current_active_user),
+) -> Any:
+    """List scheduled reminders and recurring tasks owned by the current user."""
+    from app.services.bot_scheduled_events import (
+        list_scheduled_events,
+        serialize_scheduled_event,
+    )
+
+    items = await list_scheduled_events(
+        user_id=current_user.id,
+        bot_conversation_id=conversation_id,
+        include_inactive=include_inactive,
+    )
+    return success(
+        data=BotScheduledEventListOut(
+            items=[
+                BotScheduledEventOut.model_validate(serialize_scheduled_event(item))
+                for item in items
+            ]
+        )
+    )
+
+
+@router.post("/schedules", response_model=Response[BotScheduledEventOut])
+async def create_my_bot_scheduled_event(
+    body: BotScheduledEventCreateIn,
+    current_user: User = Depends(deps.get_current_active_user),
+) -> Any:
+    """Create a one-shot or recurring Bot scheduled event."""
+    from app.services.bot_scheduled_events import (
+        create_scheduled_event,
+        serialize_scheduled_event,
+    )
+    from app.services.colsland_bot import ensure_colsland_bot
+
+    conv_id = body.conversation_id
+    if conv_id is None:
+        _bot, agent = await ensure_colsland_bot(current_user)
+        conv_id = await _latest_conversation_id(agent.id, current_user.id)
+    if conv_id is None:
+        from app.schemas.response import BusinessError, ResponseCode
+
+        raise BusinessError(
+            code=ResponseCode.CONVERSATION_NOT_FOUND,
+            msg_key="conversation_not_found",
+            status_code=404,
+        )
+    item = await create_scheduled_event(
+        user=current_user,
+        bot_conversation_id=conv_id,
+        title=body.title,
+        schedule_kind=body.schedule_kind,
+        run_at=body.run_at,
+        cron_expr=body.cron_expr,
+        timezone=body.timezone,
+        event_type=body.event_type,
+        content=body.content,
+        instruction=body.instruction,
+        max_runs=body.max_runs,
+        idempotency_key=body.idempotency_key,
+    )
+    return success(
+        data=BotScheduledEventOut.model_validate(serialize_scheduled_event(item))
+    )
+
+
+@router.post(
+    "/schedules/{event_id}/cancel", response_model=Response[BotScheduledEventOut]
+)
+async def cancel_my_bot_scheduled_event(
+    event_id: UUID,
+    current_user: User = Depends(deps.get_current_active_user),
+) -> Any:
+    """Cancel a scheduled event owned by the current user."""
+    from app.services.bot_scheduled_events import (
+        cancel_scheduled_event,
+        serialize_scheduled_event,
+    )
+
+    item = await cancel_scheduled_event(event_id=event_id, user=current_user)
+    return success(
+        data=BotScheduledEventOut.model_validate(serialize_scheduled_event(item))
+    )

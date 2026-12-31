@@ -245,10 +245,9 @@ describe('BotMessageTurn', () => {
       onSwitchVersion,
     })
 
-    const traceBtn = container.querySelector('button[aria-expanded="false"]') as HTMLButtonElement
-    act(() => traceBtn.click())
-    expect(container.textContent).toContain('Let me think')
-    expect(container.textContent).toContain('srv/fetch')
+    expect(container.querySelector('button[aria-expanded]')).toBeNull()
+    expect(container.textContent).not.toContain('Let me think')
+    expect(container.textContent).not.toContain('srv/fetch')
     expect(container.textContent).toContain('Oops')
 
     const regenBtn = container.querySelector('button[aria-label="regenerate"]') as HTMLButtonElement
@@ -265,37 +264,7 @@ describe('BotMessageTurn', () => {
     expect(onSwitchVersion).toHaveBeenCalledWith('a1', 2)
   })
 
-  test('renders linked activity cards on user-triggered turns and callback messages', () => {
-    const onOpenActivityPanel = mock(() => {})
-    const activities = [
-      {
-        id: 'act-1',
-        user_id: 'user-1',
-        bot_conversation_id: 'conv-1',
-        source_message_id: 'u-linked',
-        target_type: 'default_worker',
-        status: 'running',
-        kind: 'task',
-        title: 'Research competitors',
-        progress_summary: 'Scanning docs',
-        artifact_refs: [],
-        callback_status: 'pending',
-      },
-      {
-        id: 'act-2',
-        user_id: 'user-1',
-        bot_conversation_id: 'conv-1',
-        target_type: 'default_worker',
-        status: 'completed',
-        kind: 'task',
-        title: 'Summarize findings',
-        result_summary: 'Done',
-        artifact_refs: [],
-        callback_status: 'delivered',
-        card_message_id: 'a-callback',
-      },
-    ] as React.ComponentProps<typeof BotMessageTurn>['activities']
-
+  test('does not render inline activity cards on user or callback messages', () => {
     const userContainer = render({
       message: {
         id: 'u-linked',
@@ -303,14 +272,10 @@ describe('BotMessageTurn', () => {
         createdAt: new Date(),
         parts: [{ type: 'text', text: 'Start the background work' }],
       },
-      activities,
-      onOpenActivityPanel,
     })
-    const userCards = userContainer.querySelectorAll('[data-testid="bot-inline-activity-card"]')
-    expect(userCards).toHaveLength(1)
-    expect(userCards[0]?.textContent).toContain('Research competitors')
-    act(() => (userCards[0] as HTMLButtonElement).click())
-    expect(onOpenActivityPanel).toHaveBeenCalledTimes(1)
+    expect(
+      userContainer.querySelectorAll('[data-testid="bot-inline-activity-card"]'),
+    ).toHaveLength(0)
 
     const assistantContainer = render({
       message: {
@@ -320,14 +285,10 @@ describe('BotMessageTurn', () => {
         metadata: { linkedActivityId: 'act-2' },
         parts: [{ type: 'text', text: 'Task complete.' }],
       },
-      activities,
-      onOpenActivityPanel,
     })
-    const assistantCards = assistantContainer.querySelectorAll(
-      '[data-testid="bot-inline-activity-card"]',
-    )
-    expect(assistantCards).toHaveLength(1)
-    expect(assistantCards[0]?.textContent).toContain('Summarize findings')
+    expect(
+      assistantContainer.querySelectorAll('[data-testid="bot-inline-activity-card"]'),
+    ).toHaveLength(0)
   })
 
   test('renders stopped placeholder when assistant has no content', () => {

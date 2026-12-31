@@ -12,6 +12,14 @@ from app.api.v1.endpoints import workflows as workflows_api
 from app.core.i18n import t
 from app.models.agent import Agent, AgentStatus, Message
 from app.models.agent_run import AgentRun, AgentRunInputKind, AgentRunStatus
+from app.models.bot_activity import (
+    ACTIVE_BOT_ACTIVITY_STATUSES,
+    BotActivity,
+    BotActivityCallbackStatus,
+    BotActivityKind,
+    BotActivityStatus,
+    BotActivityTargetType,
+)
 from app.models.user import User
 from app.models.workflow import (
     PauseRequestStatus,
@@ -416,13 +424,34 @@ async def _serialize_agent_run(
         interaction_kind = pending_input.get("interaction_kind") or (
             "ask_user" if run.pending_tool_name == "ask_user" else "tool_approval"
         )
+        mediated_activity = (
+            await BotActivity.filter(
+                underlying_run_id=run.id,
+                status__in=ACTIVE_BOT_ACTIVITY_STATUSES,
+            ).first()
+            if interaction_kind == "ask_user"
+            else None
+        )
+        mediated_by_bot = mediated_activity is not None
+        escalated = (
+            mediated_by_bot
+            and str(getattr(mediated_activity, "mediation_state", "none") or "none")
+            == "escalated"
+        )
         waiting_detail: dict[str, Any] = {
             "pending_tool_name": run.pending_tool_name,
             "interaction_kind": str(interaction_kind),
-            "requires_human_action": True,
-            "run_url": run_url,
-            "action_hint": t("orchestration_waiting_agent_hint", lang=lang),
+            "requires_human_action": not mediated_by_bot or escalated,
+            "mediated_by_bot": mediated_by_bot,
+            "action_hint": t(
+                "orchestration_waiting_agent_mediated_hint"
+                if mediated_by_bot
+                else "orchestration_waiting_agent_hint",
+                lang=lang,
+            ),
         }
+        if not mediated_by_bot:
+            waiting_detail["run_url"] = run_url
         if pending_input.get("execution_id"):
             waiting_detail["execution_id"] = str(pending_input["execution_id"])
         payload["waiting_detail"] = waiting_detail
@@ -1074,12 +1103,110 @@ async def _exec_call_agent(
             status_code=400,
         )
 
+    runtime = current_tool_identity()
+    parent_activity = (
+        await BotActivity.get_or_none(underlying_run_id=runtime.run_id)
+        if runtime is not None and runtime.run_id is not None
+        else None
+    )
     submission = await submit_chat_run(
         target.id,
         ChatRequest(message=message),
         ctx.user,
         conversation_id=conv_id,
+        defer_dispatch=parent_activity is not None,
     )
+    if parent_activity is not None:
+        from uuid import uuid4
+
+        from tortoise.transactions import in_transaction
+
+        from app.core.timezone import now_utc
+        from app.services.bot_activity import ACTIVE_BOT_ACTIVITY_STATUSES
+
+        run = submission.run
+        now = now_utc()
+        child_activity: BotActivity | None = None
+        parent_cancelled = False
+        try:
+            stamped_payload = {
+                **submission.payload,
+                "bot_dispatch_generation": run.worker_generation,
+            }
+            submission.payload = dict(stamped_payload)
+            run.worker_payload = stamped_payload
+            await run.save(update_fields=["worker_payload"])
+            async with in_transaction() as conn:
+                locked_parent = (
+                    await BotActivity.filter(id=parent_activity.id)
+                    .using_db(conn)
+                    .select_for_update()
+                    .first()
+                )
+                if (
+                    locked_parent is None
+                    or locked_parent.status == BotActivityStatus.CANCELLED
+                ):
+                    parent_cancelled = True
+                else:
+                    child_activity = await BotActivity.create(
+                        id=uuid4(),
+                        user_id=ctx.user.id,
+                        bot_conversation_id=parent_activity.bot_conversation_id,
+                        source_message_id=parent_activity.source_message_id,
+                        parent_activity_id=parent_activity.id,
+                        target_type=BotActivityTargetType.AGENT,
+                        target_id=target.id,
+                        worker_conversation_id=submission.conversation_id,
+                        underlying_run_type="agent_run",
+                        underlying_run_id=submission.run_id,
+                        status=BotActivityStatus.QUEUED,
+                        kind=BotActivityKind.AGENT,
+                        title=_truncate_text(target.name, 200) or "Sub-agent task",
+                        instruction_summary=_truncate_text(message, 500),
+                        callback_status=BotActivityCallbackStatus.SUPPRESSED,
+                        heartbeat_at=now,
+                        using_db=conn,
+                    )
+            if parent_cancelled:
+                stopped = await transition_run_if_status(
+                    run,
+                    AgentRunStatus.QUEUED,
+                    AgentRunStatus.STOPPED,
+                )
+                return json.dumps(
+                    await _serialize_agent_run(
+                        stopped or run, lang=_user_lang(ctx.user)
+                    ),
+                    ensure_ascii=False,
+                )
+            await submission.dispatch()
+        except Exception as exc:
+            failed_at = now_utc()
+            from app.services.agent_run_errors import (
+                build_error_detail,
+                friendly_enqueue_error,
+            )
+
+            transitioned = await transition_run_if_status(
+                run,
+                AgentRunStatus.QUEUED,
+                AgentRunStatus.FAILED,
+                error_code="enqueue_failed",
+                error_message=friendly_enqueue_error(locale=_user_lang(ctx.user)),
+                error_detail=build_error_detail(exc),
+            )
+            if child_activity is not None and transitioned is not None:
+                await BotActivity.filter(
+                    id=child_activity.id,
+                    status__in=ACTIVE_BOT_ACTIVITY_STATUSES,
+                ).update(
+                    status=BotActivityStatus.FAILED,
+                    error_message=_truncate_text(str(exc), 500),
+                    finished_at=failed_at,
+                    updated_at=failed_at,
+                )
+            raise
     await AuditLogService.log(
         user=ctx.user,
         action="call_agent",

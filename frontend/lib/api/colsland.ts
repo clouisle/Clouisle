@@ -68,8 +68,20 @@ export interface BotActivityArtifactRef {
   size?: number
 }
 
+export interface BotActivityMediationEntry {
+  tool_call_id?: string
+  source: 'bot_proxy' | 'human' | string
+  action: 'auto_answer' | 'escalate' | 'human_answer' | 'human_skip' | string
+  reason?: string
+  confidence?: number
+  questions?: Array<{ id: string; question: string }>
+  answers?: Record<string, unknown>
+  created_at?: string
+}
+
 export interface BotActivityPendingInteraction {
   kind: 'approval' | 'ask_user' | 'workflow_pause'
+  agent_id?: string | null
   run_id: string
   workflow_id?: string | null
   worker_conversation_id?: string | null
@@ -78,6 +90,7 @@ export interface BotActivityPendingInteraction {
   tool_input?: Record<string, unknown> | null
   approval_id?: string | null
   execution_id?: string | null
+  mediation_state?: string | null
 }
 
 export interface BotActivity {
@@ -102,6 +115,10 @@ export interface BotActivity {
   batch_id?: string | null
   callback_status: 'pending' | 'coalescing' | 'delivered' | 'suppressed'
   pending_interaction?: BotActivityPendingInteraction | null
+  parent_activity_id?: string | null
+  mediation_state?: string | null
+  auto_answer_count?: number
+  mediation_history?: BotActivityMediationEntry[]
   created_at?: string | null
   started_at?: string | null
   finished_at?: string | null
@@ -123,6 +140,50 @@ export interface BotActivityWorkerMessage {
 
 export interface BotActivityDetail extends BotActivity {
   worker_messages: BotActivityWorkerMessage[]
+}
+
+export type BotScheduleKind = 'once' | 'cron'
+
+export type BotScheduledEventStatus = 'active' | 'paused' | 'completed' | 'cancelled'
+
+export type BotScheduledEventType = 'proactive.reminder' | 'proactive.task'
+
+export interface BotScheduledEvent {
+  id: string
+  user_id: string
+  bot_conversation_id: string
+  schedule_kind: BotScheduleKind
+  run_at?: string | null
+  cron_expr?: string | null
+  timezone: string
+  event_type: BotScheduledEventType
+  title: string
+  payload: Record<string, unknown>
+  status: BotScheduledEventStatus
+  next_run_at?: string | null
+  last_run_at?: string | null
+  run_count: number
+  max_runs?: number | null
+  created_at?: string | null
+  updated_at?: string | null
+}
+
+export interface BotScheduledEventCreateInput {
+  conversation_id?: string | null
+  title: string
+  schedule_kind?: BotScheduleKind
+  run_at?: string | null
+  cron_expr?: string | null
+  timezone?: string | null
+  event_type?: BotScheduledEventType
+  content?: string | null
+  instruction?: string | null
+  max_runs?: number | null
+  idempotency_key?: string | null
+}
+
+export interface BotScheduledEventListResponse {
+  items: BotScheduledEvent[]
 }
 
 export interface Project {
@@ -1111,5 +1172,20 @@ export const colslandApi = {
       signal: controller.signal,
     })
     return { stream, abort: () => controller.abort() }
+  },
+
+  listScheduledEvents(conversationId?: string, includeInactive = false) {
+    const params: Record<string, string | boolean> = {}
+    if (conversationId) params.conversation_id = conversationId
+    if (includeInactive) params.include_inactive = true
+    return api.get<BotScheduledEventListResponse>('/colsland/bot/schedules', { params })
+  },
+
+  createScheduledEvent(input: BotScheduledEventCreateInput) {
+    return api.post<BotScheduledEvent>('/colsland/bot/schedules', input)
+  },
+
+  cancelScheduledEvent(eventId: string) {
+    return api.post<BotScheduledEvent>(`/colsland/bot/schedules/${eventId}/cancel`)
   },
 }
