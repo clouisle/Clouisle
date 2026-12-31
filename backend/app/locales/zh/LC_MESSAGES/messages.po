@@ -4955,6 +4955,12 @@ msgstr "等待你的确认"
 msgid "bot_activity_mediating_question"
 msgstr "正在处理任务提问…"
 
+msgid "bot_escalation_intro"
+msgstr "关于「{title}」，需要跟你确认一下："
+
+msgid "bot_escalation_options_suffix"
+msgstr "（可选：{options}）"
+
 msgid "bot_activity_auto_answered"
 msgstr "已自动回复，继续执行…"
 

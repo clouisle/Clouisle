@@ -412,7 +412,7 @@ def test_mediation_pure_helpers():
         title="整理报告",
         questions=[{"id": "q1", "question": "用哪种格式？", "options": ["MD", "PDF"]}],
         user_prompt="",
-        is_zh=True,
+        user_locale="zh",
     )
     assert "整理报告" in msg
     assert "MD / PDF" in msg
@@ -1476,7 +1476,7 @@ def test_mediation_helper_edge_branches():
     # _build_escalation_message: direct user_prompt, EN with/without options, blank question skipped.
     assert (
         mediation._build_escalation_message(
-            title="t", questions=[], user_prompt="custom ask", is_zh=False
+            title="t", questions=[], user_prompt="custom ask", user_locale="en"
         )
         == "custom ask"
     )
@@ -1488,7 +1488,7 @@ def test_mediation_helper_edge_branches():
             {"question": "Any note?"},
         ],
         user_prompt="",
-        is_zh=False,
+        user_locale="en",
     )
     assert 'Before I continue with "Export"' in msg_en
     assert "(options: CSV / PDF)" in msg_en
@@ -1821,6 +1821,27 @@ async def test_answer_waiting_activity_preserves_concurrent_escalation_history()
         refreshed = await BotActivity.get(id=activity.id)
         actions = [entry["action"] for entry in refreshed.mediation_history]
         assert actions == ["escalate", "human_answer"]
+
+        # Non-mediated _resume_waiting_run returns None when activity is no longer waiting.
+        await BotActivity.filter(id=activity.id).update(
+            status=BotActivityStatus.COMPLETED
+        )
+        await AgentRun.filter(id=sub_run.id).update(
+            status=AgentRunStatus.WAITING,
+            pending_tool_name="ask_user",
+            pending_tool_call_id=tool_call_id,
+            pending_tool_input=sub_run.pending_tool_input,
+        )
+        assert (
+            await mediation._resume_waiting_run(
+                run=sub_run,
+                tool_call_id=tool_call_id,
+                answers={q_id: "Markdown"},
+                activity=refreshed,
+                activity_updates={"status": BotActivityStatus.RUNNING},
+            )
+            is None
+        )
     finally:
         await Tortoise.close_connections()
 

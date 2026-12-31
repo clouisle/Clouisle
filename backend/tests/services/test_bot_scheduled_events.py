@@ -507,6 +507,41 @@ async def test_activate_branch_preserves_concurrent_proactive_message():
         await activate_conversation_branch(conv.id, [user_msg, reply_msg])
         assert (await Message.get(id=regenerated.id)).is_active is True
         assert (await Message.get(id=proactive_msg.id)).is_active is False
+
+        # Even if a higher version is returned before a lower version, newest wins.
+        alt_v2 = await Message.create(
+            conversation_id=conv.id,
+            role=MessageRole.ASSISTANT,
+            content="新版本提醒",
+            parent_id=proactive_msg.id,
+            version_number=3,
+            branch_parent_id=reply_msg.id,
+            round_id=uuid4(),
+            round_index=1,
+            round_role=MessageRoundRole.ASSISTANT_FINAL,
+            is_round_canonical=True,
+            is_active=True,
+            origin="proactive",
+        )
+        alt_v1 = await Message.create(
+            conversation_id=conv.id,
+            role=MessageRole.ASSISTANT,
+            content="旧版本提醒",
+            parent_id=proactive_msg.id,
+            version_number=1,
+            branch_parent_id=reply_msg.id,
+            round_id=uuid4(),
+            round_index=1,
+            round_role=MessageRoundRole.ASSISTANT_FINAL,
+            is_round_canonical=True,
+            is_active=True,
+            origin="proactive",
+        )
+        await activate_conversation_branch(conv.id, [user_msg, reply_msg])
+        assert (await Message.get(id=alt_v2.id)).is_active is True
+        assert (await Message.get(id=alt_v1.id)).is_active is False
+        assert (await Message.get(id=regenerated.id)).is_active is False
+        assert (await Message.get(id=proactive_msg.id)).is_active is False
     finally:
         await Tortoise.close_connections()
 
@@ -565,6 +600,18 @@ def test_cron_dst_sub_hour_spring_forward():
         "30 2 * * *", "Australia/Lord_Howe", base_time=base
     )
     assert nxt == datetime(2026, 10, 3, 15, 30, tzinfo=UTC)
+
+
+def test_cron_dst_sub_hour_fall_back_excludes_hour_one():
+    # Australia/Lord_Howe falls back 30 minutes at 2026-04-05 02:00
+    # (+11:00 -> +10:30). Excluding hour 1 must advance cleanly to 02:00 +10:30.
+    base = datetime(2026, 4, 4, 13, 59, tzinfo=UTC)  # 2026-04-05 00:59 +11:00
+    assert svc.compute_next_cron_run_at(
+        "0 2 * * *", "Australia/Lord_Howe", base_time=base
+    ) == datetime(2026, 4, 4, 15, 30, tzinfo=UTC)
+    assert svc.compute_next_cron_run_at(
+        "0 9 5 4 *", "Australia/Lord_Howe", base_time=base
+    ) == datetime(2026, 4, 4, 22, 30, tzinfo=UTC)
 
 
 def test_cron_multi_hour_dst_fallback_never_moves_backwards():

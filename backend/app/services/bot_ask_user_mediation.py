@@ -186,17 +186,17 @@ def _build_escalation_message(
     title: str,
     questions: list[dict[str, Any]],
     user_prompt: str,
-    is_zh: bool,
+    user_locale: str | None = None,
 ) -> str:
     if user_prompt:
         return user_prompt
-    lines: list[str] = []
-    if is_zh:
-        lines.append(f"关于「{_sanitize_untrusted(title, 120)}」，需要跟你确认一下：")
-    else:
-        lines.append(
-            f'Before I continue with "{_sanitize_untrusted(title, 120)}", could you confirm:'
+    lines: list[str] = [
+        t(
+            "bot_escalation_intro",
+            lang=user_locale,
+            title=_sanitize_untrusted(title, 120),
         )
+    ]
     for idx, item in enumerate(questions, start=1):
         q_text = _sanitize_untrusted(item.get("question") or "", 400)
         if not q_text:
@@ -204,7 +204,11 @@ def _build_escalation_message(
         options = item.get("options")
         if isinstance(options, list) and options:
             opt_text = " / ".join(_sanitize_untrusted(opt, 80) for opt in options[:10])
-            suffix = f"（可选：{opt_text}）" if is_zh else f" (options: {opt_text})"
+            suffix = t(
+                "bot_escalation_options_suffix",
+                lang=user_locale,
+                options=opt_text,
+            )
         else:
             suffix = ""
         lines.append(f"{idx}. {q_text}{suffix}")
@@ -435,7 +439,6 @@ async def _escalate_to_user(
         serialize_bot_activity,
     )
 
-    is_zh = str(user_locale or "").lower().startswith("zh")
     now = now_utc()
     entry = {
         "tool_call_id": tool_call_id,
@@ -487,7 +490,7 @@ async def _escalate_to_user(
         title=activity.title,
         questions=questions,
         user_prompt=user_prompt,
-        is_zh=is_zh,
+        user_locale=user_locale,
     )
     try:
         await BotTimelineInjector.inject_message(

@@ -2430,6 +2430,14 @@ async def test_cancel_cascade_runs_on_terminal_sync_and_repeat_cancel():
         assert (
             await BotActivity.get(id=stranded_child.id)
         ).status == BotActivityStatus.CANCELLED
+
+        # Repeating again skips cancelled children whose underlying run is now terminal.
+        with (
+            patch("app.services.audit_log.AuditLogService.log", new=AsyncMock()),
+            patch.object(svc, "publish_bot_activity_event", new=AsyncMock()),
+        ):
+            await cancel_bot_activity(activity_id=parent.id, user=alice)
+        assert (await AgentRun.get(id=stranded_run.id)).status == AgentRunStatus.STOPPED
     finally:
         await Tortoise.close_connections()
 
@@ -2484,6 +2492,34 @@ async def test_proactive_injector_recovers_alerts_on_retry():
         first_nid = send_mock.await_args_list[0].kwargs["notification_id"]
         second_nid = send_mock.await_args_list[1].kwargs["notification_id"]
         assert first_nid == second_nid
+
+        # Reusing a non-proactive message_id does not replay publish/notification effects.
+        cb_id = uuid4()
+        with (
+            patch.object(svc, "publish_bot_activity_event", publish_mock),
+            patch(
+                "app.services.auto_notification.AutoNotificationService.send",
+                AsyncMock(side_effect=RuntimeError("ignored for callback")),
+            ),
+        ):
+            first_cb = await svc.BotTimelineInjector.inject_message(
+                bot_conversation_id=conv.id,
+                user_id=alice.id,
+                content="Task done",
+                origin="task_callback",
+                message_id=cb_id,
+                notify_title="Task done",
+            )
+            reused_cb = await svc.BotTimelineInjector.inject_message(
+                bot_conversation_id=conv.id,
+                user_id=alice.id,
+                content="Task done",
+                origin="task_callback",
+                message_id=cb_id,
+                notify_title="Task done",
+            )
+        assert first_cb.id == reused_cb.id == cb_id
+        assert publish_mock.await_count == 3
     finally:
         await Tortoise.close_connections()
 

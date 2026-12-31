@@ -5284,6 +5284,12 @@ msgstr "Waiting for your confirmation"
 msgid "bot_activity_mediating_question"
 msgstr "Handling a question from the task…"
 
+msgid "bot_escalation_intro"
+msgstr "Before I continue with \"{title}\", could you confirm:"
+
+msgid "bot_escalation_options_suffix"
+msgstr " (options: {options})"
+
 msgid "bot_activity_auto_answered"
 msgstr "Answered automatically, continuing…"
 
