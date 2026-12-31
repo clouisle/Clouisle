@@ -57,6 +57,8 @@
     if (config.theme) params.set('theme', config.theme);
     if (config.primaryColor) params.set('color', config.primaryColor);
     if (config.mode) params.set('mode', config.mode);
+    // Declare this host page's origin so the embed page can validate postMessage senders.
+    params.set('parentOrigin', window.location.origin);
     return origin + path + '?' + params.toString();
   }
 

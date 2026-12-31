@@ -115,7 +115,9 @@ To embed the agent conversation directly inside a container on your page:
 ></iframe>
 ```
 
-The embed page accepts `token` (required), `mode` (`fullscreen` by default, or `bubble` / `mobile`), and `theme` (`auto` by default, or `light` / `dark`). For a workflow, use `/embed/workflow/{workflow_id}`; for a mobile-style layout, use a fixed-position iframe exactly as the dialog's **Mobile** tab generates it.
+The embed page accepts `token` (required), `mode` (`fullscreen` by default, or `bubble` / `mobile`), and `theme` (`auto` by default, or `light` / `dark`). The optional `parentOrigin` parameter declares the hosting page's origin; the bundled `embed.js` adds it automatically and any `postMessage`-based token handoff is only accepted when the message comes from that exact origin.
+
+For a workflow, use `/embed/workflow/{workflow_id}`; for a mobile-style layout, use a fixed-position iframe exactly as the dialog's **Mobile** tab generates it.
 
 ---
 
@@ -124,5 +126,6 @@ The embed page accepts `token` (required), `mode` (`fullscreen` by default, or `
 - **API Key Authentication**: Embedded widgets authenticate with an API key (`clou_...`) passed in the `token` query parameter or an `Authorization: Bearer <key>` header. API keys belong to the user who created them — they are not team-scoped — and the embed acts as that user.
 - **Key Restrictions**: The only per-key restriction is the optional binding to specific agents/workflows. A key bound to agents or workflows can only reach those; a key bound to none is allowed to reach all of them. The key's `scopes` list is stored but never enforced.
 - **Domain Verification**: When **Allowed Domains** is configured, requests are rejected unless the `Origin` (or `Referer`) host matches an allowed entry; wildcard subdomains (`*.example.com`) are supported. Requests carrying no origin information are allowed.
+- **postMessage Origin Check**: `clouisle:token` handoff messages are ignored unless `event.source` is the parent window and `event.origin` matches the `parentOrigin` query parameter. Without `parentOrigin`, no token handoff is accepted; keep passing the token in the iframe URL or let `embed.js` set the parameter for you.
 - **Endpoint Surface**: Embedded clients are intended to call only the `/api/v1/embed/...` routes. Because the key authenticates as its owner, treat `clou_...` keys as owner credentials and restrict where they are published.
 - **Tool approvals**: Embed sessions are non-interactive. A tool whose own policy (or the Agent binding's confirmation switch) requires caller confirmation fails closed with `6510 tool_approval_policy_configuration_required` (reason `approval_audience_unavailable`) and performs no side effect; the embed cannot approve the call. Embedded workflow runs never create tool-approval gates.

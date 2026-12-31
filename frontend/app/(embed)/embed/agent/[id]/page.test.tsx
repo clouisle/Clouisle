@@ -4,7 +4,10 @@ import { act, create, type ReactTestRenderer } from "@/test-utils/rtl-renderer";
 
 const search = new Map<string, string>();
 const postMessage = mock(() => {});
-const addEventListener = mock(() => {});
+let messageHandler: ((event: MessageEvent) => void) | undefined;
+const addEventListener = mock((type: string, handler: (event: MessageEvent) => void) => {
+  if (type === "message") messageHandler = handler;
+});
 const removeEventListener = mock(() => {});
 
 Object.assign(globalThis, {
@@ -44,6 +47,7 @@ afterEach(() => {
   search.clear();
   postMessage.mockClear();
   addEventListener.mockClear();
+  messageHandler = undefined;
   lastPageProps = undefined;
 });
 
@@ -94,4 +98,57 @@ test("wires onClose to parent postMessage", async () => {
   await render();
   (lastPageProps!.onClose as () => void)();
   expect(postMessage).toHaveBeenCalledWith({ type: "clouisle:close" }, "*");
+});
+
+test("targets the declared parent origin for parent messages", async () => {
+  search.set("token", "tok-1");
+  search.set("parentOrigin", "https://host.example");
+  await render();
+  expect(postMessage).toHaveBeenCalledWith({ type: "clouisle:ready" }, "https://host.example");
+  (lastPageProps!.onConversationChange as (id: string) => void)("conv-1");
+  expect(postMessage).toHaveBeenCalledWith(
+    { type: "clouisle:conversation", conversationId: "conv-1" },
+    "https://host.example",
+  );
+  (lastPageProps!.onClose as () => void)();
+  expect(postMessage).toHaveBeenCalledWith({ type: "clouisle:close" }, "https://host.example");
+});
+
+test("accepts a token handoff from the declared parent origin", async () => {
+  search.set("parentOrigin", "https://host.example");
+  await render();
+  expect(lastPageProps).toBeUndefined();
+  await act(async () => {
+    messageHandler!({
+      source: window.parent,
+      origin: "https://host.example",
+      data: { type: "clouisle:token", token: "tok-2" },
+    } as MessageEvent);
+  });
+  expect(lastPageProps).toBeDefined();
+});
+
+test("ignores a token handoff from any other origin", async () => {
+  search.set("parentOrigin", "https://host.example");
+  await render();
+  await act(async () => {
+    messageHandler!({
+      source: window.parent,
+      origin: "https://evil.example",
+      data: { type: "clouisle:token", token: "tok-evil" },
+    } as MessageEvent);
+  });
+  expect(lastPageProps).toBeUndefined();
+});
+
+test("ignores a token handoff when no parent origin is declared", async () => {
+  await render();
+  await act(async () => {
+    messageHandler!({
+      source: window.parent,
+      origin: "https://host.example",
+      data: { type: "clouisle:token", token: "tok-2" },
+    } as MessageEvent);
+  });
+  expect(lastPageProps).toBeUndefined();
 });
