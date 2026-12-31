@@ -10,6 +10,7 @@ All types of contributions are encouraged and valued. See the [Table of Contents
 - [I Have a Question](#i-have-a-question)
 - [I Want To Contribute](#i-want-to-contribute)
   - [Reporting Bugs](#reporting-bugs)
+  - [Reporting Security Issues](#reporting-security-issues)
   - [Suggesting Enhancements](#suggesting-enhancements)
   - [Your First Code Contribution](#your-first-code-contribution)
 
@@ -28,6 +29,10 @@ Before you ask a question, it is best to search for existing [Issues](https://gi
 ### Reporting Bugs
 
 Before creating bug reports, please check the existing issues list as you might find out that you don't need to create one. When you are creating a bug report, please include as many details as possible. Fill out the [required template](.github/ISSUE_TEMPLATE/bug_report.md), the information it asks for helps us resolve issues faster.
+
+### Reporting Security Issues
+
+Please do **not** report security vulnerabilities through public issues, discussions, or pull requests. Follow the [Security Policy](SECURITY.md) and use [private vulnerability reporting](https://github.com/clouisle/Clouisle/security/advisories/new).
 
 ### Suggesting Enhancements
 

@@ -1,0 +1,4 @@
+# Default code owner for all paths in this repository.
+# Review from this owner can be required once the team grows; until then it
+# routes review notifications and documents who is accountable per area.
+* @yunhai-dev
