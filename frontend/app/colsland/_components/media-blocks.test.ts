@@ -1,3 +1,4 @@
+// @ts-nocheck -- test files run under Bun (bun:test) and are excluded from tsconfig.json; no Bun type definitions are installed.
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -23,6 +24,13 @@ beforeAll(() => {
   }
 })
 afterAll(async () => {
+  // Deferred React root unmounts are scheduled with setTimeout(..., 0) by the
+  // media renderers, and each unmount schedules React work on the scheduler's
+  // message channel. Flush both queues while jsdom is still registered, so the
+  // scheduler never wakes up after unregister and throws "window is not defined".
+  for (let i = 0; i < 10; i += 1) {
+    await new Promise(resolve => setTimeout(resolve, 0))
+  }
   if (GlobalRegistrator.isRegistered) await GlobalRegistrator.unregister()
 })
 afterEach(() => {

@@ -1,3 +1,4 @@
+// @ts-nocheck -- test files run under Bun (bun:test) and are excluded from tsconfig.json; no Bun type definitions are installed.
 import { afterEach, expect, mock, test } from "bun:test";
 import React from "react";
 import { act, create, type ReactTestRenderer } from "@/test-utils/rtl-renderer";
