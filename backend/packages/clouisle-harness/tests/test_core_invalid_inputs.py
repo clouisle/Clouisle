@@ -435,7 +435,7 @@ class LocalToolInvalidTests(unittest.IsolatedAsyncioTestCase):
         # while creating a new file uses 0600.
         script = self.root / "run.sh"
         script.write_text("#!/bin/sh\necho old\n")
-        os.chmod(script, 0o755)
+        os.chmod(script, 0o700)
         ok = await provider.execute(
             ToolCall(
                 id="w3",
@@ -445,7 +445,7 @@ class LocalToolInvalidTests(unittest.IsolatedAsyncioTestCase):
             self.context,
         )
         self.assertFalse(ok.is_error)
-        self.assertEqual(os.stat(script).st_mode & 0o777, 0o755)
+        self.assertEqual(os.stat(script).st_mode & 0o777, 0o700)
 
         ok_new = await provider.execute(
             ToolCall(
