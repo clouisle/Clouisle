@@ -1025,7 +1025,7 @@ requires-dist = [
     { name = "jieba", specifier = ">=0.42.1" },
     { name = "jinja2", specifier = ">=3.1.6" },
     { name = "jsonpath-ng", specifier = ">=1.8.0" },
-    { name = "lark-oapi", specifier = "==1.9.0" },
+    { name = "lark-oapi", specifier = "==1.10.0" },
     { name = "markdown", specifier = ">=3.10.2" },
     { name = "markitdown", extras = ["docx", "pdf", "pptx", "xls", "xlsx"], specifier = ">=0.1.8" },
     { name = "mcp", specifier = ">=2.2.0" },
@@ -1045,7 +1045,7 @@ requires-dist = [
     { name = "python-multipart", specifier = ">=0.0.31" },
     { name = "python3-saml", specifier = ">=1.16.0" },
     { name = "pyyaml", specifier = ">=6.0.0" },
-    { name = "qdrant-client", specifier = ">=1.17.1,<1.20" },
+    { name = "qdrant-client", specifier = ">=1.17.1,<1.22" },
     { name = "qrcode", specifier = ">=8.2" },
     { name = "redis", specifier = ">=7.4.0" },
     { name = "sqlglot", specifier = ">=26.0.0" },
@@ -1886,7 +1886,7 @@ wheels = [
 
 [[package]]
 name = "lark-oapi"
-version = "1.9.0"
+version = "1.10.0"
 source = { registry = "https://pypi.tuna.tsinghua.edu.cn/simple" }
 dependencies = [
     { name = "httpx" },
@@ -1895,9 +1895,9 @@ dependencies = [
     { name = "requests-toolbelt" },
     { name = "websockets" },
 ]
-sdist = { url = "https://pypi.tuna.tsinghua.edu.cn/packages/b8/b8/205a46b93f54d21d5d26d81d7844ce0eaa233d0bae3f0b0121c90d91b723/lark_oapi-1.9.0.tar.gz", hash = "sha256:404e863136383af3151b7e200c921b8db2c8a78096507f94b79e5c383bc5f667", size = 2352656, upload-time = "2026-11-25T03:13:25.203Z" }
+sdist = { url = "https://pypi.tuna.tsinghua.edu.cn/packages/68/e3/b03a6d8a617155a665ed133a9842a281781140d87797590e6676dea40f8a/lark_oapi-1.10.0.tar.gz", hash = "sha256:8b9d98a56dcdacddfae60d9fb9bc5098aad95ae70d155520cadaac35eebabe3d", size = 2354303, upload-time = "2026-12-21T05:55:34.177Z" }
 wheels = [
-    { url = "https://pypi.tuna.tsinghua.edu.cn/packages/20/23/2f24fc452f20150e436b12d61259f6190c1c5ccb8b1b3ee710267f670f55/lark_oapi-1.9.0-py3-none-any.whl", hash = "sha256:0ca3bc134714a8d96316fdcf9fac9bf909ffd644ca6c1b12ffb4fa633a983da9", size = 7712542, upload-time = "2026-11-25T03:13:20.447Z" },
+    { url = "https://pypi.tuna.tsinghua.edu.cn/packages/c2/e5/66f814b51d4f2275d6f6debff61b464cba3e14fe7c81e90aa4db2aefdcfc/lark_oapi-1.10.0-py3-none-any.whl", hash = "sha256:71f2c36a2a3593d346fb05dfbd8aed6b54e74f356a7d36932ba27c6d1797488a", size = 7713219, upload-time = "2026-12-21T05:55:31.543Z" },
 ]
 
 [[package]]
@@ -3552,9 +3552,10 @@ wheels = [
 
 [[package]]
 name = "qdrant-client"
-version = "1.19.1"
+version = "1.21.0"
 source = { registry = "https://pypi.tuna.tsinghua.edu.cn/simple" }
 dependencies = [
+    { name = "certifi" },
     { name = "grpcio" },
     { name = "httpx", extra = ["http2"] },
     { name = "numpy" },
@@ -3563,9 +3564,9 @@ dependencies = [
     { name = "pydantic" },
     { name = "urllib3" },
 ]
-sdist = { url = "https://pypi.tuna.tsinghua.edu.cn/packages/4e/20/c8fcd645d3f595b086fa11a085980e9f641fd56fc6221fb325d634b8c4fa/qdrant_client-1.19.1.tar.gz", hash = "sha256:8f1d851a8463ce8cc11cf39ed8a9c9fb4b5f9de60e9a096ff56da42d1f074907", size = 360625, upload-time = "2026-09-16T06:43:13.818Z" }
+sdist = { url = "https://pypi.tuna.tsinghua.edu.cn/packages/05/60/aeeafb6b49821354232615e8d7aabd6aa48abdfa7fc42817ed9caeb28b42/qdrant_client-1.21.0.tar.gz", hash = "sha256:c840b198551a32cc74dcb59392b30c6d5436cf3abce2938e55ff033e4570188d", size = 446300, upload-time = "2026-12-21T16:46:24.274Z" }
 wheels = [
-    { url = "https://pypi.tuna.tsinghua.edu.cn/packages/d0/9f/becebdda02beddd422587eba0d7dfac5b1f1e0aa1ada5bcf9b9e6f1c3717/qdrant_client-1.19.1-py3-none-any.whl", hash = "sha256:fca1a96c3f90f5fff853f6ee6877838a5768a04c963df9891a655a63313af8a0", size = 406533, upload-time = "2026-09-16T06:43:12.428Z" },
+    { url = "https://pypi.tuna.tsinghua.edu.cn/packages/c2/8b/d8bb96b890a39b041f4ca5f3d463e1daa6160605b6a82a6b58ac3edd7e5c/qdrant_client-1.21.0-py3-none-any.whl", hash = "sha256:d3230b84d9fbee48fe11f66d57d2d6188182dda4e4f3db7c8e9fea3293a42cc3", size = 500864, upload-time = "2026-12-21T16:46:22.54Z" },
 ]
 
 [[package]]
