@@ -480,7 +480,9 @@ async def execute_coordinator_tool(
             raw_answers = args.get("answers")
             if raw_answers is not None and not isinstance(raw_answers, dict):
                 return json.dumps(
-                    {"error": "answers must be a JSON object mapping question IDs to answers"},
+                    {
+                        "error": "answers must be a JSON object mapping question IDs to answers"
+                    },
                     ensure_ascii=False,
                 )
             raw_skipped = args.get("skipped", False)

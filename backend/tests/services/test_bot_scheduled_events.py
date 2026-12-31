@@ -384,7 +384,7 @@ async def test_coordinator_schedule_tools_roundtrip():
                     {
                         "title": "明日跟进任务",
                         "schedule_kind": "once",
-                        "run_at": "2026-12-31T09:45:00+08:00",
+                        "run_at": (datetime.now(UTC) + timedelta(days=1)).isoformat(),
                         "content": "昨天布置的报告要继续推进吗？",
                     },
                     user=user,

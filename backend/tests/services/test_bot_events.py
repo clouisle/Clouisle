@@ -407,3 +407,50 @@ async def test_proactive_reminder_requires_active_user():
     assert delivered.outcome == "delivered"
     assert delivered.detail["message_id"] == str(fake_msg.id)
     mock_inject.assert_awaited_once()
+
+
+@pytest.mark.anyio
+async def test_scheduler_proactive_task_skips_missing_or_cancelled_delivery():
+    uid = uuid4()
+    cid = uuid4()
+    event = BotEvent(
+        event_type=BotEventType.PROACTIVE_TASK.value,
+        source=BotEventSource.SCHEDULER.value,
+        user_id=uid,
+        bot_conversation_id=cid,
+        idempotency_key="sched:1",
+        payload={"title": "Scheduled task", "instruction": "Run check"},
+    )
+
+    class _Tx:
+        async def __aenter__(self):
+            return object()
+
+        async def __aexit__(self, *args):
+            return False
+
+    fake_query = SimpleNamespace()
+    fake_query.using_db = lambda _conn: fake_query
+    fake_query.select_for_update = lambda: fake_query
+    fake_query.first = AsyncMock(return_value=None)
+
+    with (
+        patch(
+            "app.models.user.User.get_or_none",
+            new=AsyncMock(return_value=SimpleNamespace(id=uid, is_active=True)),
+        ),
+        patch("tortoise.transactions.in_transaction", return_value=_Tx()),
+        patch(
+            "app.models.bot_scheduled_event.BotScheduledDelivery.filter",
+            return_value=fake_query,
+        ),
+        patch(
+            "app.services.bot_activity.dispatch_bot_activity",
+            new=AsyncMock(),
+        ) as mock_dispatch,
+    ):
+        res = await dispatch_bot_event(event)
+
+    assert res.outcome == "skipped"
+    assert res.detail["reason"] == "delivery_missing_or_cancelled"
+    mock_dispatch.assert_not_awaited()

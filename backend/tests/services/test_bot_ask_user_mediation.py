@@ -532,7 +532,10 @@ async def test_mediate_auto_answers_silently_and_audits():
         assert json.loads(
             refreshed_run.worker_payload["resume_tool_result"]["result"]
         ) == {"answers": {"format": "Markdown"}}
-        assert refreshed_run.worker_payload["history_override"][-1]["tool_call_id"] == tool_call_id
+        assert (
+            refreshed_run.worker_payload["history_override"][-1]["tool_call_id"]
+            == tool_call_id
+        )
     finally:
         await Tortoise.close_connections()
 
@@ -1038,7 +1041,10 @@ async def test_mediate_duplicate_claim_and_resume_failure_and_no_stale_overwrite
         assert json.loads(
             refreshed_run2.worker_payload["resume_tool_result"]["result"]
         ) == {"answers": {}, "skipped": True}
-        assert refreshed_run2.worker_payload["history_override"][-1]["content"] == skipped_msg.content
+        assert (
+            refreshed_run2.worker_payload["history_override"][-1]["content"]
+            == skipped_msg.content
+        )
         mock_pub.assert_awaited_once()
         mock_audit.assert_awaited_once()
         assert mock_audit.await_args.kwargs["changes"]
@@ -1246,7 +1252,9 @@ async def test_mediate_invalid_auto_answer_payload_escalates():
 
 
 @pytest.mark.anyio
-@pytest.mark.parametrize("bad_confidence", ["NaN", "Infinity", "-Infinity", "1.5", "-0.2"])
+@pytest.mark.parametrize(
+    "bad_confidence", ["NaN", "Infinity", "-Infinity", "1.5", "-0.2"]
+)
 async def test_mediate_non_finite_or_out_of_range_confidence_escalates(bad_confidence):
     await _init_db()
     try:

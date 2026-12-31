@@ -118,13 +118,13 @@ async def _handle_proactive_task(event: BotEvent) -> dict[str, Any]:
                 .first()
             )
             if delivery is None:
-                # Older schedulers published directly without a delivery row.
-                activity = None
-            else:
-                activity = await prepare(durable=True)
-        if activity is not None:
-            await dispatch_prepared_bot_activity(activity)
-            return {"outcome": "dispatched", "activity_id": str(activity.id)}
+                return {
+                    "outcome": "skipped",
+                    "reason": "delivery_missing_or_cancelled",
+                }
+            activity = await prepare(durable=True)
+        await dispatch_prepared_bot_activity(activity)
+        return {"outcome": "dispatched", "activity_id": str(activity.id)}
 
     activity = await prepare(durable=False)
     return {"outcome": "dispatched", "activity_id": str(activity.id)}

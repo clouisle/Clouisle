@@ -922,6 +922,7 @@ async def steer_bot_activity(
         active_count = (
             await BotActivity.filter(
                 user_id=user.id,
+                parent_activity_id__isnull=True,
                 status__in=ACTIVE_BOT_ACTIVITY_STATUSES,
             )
             .using_db(conn)
