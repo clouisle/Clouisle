@@ -11,6 +11,8 @@ Clouisle is a self-hosted platform, so vulnerabilities in this repository can af
 
 Fixes are shipped on `main` and included in the next tagged release. If you run an older version, please reproduce the issue on the latest release before reporting.
 
+Pre-release tags (`-beta.*`) publish versioned images only and never move the `latest` tag that the default Compose and Helm configurations pull, so a default deployment stays on a supported stable release.
+
 ## Reporting a Vulnerability
 
 **Please do not open a public issue, discussion, or pull request for a security problem.**

@@ -41,9 +41,24 @@ jobs:
           username: ${{ secrets.ACR_USERNAME }}
           password: ${{ secrets.ACR_PASSWORD }}
 
-      - name: Extract version from tag
+      - name: Extract version and resolve tags
         id: version
-        run: echo "VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+        env:
+          REGISTRY: ${{ secrets.ACR_REGISTRY }}
+          NAMESPACE: ${{ secrets.ACR_NAMESPACE }}
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          REPO="${REGISTRY}/${NAMESPACE}/clouisle-backend"
+          {
+            echo "VERSION=${VERSION}"
+            echo "tags<<EOF"
+            echo "${REPO}:${VERSION}"
+            case "${VERSION}" in
+              *-*) ;;  # pre-release (e.g. 0.3.0-beta.7): do not advance latest
+              *) echo "${REPO}:latest" ;;
+            esac
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Build & push clouisle-backend
         uses: docker/build-push-action@v7
@@ -54,9 +69,7 @@ jobs:
           platforms: linux/amd64
           provenance: false
           sbom: false
-          tags: |
-            ${{ secrets.ACR_REGISTRY }}/${{ secrets.ACR_NAMESPACE }}/clouisle-backend:${{ steps.version.outputs.VERSION }}
-            ${{ secrets.ACR_REGISTRY }}/${{ secrets.ACR_NAMESPACE }}/clouisle-backend:latest
+          tags: ${{ steps.version.outputs.tags }}
 
   build-sandbox-worker:
     runs-on: ubuntu-latest
@@ -76,9 +89,24 @@ jobs:
           username: ${{ secrets.ACR_USERNAME }}
           password: ${{ secrets.ACR_PASSWORD }}
 
-      - name: Extract version from tag
+      - name: Extract version and resolve tags
         id: version
-        run: echo "VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+        env:
+          REGISTRY: ${{ secrets.ACR_REGISTRY }}
+          NAMESPACE: ${{ secrets.ACR_NAMESPACE }}
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          REPO="${REGISTRY}/${NAMESPACE}/clouisle-sandbox-worker"
+          {
+            echo "VERSION=${VERSION}"
+            echo "tags<<EOF"
+            echo "${REPO}:${VERSION}"
+            case "${VERSION}" in
+              *-*) ;;  # pre-release (e.g. 0.3.0-beta.7): do not advance latest
+              *) echo "${REPO}:latest" ;;
+            esac
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Build & push clouisle-sandbox-worker
         uses: docker/build-push-action@v7
@@ -89,9 +117,7 @@ jobs:
           platforms: linux/amd64
           provenance: false
           sbom: false
-          tags: |
-            ${{ secrets.ACR_REGISTRY }}/${{ secrets.ACR_NAMESPACE }}/clouisle-sandbox-worker:${{ steps.version.outputs.VERSION }}
-            ${{ secrets.ACR_REGISTRY }}/${{ secrets.ACR_NAMESPACE }}/clouisle-sandbox-worker:latest
+          tags: ${{ steps.version.outputs.tags }}
 
   build-frontend:
     runs-on: ubuntu-latest
@@ -111,9 +137,24 @@ jobs:
           username: ${{ secrets.ACR_USERNAME }}
           password: ${{ secrets.ACR_PASSWORD }}
 
-      - name: Extract version from tag
+      - name: Extract version and resolve tags
         id: version
-        run: echo "VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+        env:
+          REGISTRY: ${{ secrets.ACR_REGISTRY }}
+          NAMESPACE: ${{ secrets.ACR_NAMESPACE }}
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          REPO="${REGISTRY}/${NAMESPACE}/clouisle-frontend"
+          {
+            echo "VERSION=${VERSION}"
+            echo "tags<<EOF"
+            echo "${REPO}:${VERSION}"
+            case "${VERSION}" in
+              *-*) ;;  # pre-release (e.g. 0.3.0-beta.7): do not advance latest
+              *) echo "${REPO}:latest" ;;
+            esac
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Build & push clouisle-frontend
         uses: docker/build-push-action@v7
@@ -127,9 +168,7 @@ jobs:
           build-args: |
             VITE_APP_VERSION=${{ steps.version.outputs.VERSION }}
             VITE_BUILD_DATE=${{ github.event.head_commit.timestamp }}
-          tags: |
-            ${{ secrets.ACR_REGISTRY }}/${{ secrets.ACR_NAMESPACE }}/clouisle-frontend:${{ steps.version.outputs.VERSION }}
-            ${{ secrets.ACR_REGISTRY }}/${{ secrets.ACR_NAMESPACE }}/clouisle-frontend:latest
+          tags: ${{ steps.version.outputs.tags }}
 
   create-release:
     runs-on: ubuntu-latest
