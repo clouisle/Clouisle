@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Questions & Discussions
+    url: https://github.com/clouisle/Clouisle/discussions
+    about: Ask questions, share ideas, and show what you built with Clouisle.
+  - name: Report a Security Vulnerability
+    url: https://github.com/clouisle/Clouisle/security/advisories/new
+    about: Report vulnerabilities privately, never in public issues.
+  - name: Documentation
+    url: https://clouisle.asia
+    about: Guides, deployment instructions, and architecture documentation.
