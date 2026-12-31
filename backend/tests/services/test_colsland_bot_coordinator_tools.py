@@ -141,7 +141,11 @@ async def test_l1_direct_plane_guard_rejects_platform_and_builtin():
                 tool_name, {}, agent=agent, is_internal_worker=False
             )
         )
-        assert direct["error"]
+        assert direct == json.loads(chat_tools._plane_tool_rejection(tool_name))
+        assert (
+            chat_tools._plane_tool_error(tool_name, agent, is_internal_worker=False)
+            is not None
+        )
     for fast_tool in (
         "web_search",
         "get_current_time",
@@ -717,5 +721,147 @@ async def test_call_agent_stamps_dispatch_generation_and_fails_orphan_run(
         orphaned = await BotActivity.get(underlying_run_id=child_run.id)
         assert orphaned.status == BotActivityStatus.FAILED
         assert "dispatch boom" in (orphaned.error_message or "")
+    finally:
+        await Tortoise.close_connections()
+
+
+@pytest.mark.asyncio
+async def test_call_agent_respects_cancelled_parent_and_running_dispatch_error(
+    monkeypatch,
+):
+    from app.models.agent import Agent, AgentStatus
+    from app.models.agent_run import AgentRun, AgentRunMode, AgentRunStatus
+    from app.models.bot_activity import (
+        BotActivityKind,
+        BotActivityStatus,
+        BotActivityTargetType,
+    )
+    from app.services.colsland_bot_orchestration_tools import _exec_call_agent
+    from app.services.tool_context import RuntimeToolIdentity, tool_identity_scope
+
+    await Tortoise.init(db_url="sqlite://:memory:", modules={"models": ["app.models"]})
+    try:
+        await Tortoise.generate_schemas()
+        user = await User.create(
+            username="race-user",
+            email="race-user@example.test",
+            hashed_password="x",
+            is_active=True,
+            locale="en",
+        )
+        bot_agent = await Agent.create(
+            name="Bot",
+            status=AgentStatus.PUBLISHED,
+            created_by=user,
+            is_colsland_bot=True,
+        )
+        target_agent = await Agent.create(
+            name="Sub",
+            status=AgentStatus.PUBLISHED,
+            created_by=user,
+        )
+        bot_conv = await Conversation.create(
+            agent=bot_agent, user=user, title="Bot chat", is_internal_worker=False
+        )
+        worker_conv = await Conversation.create(
+            agent=target_agent, user=user, title="Worker", is_internal_worker=True
+        )
+        parent_run_id = uuid4()
+        parent = await BotActivity.create(
+            user=user,
+            bot_conversation=bot_conv,
+            target_type=BotActivityTargetType.DEFAULT_WORKER,
+            target_id=bot_agent.id,
+            underlying_run_type="agent_run",
+            underlying_run_id=parent_run_id,
+            status=BotActivityStatus.RUNNING,
+            kind=BotActivityKind.TASK,
+            title="Parent task",
+        )
+        cancelled_child_run = await AgentRun.create(
+            agent=target_agent,
+            conversation=worker_conv,
+            user=user,
+            mode=AgentRunMode.SEND,
+            status=AgentRunStatus.QUEUED,
+            worker_payload={"original": "cancelled"},
+        )
+
+        async def _submit_after_cancel(*args, **kwargs):
+            await BotActivity.filter(id=parent.id).update(
+                status=BotActivityStatus.CANCELLED
+            )
+            return SimpleNamespace(
+                run=cancelled_child_run,
+                payload={"original": "cancelled"},
+                run_id=cancelled_child_run.id,
+                conversation_id=worker_conv.id,
+                dispatch=AsyncMock(),
+            )
+
+        monkeypatch.setattr(
+            "app.services.colsland_bot_orchestration_tools.agents_api.check_agent_access",
+            AsyncMock(return_value=target_agent),
+        )
+        monkeypatch.setattr(
+            "app.services.colsland_bot_orchestration_tools.submit_chat_run",
+            AsyncMock(side_effect=_submit_after_cancel),
+        )
+        ctx = SimpleNamespace(agent=bot_agent, user=user)
+        with tool_identity_scope(RuntimeToolIdentity(run_id=parent_run_id)):
+            raw = await _exec_call_agent(
+                {"agent_id": str(target_agent.id), "message": "hi"},
+                ctx,
+            )
+        assert json.loads(raw)["status"] == AgentRunStatus.STOPPED.value
+        assert (
+            await BotActivity.filter(underlying_run_id=cancelled_child_run.id).exists()
+            is False
+        )
+        assert (
+            await AgentRun.get(id=cancelled_child_run.id)
+        ).status == AgentRunStatus.STOPPED
+
+        # Dispatch error after worker already claimed the run keeps child active.
+        await BotActivity.filter(id=parent.id).update(status=BotActivityStatus.RUNNING)
+        claimed_run = await AgentRun.create(
+            agent=target_agent,
+            conversation=worker_conv,
+            user=user,
+            mode=AgentRunMode.SEND,
+            status=AgentRunStatus.QUEUED,
+            worker_payload={"original": "claimed"},
+        )
+
+        async def _dispatch_after_claim():
+            await AgentRun.filter(id=claimed_run.id).update(
+                status=AgentRunStatus.RUNNING
+            )
+            raise RuntimeError("save celery_task_id failed")
+
+        monkeypatch.setattr(
+            "app.services.colsland_bot_orchestration_tools.submit_chat_run",
+            AsyncMock(
+                return_value=SimpleNamespace(
+                    run=claimed_run,
+                    payload={"original": "claimed"},
+                    run_id=claimed_run.id,
+                    conversation_id=worker_conv.id,
+                    dispatch=AsyncMock(side_effect=_dispatch_after_claim),
+                )
+            ),
+        )
+        with (
+            tool_identity_scope(RuntimeToolIdentity(run_id=parent_run_id)),
+            pytest.raises(RuntimeError, match="save celery_task_id failed"),
+        ):
+            await _exec_call_agent(
+                {"agent_id": str(target_agent.id), "message": "hi"},
+                ctx,
+            )
+        assert (await AgentRun.get(id=claimed_run.id)).status == AgentRunStatus.RUNNING
+        assert (
+            await BotActivity.get(underlying_run_id=claimed_run.id)
+        ).status == BotActivityStatus.QUEUED
     finally:
         await Tortoise.close_connections()

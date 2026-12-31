@@ -1744,3 +1744,116 @@ async def test_mediation_resume_escalate_and_guard_branches():
         assert "Recent conversation:" not in minimal[1]["content"]
     finally:
         await Tortoise.close_connections()
+
+
+def test_parse_mediation_decision_fallback_shape_is_complete():
+    for raw, expected_reason in (
+        ("not JSON", "invalid_json_decision"),
+        ("[]", "invalid_decision_shape"),
+        ('{"action":"other"}', "unknown_decision_action"),
+    ):
+        decision = mediation._parse_mediation_decision(raw)
+        assert decision == {
+            "action": "escalate",
+            "answers": {},
+            "confidence": 0.0,
+            "reason": expected_reason,
+            "user_prompt": "",
+        }
+
+
+@pytest.mark.asyncio
+async def test_answer_waiting_activity_preserves_concurrent_escalation_history():
+    await _init_db()
+    try:
+        (
+            user,
+            _bot_agent,
+            _target_agent,
+            _bot_conv,
+            sub_run,
+            activity,
+            tool_call_id,
+        ) = await _create_fixture()
+        user.locale = None
+        await user.save(update_fields=["locale"])
+        q_id = sub_run.pending_tool_input["questions"][0]["id"]
+
+        async def _resolve_lang_with_concurrent_escalation(_locale):
+            await BotActivity.filter(id=activity.id).update(
+                mediation_state="escalated",
+                mediation_history=[
+                    {
+                        "tool_call_id": tool_call_id,
+                        "source": "bot_proxy",
+                        "action": "escalate",
+                        "reason": "needs_user",
+                    }
+                ],
+            )
+            return "en"
+
+        with (
+            patch(
+                "app.services.bot_ask_user_mediation.resolve_language",
+                side_effect=_resolve_lang_with_concurrent_escalation,
+            ),
+            patch(
+                "app.services.agent_submission.dispatch_run",
+                new=AsyncMock(),
+            ),
+            patch(
+                "app.services.audit_log.AuditLogService.log",
+                new=AsyncMock(),
+            ),
+            patch(
+                "app.services.bot_activity.publish_bot_activity_event",
+                new=AsyncMock(),
+            ),
+        ):
+            res = await mediation.answer_waiting_activity(
+                activity_id=activity.id,
+                user=user,
+                answers={q_id: "Markdown"},
+            )
+
+        assert res["status"] == BotActivityStatus.RUNNING.value
+        refreshed = await BotActivity.get(id=activity.id)
+        actions = [entry["action"] for entry in refreshed.mediation_history]
+        assert actions == ["escalate", "human_answer"]
+    finally:
+        await Tortoise.close_connections()
+
+
+@pytest.mark.asyncio
+async def test_sse_filter_propagates_conversation_lookup_error_for_confirmed_bot():
+    from app.services import agent_run_stream as stream_mod
+
+    await _init_db()
+    try:
+        (
+            user,
+            bot_agent,
+            _target_agent,
+            bot_conv,
+            _sub_run,
+            _activity,
+            _tool_call_id,
+        ) = await _create_fixture()
+        bot_run = await AgentRun.create(
+            agent=bot_agent,
+            conversation=bot_conv,
+            user=user,
+            mode=AgentRunMode.SEND,
+            status=AgentRunStatus.RUNNING,
+        )
+        with (
+            patch(
+                "app.models.agent.Conversation.get_or_none",
+                side_effect=RuntimeError("conv lookup failed"),
+            ),
+            pytest.raises(RuntimeError, match="conv lookup failed"),
+        ):
+            await stream_mod._resolve_excluded_sse_event_types(bot_run.id)
+    finally:
+        await Tortoise.close_connections()

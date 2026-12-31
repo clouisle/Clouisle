@@ -1119,11 +1119,15 @@ async def _exec_call_agent(
     if parent_activity is not None:
         from uuid import uuid4
 
+        from tortoise.transactions import in_transaction
+
         from app.core.timezone import now_utc
+        from app.services.bot_activity import ACTIVE_BOT_ACTIVITY_STATUSES
 
         run = submission.run
         now = now_utc()
         child_activity: BotActivity | None = None
+        parent_cancelled = False
         try:
             stamped_payload = {
                 **submission.payload,
@@ -1132,40 +1136,59 @@ async def _exec_call_agent(
             submission.payload = dict(stamped_payload)
             run.worker_payload = stamped_payload
             await run.save(update_fields=["worker_payload"])
-            child_activity = await BotActivity.create(
-                id=uuid4(),
-                user_id=ctx.user.id,
-                bot_conversation_id=parent_activity.bot_conversation_id,
-                source_message_id=parent_activity.source_message_id,
-                parent_activity_id=parent_activity.id,
-                target_type=BotActivityTargetType.AGENT,
-                target_id=target.id,
-                worker_conversation_id=submission.conversation_id,
-                underlying_run_type="agent_run",
-                underlying_run_id=submission.run_id,
-                status=BotActivityStatus.QUEUED,
-                kind=BotActivityKind.AGENT,
-                title=_truncate_text(target.name, 200) or "Sub-agent task",
-                instruction_summary=_truncate_text(message, 500),
-                callback_status=BotActivityCallbackStatus.SUPPRESSED,
-                heartbeat_at=now,
-            )
+            async with in_transaction() as conn:
+                locked_parent = (
+                    await BotActivity.filter(id=parent_activity.id)
+                    .using_db(conn)
+                    .select_for_update()
+                    .first()
+                )
+                if (
+                    locked_parent is None
+                    or locked_parent.status == BotActivityStatus.CANCELLED
+                ):
+                    parent_cancelled = True
+                else:
+                    child_activity = await BotActivity.create(
+                        id=uuid4(),
+                        user_id=ctx.user.id,
+                        bot_conversation_id=parent_activity.bot_conversation_id,
+                        source_message_id=parent_activity.source_message_id,
+                        parent_activity_id=parent_activity.id,
+                        target_type=BotActivityTargetType.AGENT,
+                        target_id=target.id,
+                        worker_conversation_id=submission.conversation_id,
+                        underlying_run_type="agent_run",
+                        underlying_run_id=submission.run_id,
+                        status=BotActivityStatus.QUEUED,
+                        kind=BotActivityKind.AGENT,
+                        title=_truncate_text(target.name, 200) or "Sub-agent task",
+                        instruction_summary=_truncate_text(message, 500),
+                        callback_status=BotActivityCallbackStatus.SUPPRESSED,
+                        heartbeat_at=now,
+                        using_db=conn,
+                    )
+            if parent_cancelled:
+                stopped = await transition_run_if_status(
+                    run,
+                    AgentRunStatus.QUEUED,
+                    AgentRunStatus.STOPPED,
+                )
+                return json.dumps(
+                    await _serialize_agent_run(
+                        stopped or run, lang=_user_lang(ctx.user)
+                    ),
+                    ensure_ascii=False,
+                )
             await submission.dispatch()
         except Exception as exc:
             failed_at = now_utc()
-            if child_activity is not None:
-                await BotActivity.filter(id=child_activity.id).update(
-                    status=BotActivityStatus.FAILED,
-                    error_message=_truncate_text(str(exc), 500),
-                    finished_at=failed_at,
-                    updated_at=failed_at,
-                )
             from app.services.agent_run_errors import (
                 build_error_detail,
                 friendly_enqueue_error,
             )
 
-            await transition_run_if_status(
+            transitioned = await transition_run_if_status(
                 run,
                 AgentRunStatus.QUEUED,
                 AgentRunStatus.FAILED,
@@ -1173,6 +1196,16 @@ async def _exec_call_agent(
                 error_message=friendly_enqueue_error(locale=_user_lang(ctx.user)),
                 error_detail=build_error_detail(exc),
             )
+            if child_activity is not None and transitioned is not None:
+                await BotActivity.filter(
+                    id=child_activity.id,
+                    status__in=ACTIVE_BOT_ACTIVITY_STATUSES,
+                ).update(
+                    status=BotActivityStatus.FAILED,
+                    error_message=_truncate_text(str(exc), 500),
+                    finished_at=failed_at,
+                    updated_at=failed_at,
+                )
             raise
     await AuditLogService.log(
         user=ctx.user,

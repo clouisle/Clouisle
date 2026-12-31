@@ -2397,6 +2397,93 @@ async def test_cancel_cascade_runs_on_terminal_sync_and_repeat_cancel():
             await svc._cascade_cancel_active_children(parent, alice)
         failing_child = await BotActivity.get(id=failing_child.id)
         assert failing_child.status == BotActivityStatus.RUNNING
+
+        # A cancelled child whose underlying run is still non-terminal must be
+        # retried when parent cancellation runs again.
+        stranded_run = await AgentRun.create(
+            agent=bot_agent,
+            conversation=worker_conv,
+            user=alice,
+            mode=AgentRunMode.SEND,
+            status=AgentRunStatus.WAITING,
+            pending_tool_name="ask_user",
+            pending_tool_call_id="tc-stranded",
+        )
+        stranded_child = await BotActivity.create(
+            id=uuid4(),
+            user_id=alice.id,
+            bot_conversation_id=conv.id,
+            parent_activity_id=parent.id,
+            underlying_run_type="agent_run",
+            underlying_run_id=stranded_run.id,
+            status=BotActivityStatus.CANCELLED,
+            kind=BotActivityKind.AGENT,
+            title="Stranded cancelled child",
+        )
+        with (
+            patch("app.services.audit_log.AuditLogService.log", new=AsyncMock()),
+            patch.object(svc, "publish_bot_activity_event", new=AsyncMock()),
+        ):
+            await cancel_bot_activity(activity_id=parent.id, user=alice)
+        refreshed_run = await AgentRun.get(id=stranded_run.id)
+        assert refreshed_run.status == AgentRunStatus.STOPPED
+        assert (
+            await BotActivity.get(id=stranded_child.id)
+        ).status == BotActivityStatus.CANCELLED
+    finally:
+        await Tortoise.close_connections()
+
+
+@pytest.mark.anyio
+async def test_proactive_injector_recovers_alerts_on_retry():
+    from app.services import bot_activity as svc
+
+    await _init_db()
+    try:
+        alice = await _create_user("proactive_retry_alice")
+        _, bot_agent = await ensure_colsland_bot(alice)
+        conv = await Conversation.create(
+            id=uuid4(),
+            agent_id=bot_agent.id,
+            user_id=alice.id,
+            title="Primary",
+            is_internal_worker=False,
+        )
+        msg_id = uuid4()
+        send_mock = AsyncMock(side_effect=[RuntimeError("notif down"), None])
+        publish_mock = AsyncMock()
+        with (
+            patch.object(svc, "publish_bot_activity_event", publish_mock),
+            patch(
+                "app.services.auto_notification.AutoNotificationService.send",
+                send_mock,
+            ),
+        ):
+            with pytest.raises(RuntimeError, match="notif down"):
+                await svc.BotTimelineInjector.inject_message(
+                    bot_conversation_id=conv.id,
+                    user_id=alice.id,
+                    content="Standup in 5 minutes",
+                    origin="proactive",
+                    message_id=msg_id,
+                    notify_title="Standup reminder",
+                    notify_content="Standup in 5 minutes",
+                )
+            reused = await svc.BotTimelineInjector.inject_message(
+                bot_conversation_id=conv.id,
+                user_id=alice.id,
+                content="Standup in 5 minutes",
+                origin="proactive",
+                message_id=msg_id,
+                notify_title="Standup reminder",
+                notify_content="Standup in 5 minutes",
+            )
+        assert reused.id == msg_id
+        assert publish_mock.await_count == 2
+        assert send_mock.await_count == 2
+        first_nid = send_mock.await_args_list[0].kwargs["notification_id"]
+        second_nid = send_mock.await_args_list[1].kwargs["notification_id"]
+        assert first_nid == second_nid
     finally:
         await Tortoise.close_connections()
 

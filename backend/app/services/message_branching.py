@@ -374,8 +374,10 @@ async def activate_conversation_branch(
     active_ids = set(canonical_ids)
     # Async Bot timeline injections (task callbacks, escalated questions, and
     # proactive reminders) may commit while a turn is finishing. Preserve any
-    # active canonical injected chain anchored to a node on this active path.
+    # active canonical injected chain anchored to a node on this active path
+    # without re-activating superseded members of an already-selected version group.
     if active_ids:
+        selected_version_roots = set(newest_by_root)
         frontier = set(active_ids)
         while frontier:
             injected_children = (
@@ -386,12 +388,29 @@ async def activate_conversation_branch(
                     branch_parent_id__in=list(frontier),
                 )
                 .using_db(using_db)
-                .only("id")
+                .only("id", "parent_id", "version_number", "created_at")
                 .all()
             )
-            next_frontier = {
-                msg.id for msg in injected_children if msg.id not in active_ids
-            }
+            chosen_by_root: dict[UUID, Message] = {}
+            for msg in injected_children:
+                if msg.id in active_ids:
+                    continue
+                root = get_version_root_id(msg)
+                if root in selected_version_roots:
+                    continue
+                current = chosen_by_root.get(root)
+                if current is None or (
+                    msg.version_number,
+                    msg.created_at,
+                    str(msg.id),
+                ) > (
+                    current.version_number,
+                    current.created_at,
+                    str(current.id),
+                ):
+                    chosen_by_root[root] = msg
+            selected_version_roots.update(chosen_by_root)
+            next_frontier = {msg.id for msg in chosen_by_root.values()}
             active_ids.update(next_frontier)
             frontier = next_frontier
     if round_ids:

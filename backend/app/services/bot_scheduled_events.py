@@ -169,8 +169,8 @@ def compute_next_cron_run_at(
             data={"detail": f"Invalid cron expression: {cron_expr}"},
         ) from exc
 
-    dom_restricted = parts[2].strip() != "*"
-    dow_restricted = parts[4].strip() != "*"
+    dom_restricted = not parts[2].strip().startswith("*")
+    dow_restricted = not parts[4].strip().startswith("*")
     zone = ZoneInfo(tz_name)
     anchor_local = (base_time or now_utc()).astimezone(zone)
     candidate = anchor_local.replace(second=0, microsecond=0).astimezone(

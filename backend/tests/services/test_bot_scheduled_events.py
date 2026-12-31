@@ -483,6 +483,30 @@ async def test_activate_branch_preserves_concurrent_proactive_message():
         # Switching back to the original branch MUST re-activate its proactive child.
         await activate_conversation_branch(conv.id, [user_msg, reply_msg])
         assert (await Message.get(id=proactive_msg.id)).is_active is True
+
+        # Regenerating a proactive message must keep only the selected version active.
+        regenerated = await Message.create(
+            conversation_id=conv.id,
+            role=MessageRole.ASSISTANT,
+            content="21:07 线上站会提醒（更新版）",
+            parent_id=proactive_msg.id,
+            version_number=2,
+            branch_parent_id=reply_msg.id,
+            round_id=uuid4(),
+            round_index=1,
+            round_role=MessageRoundRole.ASSISTANT_FINAL,
+            is_round_canonical=True,
+            is_active=True,
+            origin="proactive",
+        )
+        await activate_conversation_branch(conv.id, [user_msg, reply_msg, regenerated])
+        assert (await Message.get(id=regenerated.id)).is_active is True
+        assert (await Message.get(id=proactive_msg.id)).is_active is False
+
+        # When multiple unanchored injected versions share a parent, only newest activates.
+        await activate_conversation_branch(conv.id, [user_msg, reply_msg])
+        assert (await Message.get(id=regenerated.id)).is_active is True
+        assert (await Message.get(id=proactive_msg.id)).is_active is False
     finally:
         await Tortoise.close_connections()
 
@@ -507,6 +531,14 @@ def test_cron_dom_dow_or_semantics_and_dec_rollover_and_steps():
         base_time=datetime(2026, 12, 30, 9, 14, tzinfo=UTC),
     )
     assert step_next == datetime(2026, 12, 30, 9, 15, tzinfo=UTC)
+
+    # Leading-wildcard stepped DOM still uses AND matching with DOW (cronie semantics).
+    wildcard_and = svc.compute_next_cron_run_at(
+        "0 9 */1 * 1",
+        "UTC",
+        base_time=datetime(2026, 12, 28, 10, 0, tzinfo=UTC),
+    )
+    assert wildcard_and == datetime(2027, 1, 4, 9, 0, tzinfo=UTC)
 
     with pytest.raises(BusinessError):
         svc.compute_next_cron_run_at("*/0 * * * *", "UTC", base_time=base)
@@ -1097,9 +1129,28 @@ async def test_scheduled_event_validation_idempotency_cancel_and_max_runs():
             assert blank_second.idempotency_key is None
 
             # IntegrityError race falls back to existing idempotency row.
-            with patch(
-                "app.services.bot_scheduled_events.BotScheduledEvent.create",
-                new=AsyncMock(side_effect=IntegrityError("dup")),
+            orig_get_or_none = BotScheduledEvent.get_or_none
+            lookup_calls = 0
+
+            async def _raced_lookup(*args, **kwargs):
+                nonlocal lookup_calls
+                if kwargs.get("idempotency_key") == "idem-race":
+                    lookup_calls += 1
+                    if lookup_calls == 1:
+                        return None
+                    return created
+                return await orig_get_or_none(*args, **kwargs)
+
+            mock_create = AsyncMock(side_effect=IntegrityError("dup"))
+            with (
+                patch(
+                    "app.services.bot_scheduled_events.BotScheduledEvent.get_or_none",
+                    side_effect=_raced_lookup,
+                ),
+                patch(
+                    "app.services.bot_scheduled_events.BotScheduledEvent.create",
+                    new=mock_create,
+                ),
             ):
                 raced = await svc.create_scheduled_event(
                     user=user,
@@ -1107,9 +1158,11 @@ async def test_scheduled_event_validation_idempotency_cancel_and_max_runs():
                     title="Idempotent reminder",
                     schedule_kind=BotScheduleKind.ONCE,
                     run_at=datetime.now(UTC) + timedelta(minutes=5),
-                    idempotency_key="idem-1",
+                    idempotency_key="idem-race",
                 )
                 assert raced.id == created.id
+                mock_create.assert_awaited_once()
+                assert lookup_calls == 2
 
             # IntegrityError without idempotency_key or without matching row re-raises.
             with patch(

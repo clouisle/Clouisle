@@ -26,7 +26,7 @@ import time
 from collections.abc import Awaitable, Callable
 from datetime import timedelta
 from typing import Any
-from uuid import UUID, uuid4
+from uuid import UUID, uuid4, uuid5
 
 from tortoise.backends.base.client import BaseDBAsyncClient
 from tortoise.exceptions import IntegrityError
@@ -85,6 +85,14 @@ _TERMINAL_AGENT_RUN_STATUSES: frozenset[AgentRunStatus] = frozenset(
         AgentRunStatus.FAILED,
         AgentRunStatus.STOPPED,
         AgentRunStatus.INTERRUPTED,
+    }
+)
+_TERMINAL_WORKFLOW_RUN_STATUSES: frozenset[RunStatus] = frozenset(
+    {
+        RunStatus.SUCCESS,
+        RunStatus.FAILED,
+        RunStatus.CANCELLED,
+        RunStatus.TIMEOUT,
     }
 )
 _CONTROL_CHARS_RE = re.compile(r"[\x00-\x1f\x7f]+")
@@ -1106,11 +1114,42 @@ async def steer_bot_activity(
     return {"mode": "continued", "activity": serialize_bot_activity(activity)}
 
 
+async def _stop_underlying_run_if_active(
+    run_type: str | None,
+    run_id: UUID | None,
+) -> None:
+    """Stop a non-terminal underlying run for a cancelled activity."""
+    if run_type == "agent_run" and run_id:
+        run = await AgentRun.get_or_none(id=run_id)
+        if run is not None and run.status not in _TERMINAL_AGENT_RUN_STATUSES:
+            from app.services import agent_run_store
+
+            stopped = None
+            run_status = run.status
+            if run.status == AgentRunStatus.QUEUED:
+                stopped = await agent_run_store.stop_queued_run(run.id)
+                if stopped is None:
+                    current = await AgentRun.get_or_none(id=run.id)
+                    run_status = current.status if current is not None else None
+            if stopped is None and run_status == AgentRunStatus.WAITING:
+                stopped = await agent_run_store.stop_waiting_run(run.id)
+            if stopped is None and run_status is not None:
+                await agent_run_store.enqueue_input(
+                    run_id=run.id,
+                    kind=AgentRunInputKind.STOP,
+                    content=None,
+                )
+    elif run_type == "workflow_run" and run_id:
+        from app.services.workflow import WorkflowOrchestrator
+
+        await WorkflowOrchestrator().cancel(str(run_id))
+
+
 async def _cascade_cancel_active_children(
     activity: BotActivity,
     user: User,
 ) -> None:
-    """Best-effort cancel of active child activities when a parent is cancelled."""
+    """Best-effort cancel of active or still-running cancelled child activities."""
     try:
         child_ids = list(
             await BotActivity.filter(
@@ -1119,6 +1158,47 @@ async def _cascade_cancel_active_children(
                 status__in=ACTIVE_BOT_ACTIVITY_STATUSES,
             ).values_list("id", flat=True)
         )
+        cancelled_children = list(
+            await BotActivity.filter(
+                parent_activity_id=activity.id,
+                user_id=user.id,
+                status=BotActivityStatus.CANCELLED,
+                underlying_run_id__isnull=False,
+            ).values_list("id", "underlying_run_type", "underlying_run_id")
+        )
+        agent_run_ids = [
+            rid for _, rtype, rid in cancelled_children if rtype == "agent_run" and rid
+        ]
+        workflow_run_ids = [
+            rid
+            for _, rtype, rid in cancelled_children
+            if rtype == "workflow_run" and rid
+        ]
+        active_agent_runs = (
+            set(
+                await AgentRun.filter(
+                    id__in=agent_run_ids,
+                    status__not_in=_TERMINAL_AGENT_RUN_STATUSES,
+                ).values_list("id", flat=True)
+            )
+            if agent_run_ids
+            else set()
+        )
+        active_workflow_runs = (
+            set(
+                await WorkflowRun.filter(
+                    id__in=workflow_run_ids,
+                    status__not_in=_TERMINAL_WORKFLOW_RUN_STATUSES,
+                ).values_list("id", flat=True)
+            )
+            if workflow_run_ids
+            else set()
+        )
+        for child_id, rtype, rid in cancelled_children:
+            if (rtype == "agent_run" and rid in active_agent_runs) or (
+                rtype == "workflow_run" and rid in active_workflow_runs
+            ):
+                child_ids.append(child_id)
     except Exception:
         logger.warning(
             "Failed loading child activities for cancel cascade from activity %s",
@@ -1180,33 +1260,14 @@ async def cancel_bot_activity(
 
     if already_terminal is not None:
         if already_terminal.status == BotActivityStatus.CANCELLED:
+            await _stop_underlying_run_if_active(
+                already_terminal.underlying_run_type,
+                already_terminal.underlying_run_id,
+            )
             await _cascade_cancel_active_children(already_terminal, user)
         return already_terminal
 
-    if run_type == "agent_run" and run_id:
-        run = await AgentRun.get_or_none(id=run_id)
-        if run is not None and run.status not in _TERMINAL_AGENT_RUN_STATUSES:
-            from app.services import agent_run_store
-
-            stopped = None
-            run_status = run.status
-            if run.status == AgentRunStatus.QUEUED:
-                stopped = await agent_run_store.stop_queued_run(run.id)
-                if stopped is None:
-                    current = await AgentRun.get_or_none(id=run.id)
-                    run_status = current.status if current is not None else None
-            if stopped is None and run_status == AgentRunStatus.WAITING:
-                stopped = await agent_run_store.stop_waiting_run(run.id)
-            if stopped is None and run_status is not None:
-                await agent_run_store.enqueue_input(
-                    run_id=run.id,
-                    kind=AgentRunInputKind.STOP,
-                    content=None,
-                )
-    elif run_type == "workflow_run" and run_id:
-        from app.services.workflow import WorkflowOrchestrator
-
-        await WorkflowOrchestrator().cancel(str(run_id))
+    await _stop_underlying_run_if_active(run_type, run_id)
 
     await AuditLogService.log(
         user=user,
@@ -1688,135 +1749,17 @@ class BotTimelineInjector:
     """
 
     @staticmethod
-    async def inject_message(
+    async def _publish_effects(
         *,
-        bot_conversation_id: UUID,
+        msg: Message,
         user_id: UUID,
+        bot_conversation_id: UUID,
+        origin: str,
         content: str,
-        origin: str = "task_callback",
-        message_id: UUID | None = None,
-        linked_activity_id: UUID | None = None,
-        model_used: str | None = None,
-        token_usage: dict[str, int] | None = None,
-        duration_ms: int | None = None,
-        notify_title: str | None = None,
-        notify_content: str | None = None,
-        callback_targets: list[dict[str, Any]] | None = None,
-        require_claimed_callbacks: bool = False,
-        before_insert: Callable[[BaseDBAsyncClient], Awaitable[None]] | None = None,
-    ) -> Message:
-        async with in_transaction() as conn:
-            if before_insert is not None:
-                await before_insert(conn)
-            conversation = (
-                await Conversation.filter(id=bot_conversation_id, user_id=user_id)
-                .using_db(conn)
-                .select_for_update()
-                .first()
-            )
-            if conversation is None:
-                raise LookupError(f"Bot conversation {bot_conversation_id} not found")
-
-            if message_id is not None:
-                existing = await Message.get_or_none(
-                    id=message_id, conversation_id=bot_conversation_id, using_db=conn
-                )
-                if existing is not None:
-                    return existing
-
-            if origin == "task_callback" and callback_targets:
-                target_keys = {
-                    (str(entry["activity_id"]), int(entry.get("worker_generation", 0)))
-                    for entry in callback_targets
-                    if isinstance(entry, dict) and entry.get("activity_id")
-                }
-                if target_keys:
-                    existing_candidates = (
-                        await Message.filter(
-                            conversation_id=bot_conversation_id,
-                            origin="task_callback",
-                        )
-                        .using_db(conn)
-                        .order_by("-created_at")
-                        .limit(50)
-                    )
-                    for existing_msg in existing_candidates:
-                        if target_keys.issubset(
-                            _extract_covered_callback_keys(existing_msg)
-                        ):
-                            return existing_msg
-
-            if (
-                origin == "task_callback"
-                and require_claimed_callbacks
-                and callback_targets
-            ):
-                expected_claims = {
-                    UUID(str(entry["activity_id"])): int(
-                        entry.get("worker_generation", 0)
-                    )
-                    for entry in callback_targets
-                    if isinstance(entry, dict) and entry.get("activity_id")
-                }
-                if expected_claims:
-                    locked_rows = (
-                        await BotActivity.filter(id__in=list(expected_claims))
-                        .using_db(conn)
-                        .select_for_update()
-                    )
-                    rows_by_id = {row.id: row for row in locked_rows}
-                    for activity_id, generation in expected_claims.items():
-                        row = rows_by_id.get(activity_id)
-                        if (
-                            row is None
-                            or row.bot_conversation_id != bot_conversation_id
-                            or int(row.worker_generation or 0) != generation
-                            or row.status
-                            not in (
-                                BotActivityStatus.COMPLETED,
-                                BotActivityStatus.FAILED,
-                            )
-                            or row.callback_status
-                            != BotActivityCallbackStatus.COALESCING
-                        ):
-                            raise _CallbackClaimLost()
-
-            last_msg = (
-                await Message.filter(
-                    conversation_id=bot_conversation_id,
-                    is_active=True,
-                    is_round_canonical=True,
-                )
-                .using_db(conn)
-                .order_by("-created_at", "-id")
-                .first()
-            )
-            msg = await Message.create(
-                id=message_id or uuid4(),
-                conversation_id=bot_conversation_id,
-                role=MessageRole.ASSISTANT,
-                content=content,
-                branch_parent_id=last_msg.id if last_msg else None,
-                round_id=uuid4(),
-                round_index=1,
-                round_role=MessageRoundRole.ASSISTANT_FINAL,
-                is_round_canonical=True,
-                round_status=MessageRoundStatus.COMPLETED,
-                origin=origin,
-                linked_activity_id=linked_activity_id,
-                linked_activity_refs=callback_targets,
-                model_used=model_used,
-                token_usage=token_usage,
-                duration_ms=duration_ms,
-                using_db=conn,
-            )
-            conversation.message_count = int(conversation.message_count or 0) + 1
-            conversation.updated_at = now_utc()
-            await conversation.save(
-                using_db=conn,
-                update_fields=["message_count", "updated_at"],
-            )
-
+        linked_activity_id: UUID | None,
+        notify_title: str | None,
+        notify_content: str | None,
+    ) -> None:
         await publish_bot_activity_event(
             user_id,
             bot_conversation_id,
@@ -1850,6 +1793,7 @@ class BotTimelineInjector:
                     level=NotificationLevel.LOW,
                     required_in_app=True,
                     in_app_only=True,
+                    notification_id=uuid5(msg.id, "bot_timeline_notification"),
                     data={
                         "origin": origin,
                         "bot_conversation_id": str(bot_conversation_id),
@@ -1859,11 +1803,164 @@ class BotTimelineInjector:
                     },
                 )
             except Exception:
+                if origin == "proactive":
+                    logger.warning(
+                        "Failed sending proactive notification for Bot timeline message %s",
+                        msg.id,
+                        exc_info=True,
+                    )
+                    raise
                 logger.debug(
                     "In-app notification skipped for Bot timeline message %s",
                     msg.id,
                     exc_info=True,
                 )
+
+    @staticmethod
+    async def inject_message(
+        *,
+        bot_conversation_id: UUID,
+        user_id: UUID,
+        content: str,
+        origin: str = "task_callback",
+        message_id: UUID | None = None,
+        linked_activity_id: UUID | None = None,
+        model_used: str | None = None,
+        token_usage: dict[str, int] | None = None,
+        duration_ms: int | None = None,
+        notify_title: str | None = None,
+        notify_content: str | None = None,
+        callback_targets: list[dict[str, Any]] | None = None,
+        require_claimed_callbacks: bool = False,
+        before_insert: Callable[[BaseDBAsyncClient], Awaitable[None]] | None = None,
+    ) -> Message:
+        existing_reused = False
+        async with in_transaction() as conn:
+            if before_insert is not None:
+                await before_insert(conn)
+            conversation = (
+                await Conversation.filter(id=bot_conversation_id, user_id=user_id)
+                .using_db(conn)
+                .select_for_update()
+                .first()
+            )
+            if conversation is None:
+                raise LookupError(f"Bot conversation {bot_conversation_id} not found")
+
+            if message_id is not None:
+                existing = await Message.get_or_none(
+                    id=message_id, conversation_id=bot_conversation_id, using_db=conn
+                )
+                if existing is not None:
+                    msg = existing
+                    existing_reused = True
+
+            if not existing_reused and origin == "task_callback" and callback_targets:
+                target_keys = {
+                    (str(entry["activity_id"]), int(entry.get("worker_generation", 0)))
+                    for entry in callback_targets
+                    if isinstance(entry, dict) and entry.get("activity_id")
+                }
+                if target_keys:
+                    existing_candidates = (
+                        await Message.filter(
+                            conversation_id=bot_conversation_id,
+                            origin="task_callback",
+                        )
+                        .using_db(conn)
+                        .order_by("-created_at")
+                        .limit(50)
+                    )
+                    for existing_msg in existing_candidates:
+                        if target_keys.issubset(
+                            _extract_covered_callback_keys(existing_msg)
+                        ):
+                            return existing_msg
+
+            if (
+                not existing_reused
+                and origin == "task_callback"
+                and require_claimed_callbacks
+                and callback_targets
+            ):
+                expected_claims = {
+                    UUID(str(entry["activity_id"])): int(
+                        entry.get("worker_generation", 0)
+                    )
+                    for entry in callback_targets
+                    if isinstance(entry, dict) and entry.get("activity_id")
+                }
+                if expected_claims:
+                    locked_rows = (
+                        await BotActivity.filter(id__in=list(expected_claims))
+                        .using_db(conn)
+                        .select_for_update()
+                    )
+                    rows_by_id = {row.id: row for row in locked_rows}
+                    for activity_id, generation in expected_claims.items():
+                        row = rows_by_id.get(activity_id)
+                        if (
+                            row is None
+                            or row.bot_conversation_id != bot_conversation_id
+                            or int(row.worker_generation or 0) != generation
+                            or row.status
+                            not in (
+                                BotActivityStatus.COMPLETED,
+                                BotActivityStatus.FAILED,
+                            )
+                            or row.callback_status
+                            != BotActivityCallbackStatus.COALESCING
+                        ):
+                            raise _CallbackClaimLost()
+
+            if not existing_reused:
+                last_msg = (
+                    await Message.filter(
+                        conversation_id=bot_conversation_id,
+                        is_active=True,
+                        is_round_canonical=True,
+                    )
+                    .using_db(conn)
+                    .order_by("-created_at", "-id")
+                    .first()
+                )
+                msg = await Message.create(
+                    id=message_id or uuid4(),
+                    conversation_id=bot_conversation_id,
+                    role=MessageRole.ASSISTANT,
+                    content=content,
+                    branch_parent_id=last_msg.id if last_msg else None,
+                    round_id=uuid4(),
+                    round_index=1,
+                    round_role=MessageRoundRole.ASSISTANT_FINAL,
+                    is_round_canonical=True,
+                    round_status=MessageRoundStatus.COMPLETED,
+                    origin=origin,
+                    linked_activity_id=linked_activity_id,
+                    linked_activity_refs=callback_targets,
+                    model_used=model_used,
+                    token_usage=token_usage,
+                    duration_ms=duration_ms,
+                    using_db=conn,
+                )
+                conversation.message_count = int(conversation.message_count or 0) + 1
+                conversation.updated_at = now_utc()
+                await conversation.save(
+                    using_db=conn,
+                    update_fields=["message_count", "updated_at"],
+                )
+
+        if not existing_reused or origin == "proactive":
+            await BotTimelineInjector._publish_effects(
+                msg=msg,
+                user_id=user_id,
+                bot_conversation_id=bot_conversation_id,
+                origin=origin,
+                content=content,
+                linked_activity_id=linked_activity_id,
+                notify_title=notify_title,
+                notify_content=notify_content,
+            )
         return msg
 
 

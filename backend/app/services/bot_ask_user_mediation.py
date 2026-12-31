@@ -25,6 +25,7 @@ import json
 import logging
 import math
 import re
+from collections.abc import Callable
 from datetime import timedelta
 from typing import Any
 from uuid import UUID, uuid5
@@ -132,17 +133,27 @@ def _has_high_risk_question(questions: list[dict[str, Any]]) -> bool:
     return False
 
 
+def _fallback_decision(reason: str) -> dict[str, Any]:
+    return {
+        "action": "escalate",
+        "answers": {},
+        "confidence": 0.0,
+        "reason": reason,
+        "user_prompt": "",
+    }
+
+
 def _parse_mediation_decision(raw_text: str) -> dict[str, Any]:
     cleaned = _JSON_FENCE_RE.sub("", (raw_text or "").strip()).strip()
     try:
         parsed = json.loads(cleaned)
     except json.JSONDecodeError:
-        return {"action": "escalate", "reason": "invalid_json_decision"}
+        return _fallback_decision("invalid_json_decision")
     if not isinstance(parsed, dict):
-        return {"action": "escalate", "reason": "invalid_decision_shape"}
+        return _fallback_decision("invalid_decision_shape")
     action = str(parsed.get("action") or "").strip().lower()
     if action not in ("auto_answer", "escalate"):
-        return {"action": "escalate", "reason": "unknown_decision_action"}
+        return _fallback_decision("unknown_decision_action")
     try:
         confidence = float(parsed.get("confidence", 0.0))
     except (TypeError, ValueError):
@@ -314,24 +325,57 @@ async def _resume_waiting_run(
     skipped: bool = False,
     activity: BotActivity | None = None,
     activity_updates: dict[str, Any] | None = None,
+    build_activity_updates: Callable[[BotActivity], dict[str, Any]] | None = None,
     mediated: bool = False,
 ) -> AgentRun | None:
     from app.services.agent_run_store import submit_user_answers
     from app.services.agent_submission import dispatch_run
 
+    applied_updates: dict[str, Any] | None = activity_updates
+
     async def update_activity(conn: BaseDBAsyncClient) -> bool:
-        assert activity is not None and activity_updates is not None
-        query = (
-            _mediation_claim(activity, tool_call_id)
-            if mediated
-            else BotActivity.filter(
+        nonlocal applied_updates
+        assert activity is not None
+        if mediated:
+            assert activity_updates is not None
+            applied_updates = activity_updates
+            return (
+                await _mediation_claim(activity, tool_call_id)
+                .using_db(conn)
+                .update(**activity_updates)
+                == 1
+            )
+        fresh = (
+            await BotActivity.filter(
                 id=activity.id,
                 underlying_run_id=run.id,
                 worker_generation=activity.worker_generation,
                 status=BotActivityStatus.WAITING_INPUT,
             )
+            .using_db(conn)
+            .select_for_update()
+            .first()
         )
-        return await query.using_db(conn).update(**activity_updates) == 1
+        if fresh is None:
+            return False
+        updates = (
+            build_activity_updates(fresh)
+            if build_activity_updates is not None
+            else activity_updates
+        )
+        assert updates is not None
+        applied_updates = updates
+        return (
+            await BotActivity.filter(
+                id=fresh.id,
+                underlying_run_id=run.id,
+                worker_generation=fresh.worker_generation,
+                status=BotActivityStatus.WAITING_INPUT,
+            )
+            .using_db(conn)
+            .update(**updates)
+            == 1
+        )
 
     resumed = await submit_user_answers(
         run.id,
@@ -345,13 +389,13 @@ async def _resume_waiting_run(
     payload = resumed.worker_payload
     if not isinstance(payload, dict):
         raise RuntimeError("run resume payload is missing")
-    if activity is not None and activity_updates is not None:
+    if activity is not None and applied_updates is not None:
         from app.services.bot_activity import (
             publish_bot_activity_event,
             serialize_bot_activity,
         )
 
-        for field, value in activity_updates.items():
+        for field, value in applied_updates.items():
             setattr(activity, field, value)
         await publish_bot_activity_event(
             activity.user_id,
@@ -864,7 +908,7 @@ async def answer_waiting_activity(
         "answers": payload_answers,
         "created_at": answered_at.isoformat(),
     }
-    history = _append_mediation_history(activity, entry)
+    progress_text = t("bot_activity_progress_running", lang=user_locale)
     before_state = {
         "status": activity.status.value,
         "mediation_state": str(activity.mediation_state or "none"),
@@ -873,22 +917,29 @@ async def answer_waiting_activity(
         "status": BotActivityStatus.RUNNING.value,
         "mediation_state": "none",
     }
-    progress_text = t("bot_activity_progress_running", lang=user_locale)
+
+    def build_human_updates(fresh: BotActivity) -> dict[str, Any]:
+        # Append onto the locked row's mediation_history so a concurrent
+        # escalation that committed during resolve_language is never lost.
+        before_state["status"] = fresh.status.value
+        before_state["mediation_state"] = str(fresh.mediation_state or "none")
+        return {
+            "status": BotActivityStatus.RUNNING,
+            "mediation_state": "none",
+            "mediation_lease_until": None,
+            "mediation_history": _append_mediation_history(fresh, entry),
+            "progress_summary": progress_text,
+            "heartbeat_at": answered_at,
+            "updated_at": answered_at,
+        }
+
     resumed = await _resume_waiting_run(
         run=run,
         tool_call_id=tool_call_id,
         answers=payload_answers,
         skipped=skipped,
         activity=activity,
-        activity_updates={
-            "status": BotActivityStatus.RUNNING,
-            "mediation_state": "none",
-            "mediation_lease_until": None,
-            "mediation_history": history,
-            "progress_summary": progress_text,
-            "heartbeat_at": answered_at,
-            "updated_at": answered_at,
-        },
+        build_activity_updates=build_human_updates,
     )
     if resumed is None:
         raise BusinessError(
