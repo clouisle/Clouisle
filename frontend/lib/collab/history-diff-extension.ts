@@ -135,7 +135,7 @@ function netZeroIds(previous: YH.Doc, next: YH.Doc): YH.IdSet {
  * ranges are labelled with an empty author and render as "unknown".
  */
 function addUnknownAttributions(
-  existing: HistoryContentMap['inserts'] | HistoryContentMap['deletes'] | null,
+  existing: HistoryContentMap['inserts'] | null,
   diff: YH.IdSet,
   kind: 'insert' | 'delete',
   exclude: YH.IdSet,

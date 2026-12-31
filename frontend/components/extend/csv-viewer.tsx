@@ -68,7 +68,9 @@ type CsvSearchResult = {
   columnTitle: string
 }
 function toDisplayString(value: unknown): string {
-  return value === null || value === undefined ? "" : String(value)
+  if (value === null || value === undefined) return ""
+  if (typeof value === "object") return JSON.stringify(value)
+  return String(value as string | number | boolean | bigint | symbol)
 }
 function normalizeHeaderTitle(
   header: string,

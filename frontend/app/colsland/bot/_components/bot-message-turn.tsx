@@ -495,7 +495,9 @@ export function BotMessageTurn({
         >
           <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
           <span className="break-words">
-            {String(message.metadata?.errorMessage || t('loadFailed'))}
+            {typeof message.metadata?.errorMessage === 'string' && message.metadata.errorMessage
+              ? message.metadata.errorMessage
+              : t('loadFailed')}
           </span>
         </div>
       )}

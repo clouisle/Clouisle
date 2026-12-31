@@ -22,7 +22,7 @@ Object.assign(globalThis, {
   HTMLInputElement: window.HTMLInputElement,
   HTMLFormElement: window.HTMLFormElement,
   Node: window.Node,
-  getComputedStyle: window.getComputedStyle,
+  getComputedStyle: window.getComputedStyle.bind(window),
   IS_REACT_ACT_ENVIRONMENT: true,
 })
 

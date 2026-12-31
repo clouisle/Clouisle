@@ -7,7 +7,7 @@ import { AdminAppEditProviders } from '../../../_components/admin-app-edit-provi
 import { useParams } from '@/lib/navigation'
 
 export default function AdminWorkflowEditPage() {
-  const { id = '' } = useParams<{ id: string }>()
+  const { id } = useParams<{ id: string }>()
 
   return (
     <RoutePermissionGuard>

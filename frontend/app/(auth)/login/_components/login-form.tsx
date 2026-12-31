@@ -148,7 +148,7 @@ export function LoginForm() {
         // 获取设置失败，使用默认值
       }
     }
-    loadSettings()
+    void loadSettings()
   }, [loadCaptcha])
   
   // 清除单个字段错误
@@ -197,7 +197,7 @@ export function LoginForm() {
 
   React.useEffect(() => {
     if (shouldShowCaptcha && !captcha && !captchaLoading) {
-      loadCaptcha()
+      void loadCaptcha()
     }
   }, [captcha, captchaLoading, loadCaptcha, shouldShowCaptcha])
 
@@ -205,7 +205,7 @@ export function LoginForm() {
     const challenge = captcha ? parseClickChallenge(captcha.challenge) : null
     if (!captcha || !challenge) {
       setFieldErrors({ captcha: t('captchaLoadFailed') })
-      loadCaptcha()
+      void loadCaptcha()
       return
     }
 
@@ -224,7 +224,7 @@ export function LoginForm() {
     } catch {
       setCaptchaToken('')
       setFieldErrors({ captcha: t('captchaInvalid') })
-      loadCaptcha()
+      void loadCaptcha()
     } finally {
       setCaptchaLoading(false)
     }
@@ -237,7 +237,7 @@ export function LoginForm() {
     // 验证码检查
     if (captchaEnabled && !captchaToken) {
       setFieldErrors({ captcha: t('captchaRequired') })
-      if (!captcha) loadCaptcha()
+      if (!captcha) void loadCaptcha()
       return
     }
     
@@ -303,7 +303,7 @@ export function LoginForm() {
         if (err.code === 5303 || err.code === 5302) {
           setFieldErrors({ captcha: t('captchaInvalid') })
           if (captchaEnabled) {
-            loadCaptcha()
+            void loadCaptcha()
           }
         }
         // 邮箱未验证 (EMAIL_NOT_VERIFIED = 5004)

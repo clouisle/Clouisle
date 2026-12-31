@@ -2599,7 +2599,7 @@ function parseListMarkerContentIndent(
   if (/^[-*_]$/.test(marker)) {
     const body = rest.trimEnd()
     const markerChars = body.replace(/[ \t]/g, '')
-    if (markerChars.length >= 3 && [...markerChars].every((char) => char === marker)) {
+    if (markerChars.length >= 3 && markerChars === marker.repeat(markerChars.length)) {
       return null
     }
   }

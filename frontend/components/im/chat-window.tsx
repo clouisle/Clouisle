@@ -216,20 +216,22 @@ const MessageRow = React.memo(function MessageRow({
         (msg.payload as Record<string, unknown>)
       : null
 
+  const asId = (value: unknown): string | null =>
+    typeof value === 'string' || typeof value === 'number' ? String(value) : null
   const pauseReqId =
-    pauseData?.pause_request_id ||
-    pauseData?.pauseRequestId ||
-    (msg.payload?.pause_request_id as string)
+    asId(pauseData?.pause_request_id) ||
+    asId(pauseData?.pauseRequestId) ||
+    asId(msg.payload?.pause_request_id)
   const workflowId =
-    pauseData?.workflow_id ||
-    pauseData?.workflowId ||
-    (msg.payload?.workflow_id as string)
+    asId(pauseData?.workflow_id) ||
+    asId(pauseData?.workflowId) ||
+    asId(msg.payload?.workflow_id)
   const runId =
-    pauseData?.run_id || pauseData?.runId || (msg.payload?.run_id as string)
+    asId(pauseData?.run_id) || asId(pauseData?.runId) || asId(msg.payload?.run_id)
   // A tool approval is execution-scoped: the card decides that execution in
   // place and keeps the run link for context.
   const isToolApproval = actionCardType === 'tool_approval'
-  const toolExecutionId = isToolApproval ? pauseData?.tool_execution_id : undefined
+  const toolExecutionId = isToolApproval ? asId(pauseData?.tool_execution_id) : null
   // A decided request keeps its message; the card then reports the outcome
   // instead of offering buttons that can no longer work.
   const approvalResolution = isToolApproval
@@ -427,7 +429,7 @@ const MessageRow = React.memo(function MessageRow({
             {approvalResolution ? (
               <div className="space-y-3 px-4 py-3">
                 <ToolApprovalActions
-                  executionId={String(toolExecutionId)}
+                  executionId={toolExecutionId}
                   resolution={approvalResolution}
                   subject={pauseData?.tool_name as string | undefined}
                 />
@@ -454,7 +456,7 @@ const MessageRow = React.memo(function MessageRow({
                 >
                   {approvalPreview && typeof approvalRequestId === 'string' && (
                     <ToolApprovalActions
-                      executionId={String(toolExecutionId)}
+                      executionId={toolExecutionId}
                       requestId={approvalRequestId}
                       preview={approvalPreview}
                       onResolved={() => onToolApprovalResolved(msg)}
@@ -483,9 +485,9 @@ const MessageRow = React.memo(function MessageRow({
             </div>
             <div className="border-t px-4 py-2.5 empty:hidden">
               <PauseRequestActions
-                workflowId={String(workflowId)}
-                runId={String(runId)}
-                pauseRequestId={String(pauseReqId)}
+                workflowId={workflowId}
+                runId={runId}
+                pauseRequestId={pauseReqId}
                 variant="compact"
                 onResolved={onPauseResolved}
               />
@@ -746,7 +748,7 @@ export function ChatWindow({
     if (targetSeq) {
       setHasLoadedEarlier(false)
       setUnreadWatermark(null)
-      loadInitialMessages(convId, targetSeq)
+      void loadInitialMessages(convId, targetSeq)
       return
     }
 
@@ -756,7 +758,7 @@ export function ChatWindow({
     const watermark = hasUnread ? conversation.last_read_seq : null
     setUnreadWatermark(watermark)
 
-    loadInitialMessages(convId, null, watermark, conversation.unread_count)
+    void loadInitialMessages(convId, null, watermark, conversation.unread_count)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [convId, targetSeq, loadInitialMessages])
 
@@ -941,7 +943,7 @@ export function ChatWindow({
     const text = inputText.trim()
     if (!convId || sending || isReadOnly || uploading) return
     // 与后端 max_length 对齐（按 Unicode 码点计数），超限时不发送并保留草稿
-    if (text && [...text].length > 10000) {
+    if (text && Array.from(text).length > 10000) {
       toast.error(t('composerMessageTooLong'))
       return
     }
@@ -1030,7 +1032,7 @@ export function ChatWindow({
 
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault()
-      handleSend()
+      void handleSend()
       textareaRef.current?.focus()
     }
   }

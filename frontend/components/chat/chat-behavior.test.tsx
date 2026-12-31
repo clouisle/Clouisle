@@ -3,7 +3,7 @@ import React from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 
 mock.module('@/lib/i18n', () => ({
-  useTranslations: (namespace?: string) => (key: string, values?: Record<string, unknown>) => {
+  useTranslations: (namespace?: string) => (key: string, values?: Record<string, string | number>) => {
     if (namespace === 'chat.input' && key === 'maxFilesReached') return `Max ${values?.max} files`
     return key
   },

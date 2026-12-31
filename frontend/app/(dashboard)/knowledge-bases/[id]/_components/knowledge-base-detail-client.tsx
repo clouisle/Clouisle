@@ -75,13 +75,13 @@ export function KnowledgeBaseDetailClient({ knowledgeBaseId }: KnowledgeBaseDeta
   }, [knowledgeBaseId, router])
   
   React.useEffect(() => {
-    loadKnowledgeBase()
+    void loadKnowledgeBase()
   }, [loadKnowledgeBase])
   
   // 刷新文档列表 (静默刷新统计，不显示加载状态)
   const refreshDocuments = () => {
     setRefreshTrigger(prev => prev + 1)
-    loadKnowledgeBase(false) // 静默刷新统计
+    void loadKnowledgeBase(false) // 静默刷新统计
   }
   
   if (isLoading || !knowledgeBase) {

@@ -147,7 +147,7 @@ describe('SiteSettingsStoragePage', () => {
 
     const originalSetInterval = globalThis.setInterval
     const originalSetTimeout = globalThis.setTimeout
-    globalThis.setInterval = ((callback: () => void) => { void callback(); return 1 }) as typeof setInterval
+    globalThis.setInterval = ((callback: () => void) => { callback(); return 1 }) as typeof setInterval
     globalThis.setTimeout = (() => 2) as typeof setTimeout
     try {
       findAll(tree, components.Button)[0].props.onClick?.()

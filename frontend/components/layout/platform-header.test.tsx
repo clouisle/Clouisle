@@ -32,7 +32,7 @@ const tourConfigs: Array<{ id: string; title: string; showInPlatformMenu?: boole
 
 mock.module('@/lib/i18n', () => ({
   useLocale: () => 'en',
-  useTranslations: () => (key: string, values?: Record<string, unknown>) => values ? `${key}:${String(values.tours ?? '')}` : key,
+  useTranslations: () => (key: string, values?: Record<string, unknown>) => values ? `${key}:${typeof values.tours === 'string' || typeof values.tours === 'number' ? String(values.tours) : ''}` : key,
 }))
 
 mock.module('@/lib/navigation', () => ({

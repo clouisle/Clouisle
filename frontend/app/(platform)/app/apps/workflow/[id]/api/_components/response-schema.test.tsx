@@ -17,6 +17,7 @@ mock.module("@/components/ui/table", () => Object.fromEntries(
 
 const { ResponseSchema } = await import("./response-schema");
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+// oxlint-disable-next-line typescript/no-redundant-type-constituents
 let renderer: ReactTestRenderer | undefined;
 afterEach(() => {
   if (renderer) act(() => renderer!.unmount());

@@ -13,9 +13,9 @@ import platformMessages from '@/i18n/en/platform.json'
 import { colslandApi } from '@/lib/api'
 import {
   buildHistoryAttributions,
-  type HistoryEditSession,
   type HistoryUpdateEntry,
 } from '@/lib/collab/history-attribution'
+import type { HistoryEditSession } from '../../../lib/collab/history-attribution'
 import {
   createHistoryDiffBridge,
   HistoryDiffExtension,
@@ -214,7 +214,7 @@ function createParagraphBaseline(text: string): Uint8Array {
  */
 function createStyledParagraphBaseline(text: string): Uint8Array {
   const seed = BlockNoteEditor.create({ schema: documentSchema })
-  const content = [...text].map((character, index) => ({
+  const content = Array.from(text).map((character, index) => ({
     type: 'text',
     text: character,
     styles: index % 2 === 0 ? { bold: true } : {},
@@ -468,7 +468,9 @@ test('different authors keep both adjacent labels', () => {
       try {
         const kept = keptAttributionMarks(preview.root)
         expect(kept).toHaveLength(2)
-        expect(kept.map(mark => mark.dataset.userIds).sort()).toEqual([
+        expect(
+          kept.map(mark => mark.dataset.userIds).sort((a, b) => (a ?? '').localeCompare(b ?? '')),
+        ).toEqual([
           '["user-1"]',
           '["user-2"]',
         ])
@@ -682,7 +684,9 @@ test('a replacement cluster does not swallow an adjacent other author', async ()
       try {
         const kept = keptAttributionMarks(preview.root)
         expect(kept).toHaveLength(2)
-        expect(kept.map(mark => mark.dataset.userIds).sort()).toEqual([
+        expect(
+          kept.map(mark => mark.dataset.userIds).sort((a, b) => (a ?? '').localeCompare(b ?? '')),
+        ).toEqual([
           '["user-1"]',
           '["user-2"]',
         ])

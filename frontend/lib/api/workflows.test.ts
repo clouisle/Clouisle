@@ -2,13 +2,17 @@ import { afterEach, describe, expect, it, spyOn } from 'bun:test'
 import { api } from './client'
 import { workflowsApi } from './workflows'
 
-let getSpy: ReturnType<typeof spyOn<typeof api, 'get'>> | undefined
-let postSpy: ReturnType<typeof spyOn<typeof api, 'post'>> | undefined
-let putSpy: ReturnType<typeof spyOn<typeof api, 'put'>> | undefined
-let deleteSpy: ReturnType<typeof spyOn<typeof api, 'delete'>> | undefined
-let baseUrlSpy: ReturnType<typeof spyOn<typeof api, 'getBaseUrl'>> | undefined
-let authHeadersSpy: ReturnType<typeof spyOn<typeof api, 'getAuthHeaders'>> | undefined
-let fetchSpy: ReturnType<typeof spyOn<typeof globalThis, 'fetch'>> | undefined
+interface RestorableSpy {
+  mockRestore(): void
+}
+
+let getSpy: RestorableSpy | undefined
+let postSpy: RestorableSpy | undefined
+let putSpy: RestorableSpy | undefined
+let deleteSpy: RestorableSpy | undefined
+let baseUrlSpy: RestorableSpy | undefined
+let authHeadersSpy: RestorableSpy | undefined
+let fetchSpy: (RestorableSpy & { mock: { calls: [unknown, RequestInit?][] } }) | undefined
 
 afterEach(() => {
   getSpy?.mockRestore()

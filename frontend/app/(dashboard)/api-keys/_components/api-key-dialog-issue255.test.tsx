@@ -31,7 +31,7 @@ mock.module('@/lib/api', () => ({
 mock.module('@/lib/validation', () => ({
   clearValidationError: (errors: Props, field: string) => Object.fromEntries(Object.entries(errors).filter(([key]) => key !== field)),
   getValidationSummaryEntries: (errors: Props) => Object.entries(errors), normalizeValidationErrors: () => normalizedErrors,
-  formatValidationSummaryMessage: (field: string, message: unknown) => `${field}: ${message}`,
+  formatValidationSummaryMessage: (field: string, message: unknown) => `${field}: ${typeof message === 'string' ? message : JSON.stringify(message)}`,
 }))
 for (const [path, names] of [
   ['@/components/ui/button', ['Button']], ['@/components/ui/input', ['Input']], ['@/components/ui/number-input', ['NumberInput']],

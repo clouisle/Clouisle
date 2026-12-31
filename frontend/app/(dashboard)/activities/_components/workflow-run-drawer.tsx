@@ -243,7 +243,7 @@ export function WorkflowRunDrawer({ runId, open, onOpenChange, onDelete }: Workf
       }
     }
 
-    loadRunDetails()
+    void loadRunDetails()
   }, [runId, open])
 
   const handleDelete = async () => {

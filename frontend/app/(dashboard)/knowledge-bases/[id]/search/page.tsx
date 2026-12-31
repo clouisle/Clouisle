@@ -5,7 +5,7 @@ import { SearchTestClient } from './_components/search-test-client'
 import { useParams } from '@/lib/navigation'
 
 export default function SearchTestPage() {
-  const { id = '' } = useParams<{ id: string }>()
+  const { id } = useParams<{ id: string }>()
   return (
     <div className="flex h-full flex-col">
       <Header />

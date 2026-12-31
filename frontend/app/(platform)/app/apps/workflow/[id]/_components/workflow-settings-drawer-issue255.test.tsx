@@ -148,6 +148,7 @@ test('shows and copies the same complete webhook URL', () => {
   let timeoutCallback: (() => void) | undefined
   globalThis.setTimeout = ((callback: () => void) => { timeoutCallback = callback; return 1 }) as unknown as typeof globalThis.setTimeout
   try {
+    // oxlint-disable-next-line typescript/unbound-method
     const writeText = navigator.clipboard.writeText as ReturnType<typeof mock>
     const webhook = { ...workflow, trigger_type: 'webhook', webhook_token: 'secret' }
     const tree = settle({ workflow: webhook })

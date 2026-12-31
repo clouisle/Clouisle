@@ -196,12 +196,12 @@ async function flush() {
 }
 
 function typeInto(input: HTMLInputElement, value: string) {
-  const setter = Object.getOwnPropertyDescriptor(
+  const descriptor = Object.getOwnPropertyDescriptor(
     browser.HTMLInputElement.prototype,
     'value',
-  )!.set!
+  )!
   act(() => {
-    setter.call(input, value)
+    descriptor.set!.call(input, value)
     input.dispatchEvent(new browser.Event('input', { bubbles: true }))
   })
 }
@@ -276,11 +276,11 @@ describe('CreateFolderDialog', () => {
 
     const input = container.querySelector<HTMLInputElement>('input')!
     typeInto(input, 'Root folder')
-    act(() =>
+    act(() => {
       input.dispatchEvent(
         new browser.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }),
-      ),
-    )
+      )
+    })
 
     await flush()
     expect(createFolder).toHaveBeenCalledWith('project-1', 'Root folder', null)
@@ -304,11 +304,11 @@ describe('CreateFolderDialog', () => {
 
     const input = container.querySelector<HTMLInputElement>('input')!
     typeInto(input, '   ')
-    act(() =>
+    act(() => {
       input.dispatchEvent(
         new browser.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }),
-      ),
-    )
+      )
+    })
     await flush()
     expect(createFolder).not.toHaveBeenCalled()
 
@@ -469,11 +469,11 @@ describe('CreateDocumentDialog', () => {
     )
 
     const input = container.querySelector<HTMLInputElement>('input')!
-    act(() =>
+    act(() => {
       input.dispatchEvent(
         new browser.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }),
-      ),
-    )
+      )
+    })
 
     await flush()
     expect(createDocument).toHaveBeenCalledWith('project-1', {

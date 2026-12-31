@@ -315,7 +315,7 @@ export function AgentOrchestrationForm({
         // Ignore errors
       }
     }
-    loadData()
+    void loadData()
   }, [currentTeam])
 
   const effectiveRagMode: RAGMode = knowledgeBaseConfigs.length > 0 ? ragMode : 'off'

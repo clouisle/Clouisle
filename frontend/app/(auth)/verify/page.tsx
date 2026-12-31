@@ -42,7 +42,7 @@ export default function VerifyPage() {
       }
     }
 
-    verify()
+    void verify()
   }, [token, t])
 
   return (

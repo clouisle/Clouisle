@@ -149,12 +149,11 @@ describe('BotMessageTurn', () => {
 
     act(() => (container.querySelector('button[aria-label="edit"]') as HTMLButtonElement).click())
     const textarea2 = container.querySelector('textarea') as HTMLTextAreaElement
-    const setValue = Object.getOwnPropertyDescriptor(
-      browser.HTMLTextAreaElement.prototype,
-      'value',
-    )?.set
     act(() => {
-      setValue?.call(textarea2, 'Edited prompt')
+      Object.getOwnPropertyDescriptor(
+        browser.HTMLTextAreaElement.prototype,
+        'value',
+      )?.set?.call(textarea2, 'Edited prompt')
       textarea2.dispatchEvent(new browser.Event('input', { bubbles: true }))
     })
     await act(async () => {
@@ -178,7 +177,10 @@ describe('BotMessageTurn', () => {
     act(() => (container.querySelector('button[aria-label="edit"]') as HTMLButtonElement).click())
     const textarea4 = container.querySelector('textarea') as HTMLTextAreaElement
     act(() => {
-      setValue?.call(textarea4, 'Saved via button')
+      Object.getOwnPropertyDescriptor(
+        browser.HTMLTextAreaElement.prototype,
+        'value',
+      )?.set?.call(textarea4, 'Saved via button')
       textarea4.dispatchEvent(new browser.Event('input', { bubbles: true }))
     })
     const saveBtn = Array.from(container.querySelectorAll('button')).find(

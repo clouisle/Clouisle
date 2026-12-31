@@ -125,7 +125,7 @@ export default function SiteSettingsStoragePage() {
   }, [])
 
   React.useEffect(() => {
-    loadSettings()
+    void loadSettings()
   }, [loadSettings])
 
   const handleSave = async () => {

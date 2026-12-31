@@ -213,12 +213,12 @@ export function renderNodeOutput(
         {!!matchedBranch && (
           <div className="text-sm">
             <span className="text-muted-foreground">{t('runDrawer.matchedBranch')}</span>
-            <span className="font-medium ml-1">{String(matchedBranch)}</span>
+            <span className="font-medium ml-1">{typeof matchedBranch === 'string' || typeof matchedBranch === 'number' || typeof matchedBranch === 'boolean' ? String(matchedBranch) : JSON.stringify(matchedBranch)}</span>
           </div>
         )}
         {!!matchedHandle && (
           <div className="text-[10px] text-muted-foreground font-mono">
-            {t('runDrawer.handle')} {String(matchedHandle)}
+            {t('runDrawer.handle')} {typeof matchedHandle === 'string' || typeof matchedHandle === 'number' || typeof matchedHandle === 'boolean' ? String(matchedHandle) : JSON.stringify(matchedHandle)}
           </div>
         )}
       </div>
@@ -238,7 +238,7 @@ export function renderNodeOutput(
               'font-medium ml-1',
               Number(statusCode) >= 200 && Number(statusCode) < 300 ? 'text-green-600' : 'text-red-600'
             )}>
-              {String(statusCode)}
+              {typeof statusCode === 'string' || typeof statusCode === 'number' || typeof statusCode === 'boolean' ? String(statusCode) : JSON.stringify(statusCode)}
             </span>
           </div>
         )}

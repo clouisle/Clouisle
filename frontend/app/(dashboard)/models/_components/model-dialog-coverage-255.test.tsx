@@ -415,7 +415,7 @@ describe('model management dialog', () => {
 
     await act(async () => {
       const { promise, resolve } = Promise.withResolvers<void>()
-      setTimeout(resolve, 450)
+      setTimeout(() => resolve(), 450)
       await promise
     })
 
@@ -459,7 +459,7 @@ describe('model management dialog', () => {
 
     await act(async () => {
       const { promise, resolve } = Promise.withResolvers<void>()
-      setTimeout(resolve, 450)
+      setTimeout(() => resolve(), 450)
       await promise
     })
 
@@ -842,7 +842,7 @@ describe('model management dialog', () => {
 
     await act(async () => {
       const { promise, resolve } = Promise.withResolvers<void>()
-      setTimeout(resolve, 450)
+      setTimeout(() => resolve(), 450)
       await promise
     })
 

@@ -171,7 +171,7 @@ test('loads mappings after an earlier agent-list failure and ignores the recover
   getAgent.mockImplementation(async () => ({ variables: [{ name: 'query', type: 'string', label: 'Query', required: true, description: 'Question', default: 'hello' }] }))
   render({ agentId: 'agent-1', inputMappings: [], outputVariable: 'response' }, { onConfigChange })
 
-  await Promise.all(effects.map(effect => effect()))
+  await Promise.all(effects.map(effect => Promise.resolve(effect())))
 
   expect(getAgents).toHaveBeenCalledWith({ teamId: 'team-1', status: 'published', pageSize: 100 })
   expect(getAgent).toHaveBeenCalledWith('agent-1')
@@ -194,7 +194,7 @@ test('reconciles selected Agent inputs without losing compatible mappings or ret
     outputVariable: 'response',
   }, { onConfigChange })
 
-  await Promise.all(effects.map(effect => effect()))
+  await Promise.all(effects.map(effect => Promise.resolve(effect())))
 
   expect(onConfigChange).toHaveBeenCalledWith(expect.objectContaining({
     inputMappings: [
@@ -230,7 +230,7 @@ test('clears mappings when the selected Agent no longer declares inputs', async 
     outputVariable: 'response',
   }, { onConfigChange })
 
-  await Promise.all(effects.map(effect => effect()))
+  await Promise.all(effects.map(effect => Promise.resolve(effect())))
 
   expect(onConfigChange).toHaveBeenCalledWith(expect.objectContaining({ inputMappings: [] }))
 })
@@ -240,7 +240,7 @@ test('loads one upload mapping for an Agent with attachments enabled', async () 
   getAgent.mockImplementation(async () => ({ variables: [], enable_attachments: true }))
   render({ agentId: 'agent-1', inputMappings: [], attachmentMappings: [], outputVariable: 'response' }, { onConfigChange })
 
-  await Promise.all(effects.map(effect => effect()))
+  await Promise.all(effects.map(effect => Promise.resolve(effect())))
 
   expect(onConfigChange).toHaveBeenCalledWith(expect.objectContaining({
     attachmentMappings: [

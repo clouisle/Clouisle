@@ -102,7 +102,7 @@ const SEARCH_DEBOUNCE_WAIT_MS = 350
 
 function waitForSearchDebounce() {
   const { promise, resolve } = Promise.withResolvers<void>()
-  setTimeout(resolve, SEARCH_DEBOUNCE_WAIT_MS)
+  setTimeout(() => resolve(), SEARCH_DEBOUNCE_WAIT_MS)
   return promise
 }
 

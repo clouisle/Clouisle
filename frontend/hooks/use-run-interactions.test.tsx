@@ -1,12 +1,12 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, spyOn, test } from 'bun:test'
 import React from 'react'
-import { act, create, type ReactTestRenderer } from '@/test-utils/rtl-renderer'
+import { act, create, type ReactTestRenderer } from '../test-utils/rtl-renderer'
 import {
   runInteractionsApi,
   type PageData,
   type RunInteraction,
   type RunInteractionResponseInput,
-} from '@/lib/api'
+} from '../lib/api'
 import { useRunInteractions, type UseRunInteractionsOptions, type UseRunInteractionsReturn } from './use-run-interactions'
 
 function interaction(id: string, overrides: Partial<RunInteraction> = {}): RunInteraction {

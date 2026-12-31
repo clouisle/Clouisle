@@ -63,7 +63,7 @@ export function MediaGenerationNodeConfig({
         if (!cancelled) setIsLoadingModels(false)
       }
     }
-    loadModels()
+    void loadModels()
     return () => {
       cancelled = true
     }

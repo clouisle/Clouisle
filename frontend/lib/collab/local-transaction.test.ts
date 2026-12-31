@@ -73,7 +73,7 @@ test('frames every local transaction with the edit-session subtype and a UUID', 
   // The payload is the untouched Yjs update, wrapped in lib0 varUint8Array.
   const replay = new Y.Doc()
   Y.applyUpdate(replay, updateOf(frame))
-  expect(replay.getText('body').toString()).toBe('hi')
+  expect(replay.getText('body').toJSON()).toBe('hi')
 
   attribution.dispose()
   ydoc.destroy()
@@ -192,7 +192,7 @@ test('offline edits queue with their group and flush on reconnect', () => {
   expect(sent[0][1]).toBe(4)
   const replay = new Y.Doc()
   Y.applyUpdate(replay, updateOf(sent[0]))
-  expect(replay.getText('body').toString()).toBe('offline')
+  expect(replay.getText('body').toJSON()).toBe('offline')
   replay.destroy()
 
   attribution.dispose()

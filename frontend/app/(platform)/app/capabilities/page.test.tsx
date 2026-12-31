@@ -234,7 +234,7 @@ describe('CapabilitiesPage', () => {
     const originalError = console.error
     console.error = mock()
     list.mockRejectedValueOnce(new Error('offline')).mockResolvedValue({ builtin: [builtin], custom: [], mcp: [] })
-    render()
+    void render()
     await settle()
 
     let tree = render()
@@ -253,7 +253,7 @@ describe('CapabilitiesPage', () => {
     getById.mockResolvedValue({ ...custom, http_config: { url: 'https://example.com', method: 'GET' } })
     updateTool.mockResolvedValue({})
     deleteTool.mockResolvedValue({})
-    render()
+    void render()
     await settle()
 
     let tree = render()
@@ -274,7 +274,7 @@ describe('CapabilitiesPage', () => {
     const materialized = { ...builtin, id: 'builtin-1', requires_config: true, identity_policy: 'selectable' }
     list.mockResolvedValue({ builtin: [materialized], custom: [custom], mcp: [] })
     getById.mockResolvedValueOnce(materialized)
-    render()
+    void render()
     await settle()
 
     const clock = find(render(), (node) => node.type === 'article' && node.props.children === 'Clock')
@@ -323,7 +323,7 @@ describe('CapabilitiesPage', () => {
     const configurable = { ...builtin, requires_config: true }
     list.mockResolvedValue({ builtin: [configurable], custom: [], mcp: [] })
 
-    render()
+    void render()
     await settle()
     await settle()
     let tree = render()
@@ -335,7 +335,7 @@ describe('CapabilitiesPage', () => {
       { id: 'connection-1', status: 'active', tool_id: null, builtin_tool_key: 'clock' },
     ])
     hooks = []
-    render()
+    void render()
     await settle()
     await settle()
     tree = render()
@@ -346,7 +346,7 @@ describe('CapabilitiesPage', () => {
       { id: 'connection-1', status: 'reauth_required', tool_id: null, builtin_tool_key: 'clock' },
     ])
     hooks = []
-    render()
+    void render()
     await settle()
     await settle()
     tree = render()
@@ -357,7 +357,7 @@ describe('CapabilitiesPage', () => {
     console.error = mock()
     listConnections.mockRejectedValue(new Error('offline'))
     hooks = []
-    render()
+    void render()
     await settle()
     await settle()
     tree = render()
@@ -373,7 +373,7 @@ describe('CapabilitiesPage', () => {
       { id: 'connection-1', status: 'active', tool_id: 'builtin-1', builtin_tool_key: null },
     ])
 
-    render()
+    void render()
     await settle()
     await settle()
     const card = find(render(), (node) => node.type === 'article')
@@ -386,7 +386,7 @@ describe('CapabilitiesPage', () => {
     const webSearch = { ...builtin, name: 'web_search', display_name: 'Web Search', category: 'search', requires_config: true }
     list.mockResolvedValue({ builtin: [webSearch], custom: [], mcp: [] })
     permissions = new Set(['tool:read', 'admin:capability:read'])
-    render()
+    void render()
     await settle()
     const tree = render()
     expect(findAll(tree, (node) => node.props['data-testid'] === 'web-search-managed-notice')).toHaveLength(0)
@@ -401,7 +401,7 @@ describe('CapabilitiesPage', () => {
       .mockResolvedValueOnce({ ...custom, custom_type: 'unknown' })
     createTool.mockResolvedValue({})
     updateTool.mockResolvedValue({})
-    render()
+    void render()
     await settle()
 
     let tree = render()

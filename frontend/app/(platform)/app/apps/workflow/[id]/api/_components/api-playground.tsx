@@ -464,7 +464,7 @@ export function ApiPlayground({ webhookUrl, variables }: ApiPlaygroundProps) {
                 </span>
               </div>
               {data?.data?.reason != null && (
-                <div className="ml-5 text-xs text-muted-foreground">{t('apiPlayground.nodeSkipped', { reason: String(data.data.reason) })}</div>
+                <div className="ml-5 text-xs text-muted-foreground">{t('apiPlayground.nodeSkipped', { reason: typeof data.data.reason === 'string' || typeof data.data.reason === 'number' || typeof data.data.reason === 'boolean' ? String(data.data.reason) : JSON.stringify(data.data.reason) })}</div>
               )}
             </div>
           </div>

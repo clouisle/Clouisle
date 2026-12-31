@@ -123,6 +123,7 @@ function text(node: ReactNode): string {
   return tree && typeof tree === 'object' && 'props' in tree ? text((tree as Tree).props.children as ReactNode) : ''
 }
 
+// oxlint-disable-next-line typescript/no-redundant-type-constituents
 const tool = (values: Partial<Tool> & Pick<Tool, 'name' | 'display_name' | 'type' | 'category'>): Tool => ({
   description: `${values.display_name} description`,
   parameters: [],

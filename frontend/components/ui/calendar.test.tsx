@@ -8,6 +8,7 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true
 
 test("selects and marks a complete date range through the calendar buttons", () => {
   const onSelect = mock<(range: DateRange | undefined) => void>(() => {})
+  // oxlint-disable-next-line typescript/no-redundant-type-constituents
   let renderer: ReactTestRenderer | undefined
 
   function RangeCalendar() {

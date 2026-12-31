@@ -75,6 +75,7 @@ const { KnowledgeBaseDialog } = await import('./knowledge-base-dialog')
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
 
+// oxlint-disable-next-line typescript/no-redundant-type-constituents
 let renderer: ReactTestRenderer | undefined
 const onOpenChange = mock(() => {})
 const onSuccess = mock(() => {})

@@ -26,7 +26,7 @@ export function PasswordExpirationBanner() {
       }
     }
 
-    loadStatus()
+    void loadStatus()
   }, [])
 
   // Don't show banner if loading, dismissed, exempt, or not expiring soon

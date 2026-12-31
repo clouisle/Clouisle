@@ -33,11 +33,8 @@ mock.module('sonner', () => ({ toast: { success, error } }))
 
 let uploadBehaviour: (file: File) => Promise<unknown> = async () => ({})
 const uploadAsset = mock(
-  (projectId: string, file: File, folderId: string | null): Promise<unknown> => {
-    void projectId
-    void folderId
-    return uploadBehaviour(file)
-  },
+  (_projectId: string, file: File, _folderId: string | null): Promise<unknown> =>
+    uploadBehaviour(file),
 )
 
 mock.module('@/lib/api', () => ({
@@ -220,9 +217,9 @@ function chooseFiles(container: HTMLElement, files: File[]) {
     value: fileList(files),
     configurable: true,
   })
-  act(() =>
-    input.dispatchEvent(new browser.Event('change', { bubbles: true })),
-  )
+  act(() => {
+    input.dispatchEvent(new browser.Event('change', { bubbles: true }))
+  })
 }
 
 function renderedFiles(container: HTMLElement) {
@@ -317,21 +314,23 @@ describe('UploadAssetsDialog', () => {
     const { container } = renderDialog()
     const zone = container.querySelector<HTMLElement>('.border-dashed')!
 
-    act(() =>
-      zone.dispatchEvent(new browser.Event('dragover', { bubbles: true, cancelable: true })),
-    )
+    act(() => {
+      zone.dispatchEvent(new browser.Event('dragover', { bubbles: true, cancelable: true }))
+    })
     expect(zone.className).toContain('border-primary')
 
-    act(() =>
-      zone.dispatchEvent(new browser.Event('dragleave', { bubbles: true, cancelable: true })),
-    )
+    act(() => {
+      zone.dispatchEvent(new browser.Event('dragleave', { bubbles: true, cancelable: true }))
+    })
     expect(zone.className).not.toContain('border-primary')
 
     const drop = new browser.Event('drop', { bubbles: true, cancelable: true })
     Object.defineProperty(drop, 'dataTransfer', {
       value: { files: fileList([makeFile('dropped.pdf', 10, 'application/pdf')]) },
     })
-    act(() => zone.dispatchEvent(drop))
+    act(() => {
+      zone.dispatchEvent(drop)
+    })
 
     expect(zone.className).not.toContain('border-primary')
     expect(renderedFiles(container)).toEqual(['dropped.pdf'])

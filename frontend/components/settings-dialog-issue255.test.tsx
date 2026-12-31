@@ -116,7 +116,7 @@ mock.module('@/components/ui/alert', () => ({ Alert: passthrough, AlertDescripti
 mock.module('@/components/ui/alert-dialog', () => ({
   AlertDialog: passthrough,
   AlertDialogAction: ({ children, disabled, onClick, className, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement>) => {
-    const text = String(children)
+    const text = typeof children === 'string' || typeof children === 'number' ? String(children) : ''
     if (className?.includes('bg-destructive')) deleteAccountOnClick = onClick as () => Promise<void>
     if (onClick) actionHandlers.set(text, onClick as () => Promise<void>)
     return <button {...props} onClick={onClick} className={className} data-disabled={disabled} aria-disabled={disabled}>{children}</button>

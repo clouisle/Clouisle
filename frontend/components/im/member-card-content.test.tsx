@@ -92,7 +92,7 @@ describe('MemberCardContent', () => {
     expect(button.props['aria-label']).toBe('Send message')
     expect(button.props.title).toBe('Send message')
     expect(button.props.disabled).toBe(false)
-    act(() => button.props.onClick())
+    void act(() => button.props.onClick())
     expect(onSend).toHaveBeenCalledTimes(1)
 
     const row = renderer.root.findByType('div')

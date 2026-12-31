@@ -73,12 +73,13 @@ mock.module('@monaco-editor/react', () => ({ default: ({ value, onChange, langua
 const { default: CodeToolPage } = await import('./page')
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
 
-let renderer: ReactTestRenderer | undefined
+const renderers: ReactTestRenderer[] = []
+let renderer!: ReactTestRenderer
 const teams = [{ id: 'team-1', name: 'Alpha' }, { id: 'team-2', name: 'Beta' }]
 
 function render() {
-  act(() => { renderer = create(<CodeToolPage />) })
-  return renderer!
+  act(() => { renderer = create(<CodeToolPage />); renderers.push(renderer) })
+  return renderer
 }
 const flush = async () => { await act(async () => {}) }
 const byId = (id: string) => renderer!.root.findByProps({ id })
@@ -97,8 +98,7 @@ beforeEach(() => {
   updateTool.mockResolvedValue({})
 })
 afterEach(() => {
-  if (renderer) act(() => renderer!.unmount())
-  renderer = undefined
+  for (const current of renderers.splice(0)) act(() => current.unmount())
 })
 
 describe('CodeToolPage', () => {

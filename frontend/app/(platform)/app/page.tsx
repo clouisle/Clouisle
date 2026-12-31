@@ -370,7 +370,7 @@ export default function PlatformHomePage() {
   const [hiddenUsageSeries, setHiddenUsageSeries] = React.useState<Set<string>>(new Set())
 
   const toggleUsageSeries = (dataKey: unknown) => {
-    if (!dataKey) return
+    if (!dataKey || (typeof dataKey !== 'string' && typeof dataKey !== 'number')) return
     const key = String(dataKey)
     const keys = key.endsWith(':conversations')
       ? [key, key.replace(':conversations', ':tokens')]
@@ -507,7 +507,7 @@ export default function PlatformHomePage() {
 
   React.useEffect(() => {
     if (currentTeam) {
-      fetchData()
+      void fetchData()
     }
   }, [currentTeam, fetchData])
 

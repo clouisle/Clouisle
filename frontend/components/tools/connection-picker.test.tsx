@@ -132,6 +132,7 @@ const tool = {
   connection_fields: [{ name: 'api_key', label: 'API key', required: true, secret: true }],
 }
 
+// oxlint-disable-next-line typescript/no-redundant-type-constituents
 let renderer: ReactTestRenderer | undefined
 
 beforeEach(() => {

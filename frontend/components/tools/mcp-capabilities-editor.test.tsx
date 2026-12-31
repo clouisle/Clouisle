@@ -39,6 +39,7 @@ const messages = {
   rootNotAllowed: 'root-not-allowed',
 }
 
+// oxlint-disable-next-line typescript/no-redundant-type-constituents
 let renderer: ReactTestRenderer | undefined
 let latest = getMcpCapabilities(null)
 

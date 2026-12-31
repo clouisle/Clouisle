@@ -7,7 +7,7 @@ import {
   type ProjectDocumentHistorySession,
   type ProjectDocumentHistorySessionPage,
   type ProjectDocumentVersionMarker,
-} from '@/lib/api'
+} from '../api'
 import {
   createHistoryVersionStorage,
   type HistoryVersionStorage,
@@ -15,19 +15,21 @@ import {
 
 const HISTORY_PAGE_SIZE = 30
 
-const originals = {
-  listDocumentHistory: colslandApi.listDocumentHistory,
-  listDocumentHistorySessions: colslandApi.listDocumentHistorySessions,
-  listDocumentVersionMarkers: colslandApi.listDocumentVersionMarkers,
-  getDocumentHistoryState: colslandApi.getDocumentHistoryState,
-  resolveDocumentHistoryTarget: colslandApi.resolveDocumentHistoryTarget,
-  createDocumentVersionMarker: colslandApi.createDocumentVersionMarker,
-  renameDocumentVersionMarker: colslandApi.renameDocumentVersionMarker,
-  deleteDocumentVersionMarker: colslandApi.deleteDocumentVersionMarker,
-}
+const originalDescriptors = Object.fromEntries(
+  ([
+    'listDocumentHistory',
+    'listDocumentHistorySessions',
+    'listDocumentVersionMarkers',
+    'getDocumentHistoryState',
+    'resolveDocumentHistoryTarget',
+    'createDocumentVersionMarker',
+    'renameDocumentVersionMarker',
+    'deleteDocumentVersionMarker',
+  ] as const).map(key => [key, Object.getOwnPropertyDescriptor(colslandApi, key)!]),
+)
 
 afterEach(() => {
-  Object.assign(colslandApi, originals)
+  Object.defineProperties(colslandApi, originalDescriptors)
 })
 
 function marker(

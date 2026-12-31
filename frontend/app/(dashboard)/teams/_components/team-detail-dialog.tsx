@@ -181,13 +181,13 @@ export function TeamDetailDialog({
 
   React.useEffect(() => {
     if (open && teamId) {
-      loadTeam()
+      void loadTeam()
     }
   }, [open, teamId, loadTeam])
 
   React.useEffect(() => {
     if (!open || !teamId) return
-    loadUsers(debouncedUserSearch)
+    void loadUsers(debouncedUserSearch)
     return () => {
       loadUsersRequestIdRef.current += 1
     }
@@ -217,7 +217,7 @@ export function TeamDetailDialog({
       setSelectedUserId(null)
       setSelectedRole('member')
       setUserSearch('')
-      loadTeam()
+      void loadTeam()
     } catch {
       // 错误已由 API 客户端处理
     } finally {
@@ -233,7 +233,7 @@ export function TeamDetailDialog({
       toast.success(t('memberRemoved'))
       setRemoveMemberDialogOpen(false)
       setMemberToRemove(null)
-      loadTeam()
+      void loadTeam()
     } catch {
       // 错误已由 API 客户端处理
     }
@@ -247,7 +247,7 @@ export function TeamDetailDialog({
       toast.success(t('roleUpdated'))
       setChangeRoleDialogOpen(false)
       setMemberToChangeRole(null)
-      loadTeam()
+      void loadTeam()
     } catch {
       // 错误已由 API 客户端处理
     }
@@ -261,7 +261,7 @@ export function TeamDetailDialog({
       toast.success(t('ownershipTransferred'))
       setTransferDialogOpen(false)
       setTransferToMember(null)
-      loadTeam()
+      void loadTeam()
     } catch {
       // 错误已由 API 客户端处理
     }

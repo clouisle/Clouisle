@@ -12,7 +12,7 @@ Object.assign(globalThis, {
   HTMLElement: window.HTMLElement,
   HTMLButtonElement: window.HTMLButtonElement,
   HTMLAnchorElement: window.HTMLAnchorElement,
-  getComputedStyle: window.getComputedStyle,
+  getComputedStyle: window.getComputedStyle.bind(window),
   requestAnimationFrame: (callback: FrameRequestCallback) => setTimeout(callback, 0),
   cancelAnimationFrame: clearTimeout,
 })
@@ -68,7 +68,7 @@ function render(element: React.ReactNode) {
 }
 
 function click(element: Element) {
-  act(() => element.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })))
+  act(() => { element.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })) })
 }
 
 describe('chat message part renderers', () => {

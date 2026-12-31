@@ -4,6 +4,8 @@ import { flushSync } from 'react-dom'
 import { GlobalRegistrator } from '@happy-dom/global-registrator'
 import { Window } from 'happy-dom'
 
+export function act<T>(callback: () => Promise<T>): Promise<T>
+export function act<T>(callback: () => T): T
 export function act<T>(callback: () => T | Promise<T>): T | Promise<T> {
   const reactAct = (React as unknown as { act?: typeof React.act }).act
   if (!reactAct) return callback()
@@ -405,7 +407,11 @@ function fiberJson(fiber: Fiber): unknown {
     if (typeof value === 'string' || typeof value === 'number') children.push(String(value))
   }
   return {
-    type: typeof fiber.type === 'string' ? fiber.type : String(fiber.type),
+    type: typeof fiber.type === 'string'
+      ? fiber.type
+      : typeof fiber.type === 'function' || typeof fiber.type === 'symbol'
+        ? fiber.type.toString()
+        : Object.prototype.toString.call(fiber.type),
     props,
     children: children.length ? children : null,
   }

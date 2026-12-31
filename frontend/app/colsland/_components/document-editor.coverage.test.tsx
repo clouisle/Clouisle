@@ -239,7 +239,7 @@ async function settle(times = 4) {
   for (let index = 0; index < times; index += 1) {
     await act(async () => {
       const { promise, resolve } = Promise.withResolvers<void>()
-      setTimeout(resolve, 0)
+      setTimeout(() => resolve(), 0)
       await promise
     })
   }

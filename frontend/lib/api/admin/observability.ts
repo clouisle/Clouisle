@@ -8,7 +8,7 @@ export interface ObservabilityMeta {
   window_start: string
   window_end: string
   sampled_at: string
-  period: ObservabilityPeriod | string
+  period: ObservabilityPeriod | (string & {})
   state: ObservabilityState
   sample_count: number
 }
@@ -152,7 +152,7 @@ export interface TrajectoryEntry {
   model: string | null
   token_usage: Record<string, number> | null
   tool_call_ids: string[]
-  payload_state: TrajectoryPayloadState | string
+  payload_state: TrajectoryPayloadState | (string & {})
   preview: string | null
 }
 

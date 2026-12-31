@@ -160,7 +160,7 @@ export function TeamModelsTab({ teamId }: TeamModelsTabProps) {
     }
   }, [teamId, canReadSystemModels])
   React.useEffect(() => {
-    loadData()
+    void loadData()
   }, [loadData])
 
   // 可添加的模型（排除已授权的）
@@ -216,7 +216,7 @@ export function TeamModelsTab({ teamId }: TeamModelsTabProps) {
       setAddModelOpen(false)
       setSelectedModelIds(new Set())
       setModelSearch('')
-      loadData()
+      void loadData()
     } catch {
       // 错误已由 API 客户端处理
     } finally {
@@ -247,7 +247,7 @@ export function TeamModelsTab({ teamId }: TeamModelsTabProps) {
       toast.success(t('modelAuthUpdated'))
       setEditDialogOpen(false)
       setEditingModel(null)
-      loadData()
+      void loadData()
     } catch {
       // 错误已由 API 客户端处理
     } finally {
@@ -263,7 +263,7 @@ export function TeamModelsTab({ teamId }: TeamModelsTabProps) {
       toast.success(t('modelAuthRevoked'))
       setDeleteDialogOpen(false)
       setDeletingModel(null)
-      loadData()
+      void loadData()
     } catch {
       // 错误已由 API 客户端处理
     }
@@ -275,7 +275,7 @@ export function TeamModelsTab({ teamId }: TeamModelsTabProps) {
       await teamModelsApi.updateTeamModel(teamId, teamModel.model_id, {
         is_enabled: !teamModel.is_enabled,
       })
-      loadData()
+      void loadData()
     } catch {
       // 错误已由 API 客户端处理
     }

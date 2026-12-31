@@ -5,7 +5,7 @@ import { AgentRunPage } from './_components/agent-run-page'
 import { WorkflowRunPage } from './_components/workflow-run-page'
 
 export default function UnifiedRunPage() {
-  const { id = '' } = useParams<{ id: string }>()
+  const { id } = useParams<{ id: string }>()
   const searchParams = useSearchParams()
   const type = searchParams.get('type') === 'workflow' ? 'workflow' : 'agent'
 

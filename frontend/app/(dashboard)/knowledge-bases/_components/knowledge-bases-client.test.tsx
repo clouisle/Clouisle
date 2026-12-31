@@ -82,6 +82,7 @@ const { KnowledgeBasesClient } = await import('./knowledge-bases-client')
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
 
+// oxlint-disable-next-line typescript/no-redundant-type-constituents
 let renderer: ReactTestRenderer | undefined
 const knowledgeBase = {
   id: 'kb-1', name: 'Handbook', description: 'Company docs', status: 'active',
@@ -98,7 +99,7 @@ const SEARCH_DEBOUNCE_WAIT_MS = 350
 
 function waitForSearchDebounce() {
   const { promise, resolve } = Promise.withResolvers<void>()
-  setTimeout(resolve, SEARCH_DEBOUNCE_WAIT_MS)
+  setTimeout(() => resolve(), SEARCH_DEBOUNCE_WAIT_MS)
   return promise
 }
 

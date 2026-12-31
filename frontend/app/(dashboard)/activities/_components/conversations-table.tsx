@@ -133,11 +133,11 @@ export function ConversationsTable() {
       }
     }
 
-    loadOptions()
+    void loadOptions()
   }, [])
 
   React.useEffect(() => {
-    loadUsers(debouncedUserSearch)
+    void loadUsers(debouncedUserSearch)
   }, [debouncedUserSearch, loadUsers])
 
   // Load conversations
@@ -172,7 +172,7 @@ export function ConversationsTable() {
       setPage(1)
       return
     }
-    loadConversations()
+    void loadConversations()
   }, [debouncedSearch, page, loadConversations])
 
   // Selection handlers
@@ -214,7 +214,7 @@ export function ConversationsTable() {
         setSelectedConversation(null)
         setDrawerOpen(false)
       }
-      loadConversations()
+      void loadConversations()
     } catch (error) {
       console.error('Failed to delete conversations:', error)
     } finally {

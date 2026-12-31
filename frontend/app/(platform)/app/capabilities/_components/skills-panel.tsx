@@ -161,7 +161,7 @@ export function SkillsPanel() {
   }, [currentTeam?.id])
 
   useEffect(() => {
-    loadSkills()
+    void loadSkills()
   }, [loadSkills])
 
   const openImportDialog = () => {

@@ -126,6 +126,7 @@ const { default: Page } = await import('./page')
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
 const originalConsoleError = console.error
 
+// oxlint-disable-next-line typescript/no-redundant-type-constituents
 let renderer: ReactTestRenderer | null = null
 
 afterEach(() => {

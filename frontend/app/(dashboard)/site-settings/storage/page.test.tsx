@@ -54,7 +54,7 @@ mock.module('@/components/ui/select', () => ({
   Select: ({ children, ...props }: React.PropsWithChildren<Record<string, unknown>>) => (
     <select
       id={props.id as string | undefined}
-      value={String(props.value ?? '')}
+      value={typeof props.value === 'string' || typeof props.value === 'number' ? String(props.value) : ''}
       disabled={Boolean(props.disabled)}
       onChange={(event) => (props.onValueChange as ((value: string) => void) | undefined)?.(event.target.value)}
     >{children}</select>

@@ -133,11 +133,11 @@ describe('auth route wrappers', () => {
       import('./login/page'), import('./register/page'), import('./forgot-password/page'),
     ])
 
-    expect(collectText(await LoginPage())).toEqual(expect.arrayContaining(['loginTitle', 'loginDescription', 'noAccount', 'register']))
-    expect(findElement(await LoginPage(), 'a').props.href).toBe('/register')
-    expect(collectText(await RegisterPage())).toEqual(expect.arrayContaining(['registerTitle', 'registerDescription', 'hasAccount', 'login']))
-    expect(findElement(await RegisterPage(), 'a').props.href).toBe('/login')
-    expect(collectText(await ForgotPasswordPage())).toEqual(expect.arrayContaining(['forgotPasswordTitle', 'forgotPasswordDescription']))
+    expect(collectText(LoginPage())).toEqual(expect.arrayContaining(['loginTitle', 'loginDescription', 'noAccount', 'register']))
+    expect(findElement(LoginPage(), 'a').props.href).toBe('/register')
+    expect(collectText(RegisterPage())).toEqual(expect.arrayContaining(['registerTitle', 'registerDescription', 'hasAccount', 'login']))
+    expect(findElement(RegisterPage(), 'a').props.href).toBe('/login')
+    expect(collectText(ForgotPasswordPage())).toEqual(expect.arrayContaining(['forgotPasswordTitle', 'forgotPasswordDescription']))
   })
 
   test('redirects reset-password requests without a token and forwards valid tokens to its form boundary', async () => {

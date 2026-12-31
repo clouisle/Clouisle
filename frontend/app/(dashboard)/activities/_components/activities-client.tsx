@@ -65,7 +65,7 @@ export function ActivitiesClient() {
       }
     }
 
-    loadStats()
+    void loadStats()
      
   }, [])
 

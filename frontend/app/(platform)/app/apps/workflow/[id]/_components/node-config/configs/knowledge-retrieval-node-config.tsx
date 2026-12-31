@@ -100,7 +100,7 @@ export function KnowledgeRetrievalNodeConfig({
         setIsLoadingKbs(false)
       }
     }
-    loadKnowledgeBases()
+    void loadKnowledgeBases()
   }, [currentTeam])
 
   // 获取当前选中的知识库

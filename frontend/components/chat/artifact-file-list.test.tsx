@@ -10,7 +10,7 @@ const icon = ({ name, className }: { name: string; className?: string }) => (
 )
 
 mock.module('@/lib/i18n', () => ({
-  useTranslations: () => (key: string, values?: Record<string, unknown>) => {
+  useTranslations: () => (key: string, values?: Record<string, string | number>) => {
     if (key === 'preview') return 'Preview'
     if (key === 'download') return 'Download'
     if (key === 'downloadFailed') return 'Download failed'

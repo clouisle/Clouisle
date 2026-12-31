@@ -38,7 +38,7 @@ function targetText(state: Uint8Array): string {
   const doc = new Y.Doc()
   try {
     Y.applyUpdate(doc, state)
-    return doc.getText('body').toString()
+    return doc.getText('body').toJSON()
   } finally {
     doc.destroy()
   }

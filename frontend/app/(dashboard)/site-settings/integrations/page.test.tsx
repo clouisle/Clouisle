@@ -30,8 +30,9 @@ const remove = mock(async () => undefined)
 const testConnection = mock(async () => ({ status: 'success', message: 'Connected' }))
 const toastSuccess = mock(() => undefined)
 const toastError = mock(() => undefined)
-const push = mock((href: string) => { void href })
+const push = mock((_href: string) => {})
 let permissions: Record<string, true> = {}
+// oxlint-disable-next-line typescript/no-redundant-type-constituents
 let dialogProps: { open: boolean; provider: Integration | null; types: IntegrationType[]; onClose: (success?: boolean) => void } | null = null
 
 mock.module('sonner', () => ({ toast: { success: toastSuccess, error: toastError } }))

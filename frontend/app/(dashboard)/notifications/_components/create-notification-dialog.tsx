@@ -83,7 +83,7 @@ export function CreateNotificationDialog({ open, onOpenChange, onSuccess }: Crea
 
   React.useEffect(() => {
     if (open) {
-      fetchTeams()
+      void fetchTeams()
     }
   }, [open, fetchTeams])
 
@@ -119,7 +119,7 @@ export function CreateNotificationDialog({ open, onOpenChange, onSuccess }: Crea
       }
     }
     if (formScope === 'user') {
-      fetchUsers()
+      void fetchUsers()
     }
   }, [debouncedUserSearch, formScope])
 

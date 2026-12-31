@@ -116,6 +116,7 @@ class TestIntersectionObserver {
 async function flush() {
   await act(async () => { await Promise.resolve(); await Promise.resolve() })
 }
+// oxlint-disable-next-line typescript/no-redundant-type-constituents
 let currentRenderer: ReactTestRenderer | null = null
 
 async function render() {

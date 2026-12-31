@@ -205,11 +205,11 @@ export function WorkflowRunsTable() {
       }
     }
 
-    loadOptions()
+    void loadOptions()
   }, [])
 
   React.useEffect(() => {
-    loadUsers(debouncedUserSearch)
+    void loadUsers(debouncedUserSearch)
   }, [debouncedUserSearch, loadUsers])
 
   // Load workflow runs
@@ -247,7 +247,7 @@ export function WorkflowRunsTable() {
       setPage(1)
       return
     }
-    loadRuns()
+    void loadRuns()
   }, [debouncedSearch, page, loadRuns])
 
   // Selection handlers
@@ -280,7 +280,7 @@ export function WorkflowRunsTable() {
       await Promise.all(deletingIds.map((id) => workflowsApi.deleteWorkflowRun(id)))
       toast.success(t('runDetail.deleteSuccess'))
       setSelectedIds(new Set())
-      loadRuns()
+      void loadRuns()
     } catch (error) {
       console.error('Failed to delete runs:', error)
     } finally {
@@ -629,7 +629,7 @@ export function WorkflowRunsTable() {
           open={drawerOpen}
           onOpenChange={setDrawerOpen}
           onDelete={() => {
-            loadRuns()
+            void loadRuns()
             setDrawerOpen(false)
           }}
         />

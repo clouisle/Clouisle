@@ -7,7 +7,7 @@ const window = new Window({ url: 'http://localhost' })
 Object.assign(globalThis, {
   window, document: window.document, navigator: window.navigator,
   HTMLElement: window.HTMLElement, HTMLButtonElement: window.HTMLButtonElement,
-  getComputedStyle: window.getComputedStyle,
+  getComputedStyle: (elt: Element, pseudoElt?: string | null) => window.getComputedStyle(elt, pseudoElt),
   requestAnimationFrame: (callback: FrameRequestCallback) => setTimeout(callback, 0),
   cancelAnimationFrame: clearTimeout,
   IS_REACT_ACT_ENVIRONMENT: true,

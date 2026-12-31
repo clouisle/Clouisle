@@ -20,6 +20,7 @@ mock.module('@/lib/api/tool-approvals', () => ({
 const { ToolApprovalActions } = await import('./tool-approval-actions')
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
+// oxlint-disable-next-line typescript/no-redundant-type-constituents
 let renderer: ReactTestRenderer | undefined
 
 afterEach(() => {

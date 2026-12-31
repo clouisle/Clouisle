@@ -838,7 +838,7 @@ export function useTools() {
       }
     }
 
-    loadTools()
+    void loadTools()
   }, [currentTeam])
 
   return { tools, loading, error, refetch: () => {} }

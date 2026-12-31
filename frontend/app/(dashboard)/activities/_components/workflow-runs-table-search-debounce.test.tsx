@@ -104,7 +104,7 @@ async function type(renderer: ReactTestRenderer, value: string) {
 async function waitForDebounce(ms: number) {
   await act(async () => {
     const { promise, resolve } = Promise.withResolvers<void>()
-    setTimeout(resolve, ms)
+    setTimeout(() => resolve(), ms)
     await promise
   })
 }

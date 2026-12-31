@@ -120,7 +120,7 @@ export function ChunkEditorDialog({
 
   React.useEffect(() => {
     if (open && document) {
-      loadChunks()
+      void loadChunks()
     }
   }, [open, document, loadChunks])
 

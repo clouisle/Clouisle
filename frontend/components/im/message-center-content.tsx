@@ -111,7 +111,7 @@ export function MessageCenterContent({
         setConversations((prev) => {
           const idx = prev.findIndex((c) => c.id === msg.conversation_id)
           if (idx === -1) {
-            refreshConversations()
+            void refreshConversations()
             return prev
           }
           const current = prev[idx]
@@ -242,7 +242,7 @@ export function MessageCenterContent({
           targetSeq={targetJump?.seq}
           targetMessageId={targetJump?.messageId}
           onMessageSent={() => {
-            refreshConversations()
+            void refreshConversations()
           }}
           onOpenDocumentMention={handleOpenDocumentMention}
         />

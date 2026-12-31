@@ -38,11 +38,8 @@ class ApiError extends Error {
 
 mock.module('@/lib/api', () => ({ authApi: { resetPasswordByToken }, ApiError }))
 mock.module('@/lib/validation', () => ({
-  clearValidationError: (errors: Record<string, string>, field: string) => {
-    const { [field]: removed, ...remaining } = errors
-    void removed
-    return remaining
-  },
+  clearValidationError: (errors: Record<string, string>, field: string) =>
+    Object.fromEntries(Object.entries(errors).filter(([key]) => key !== field)),
   formatValidationSummaryMessage: (_field: string, message: string) => message,
   getValidationSummaryEntries: (errors: Record<string, string>, inline: string[]) =>
     Object.entries(errors).filter(([field]) => !inline.includes(field)),

@@ -48,7 +48,7 @@ export default function WorkflowApiPage() {
       }
     }
 
-    fetchWorkflow()
+    void fetchWorkflow()
   }, [workflowId])
 
   if (loading) {

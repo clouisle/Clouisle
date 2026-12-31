@@ -137,7 +137,7 @@ export default function CapabilitiesPage() {
         console.error('Failed to load teams:', error)
       }
     }
-    loadTeams()
+    void loadTeams()
   }, [])
 
   // 加载工具列表
@@ -194,7 +194,7 @@ export default function CapabilitiesPage() {
   }, [currentTeam?.id, canReadTools])
 
   useEffect(() => {
-    loadTools()
+    void loadTools()
   }, [loadTools])
 
   // 选择工具进行测试
@@ -302,7 +302,7 @@ export default function CapabilitiesPage() {
       }
       setHttpDialogOpen(false)
       setEditingHttpTool(null)
-      loadTools()
+      void loadTools()
     } catch (error) {
       console.error('Failed to save tool:', error)
       throw error
@@ -323,7 +323,7 @@ export default function CapabilitiesPage() {
       }
       setMcpDialogOpen(false)
       setEditingMcpTool(null)
-      loadTools()
+      void loadTools()
     } catch (error) {
       console.error('Failed to save tool:', error)
       throw error
@@ -349,7 +349,7 @@ export default function CapabilitiesPage() {
       toast.success(t('tools.toolDeleted'))
       setDeleteDialogOpen(false)
       setDeletingTool(null)
-      loadTools()
+      void loadTools()
     } catch (error) {
       console.error('Failed to delete tool:', error)
     } finally {
@@ -368,7 +368,7 @@ export default function CapabilitiesPage() {
   }
 
   const handleShareSuccess = () => {
-    loadTools() // 重新加载工具列表以更新共享计数
+    void loadTools() // 重新加载工具列表以更新共享计数
   }
 
   return (

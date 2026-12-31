@@ -58,7 +58,7 @@ let consoleErrors: unknown[][] = []
 const originalConsoleError = console.error
 
 const text = (namespace: string, key: string, values?: Record<string, unknown>) => {
-  const suffix = values?.count !== undefined ? `:${values.count}` : ''
+  const suffix = values?.count !== undefined ? `:${typeof values.count === 'string' || typeof values.count === 'number' ? values.count : ''}` : ''
   return `${namespace}.${key}${suffix}`
 }
 
@@ -82,7 +82,7 @@ mock.module('./create-notification-dialog', () => ({
   ),
 }))
 mock.module('./notification-detail-dialog', () => ({
-  NotificationDetailDialog: ({ notification, open }: { notification: NotificationItem | null; open: boolean }) => (
+  NotificationDetailDialog: ({ notification, open }: { notification: { title?: string } | null; open: boolean }) => (
     <div data-open={open} data-title={notification?.title} data-testid="detail-dialog" />
   ),
 }))
@@ -161,7 +161,7 @@ const render = async (runEffects = true) => {
   if (!runEffects) return tree
   const effects = pendingEffects
   pendingEffects = []
-  await Promise.all(effects.map(effect => effect()))
+  await Promise.all(effects.map(effect => Promise.resolve(effect())))
   hookIndex = 0
   tree = renderComponent()
   return tree
@@ -200,12 +200,13 @@ test('shows loading then empty success state', async () => {
   adminList.mockImplementationOnce(() => new Promise(resolve => { resolveList = resolve }))
 
   await render(false)
-  await Promise.all(pendingEffects.map(effect => effect()))
+  await Promise.all(pendingEffects.map(effect => Promise.resolve(effect())))
   await render(false)
 
   expect(JSON.stringify(tree)).toContain('"columns":7')
 
-  await resolveList({ items: [], total: 0, page: 1, page_size: 10 })
+  resolveList({ items: [], total: 0, page: 1, page_size: 10 })
+  await Promise.resolve()
   await render(false)
 
   expect(byText('notifications.empty')).toHaveLength(1)

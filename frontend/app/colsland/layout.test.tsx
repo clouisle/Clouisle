@@ -1,7 +1,8 @@
 import { describe, expect, test } from 'bun:test'
 import React from 'react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
-import { act, create, type ReactTestRenderer } from '@/test-utils/rtl-renderer'
+import { act, create } from '@/test-utils/rtl-renderer'
+import type { ReactTestRenderer } from '../../test-utils/rtl-renderer'
 import ColslandLayout from './layout'
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true

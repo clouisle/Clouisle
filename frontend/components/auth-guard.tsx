@@ -43,7 +43,7 @@ export function AuthGuard({
       }
     }
 
-    verifyAuth()
+    void verifyAuth()
 
     return () => {
       cancelled = true

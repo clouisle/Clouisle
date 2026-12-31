@@ -19,7 +19,7 @@ const loadedSettings = {
 }
 
 mock.module('@/lib/i18n', () => ({
-  useTranslations: () => (key: string, values?: Record<string, unknown>) =>
+  useTranslations: () => (key: string, values?: Record<string, string | number>) =>
     values?.min !== undefined ? `${key}:${values.min}-${values.max}` : key,
 }))
 mock.module('sonner', () => ({ toast: { success, error: errorToast } }))

@@ -152,6 +152,7 @@ test('renders conversation list and filters by search query', () => {
     },
   ]
 
+  // oxlint-disable-next-line typescript/no-redundant-type-constituents
   let selectedConv: ImConversation | null = null
   let renderer!: ReactTestRenderer
 
@@ -314,8 +315,9 @@ test('ConversationList strips markdown in last_message_content subtitle', () => 
   })
 
   const p = renderer.root.findByType('p')
-  expect(p.children.join('')).toBe('文档索引成功 知识库 111 中的文件')
-  expect(p.children.join('')).not.toContain('**')
+  const text = p.children.map((child) => (typeof child === 'string' || typeof child === 'number' ? String(child) : '')).join('')
+  expect(text).toBe('文档索引成功 知识库 111 中的文件')
+  expect(text).not.toContain('**')
 })
 
 test('ChatWindow renders date divider only between different days without history', async () => {
@@ -933,6 +935,7 @@ test('ConversationList highlights search matches and keeps the unread badge', ()
       updated_at: '2026-11-04T12:00:00Z',
     },
   ]
+  // oxlint-disable-next-line typescript/no-redundant-type-constituents
   let selected: ImConversation | null = null
   let renderer!: ReactTestRenderer
   act(() => {
@@ -1233,7 +1236,7 @@ test('MessageCenterContent loads conversations, applies live events and search j
   ).at(-1)
   expect(mentionButton).toBeDefined()
   routerPush.mockClear()
-  act(() => mentionButton!.props.onClick())
+  void act(() => mentionButton!.props.onClick())
   expect(routerPush).toHaveBeenLastCalledWith(
     '/colsland/projects/11111111-1111-4111-8111-111111111111/documents/22222222-2222-4222-8222-222222222222?mention=33333333-3333-4333-8333-333333333333',
   )

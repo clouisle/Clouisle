@@ -70,8 +70,8 @@ function button(text: string, scope: ParentNode = document) {
   return [...scope.querySelectorAll<HTMLButtonElement>('button')].find(node => node.textContent?.trim() === text)
 }
 function inputValue(input: HTMLInputElement, value: string) {
-  const setter = Object.getOwnPropertyDescriptor(domWindow.HTMLInputElement.prototype, 'value')!.set!
-  setter.call(input, value)
+  const setter = Object.getOwnPropertyDescriptor(domWindow.HTMLInputElement.prototype, 'value')!.set!.bind(input)
+  setter(value)
   input.dispatchEvent(new domWindow.Event('input', { bubbles: true }) as unknown as Event)
 }
 

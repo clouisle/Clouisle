@@ -27,6 +27,7 @@ mock.module('lucide-react', () => ({ Loader2: () => null }))
 
 const { KnowledgeBaseApiClient } = await import('./knowledge-base-api-client')
 
+// oxlint-disable-next-line typescript/no-redundant-type-constituents
 let renderer: ReactTestRenderer | null = null
 
 afterEach(() => {

@@ -100,7 +100,8 @@ describe('OnboardingProvider', () => {
 
   it('exposes an optional empty context and rejects the required hook outside its provider', () => {
     function OptionalProbe() {
-      return <output>{String(useOptionalOnboarding())}</output>
+      const value = useOptionalOnboarding()
+      return <output>{value === undefined ? 'undefined' : JSON.stringify(value)}</output>
     }
     render(<OptionalProbe />)
     expect(within(document.body).getByText('undefined')).toBeTruthy()

@@ -82,7 +82,7 @@ interface Mounted extends Harness {
 
 async function settle() {
   const { promise, resolve } = Promise.withResolvers<void>()
-  setTimeout(resolve, 0)
+  setTimeout(() => resolve(), 0)
   await act(async () => {
     await promise
   })

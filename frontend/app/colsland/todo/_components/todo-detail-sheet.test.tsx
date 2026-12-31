@@ -2,8 +2,10 @@ import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from 'bun:
 import React from 'react'
 import { NextIntlClientProvider } from '@/lib/i18n'
 
-import { act, create, type ReactTestRenderer } from '@/test-utils/rtl-renderer'
-import { colslandTodoApi, type Todo, type TodoStatusHistoryEntry } from '@/lib/api'
+import { act, create } from '@/test-utils/rtl-renderer'
+import type { ReactTestRenderer } from '../../../../test-utils/rtl-renderer'
+import { colslandTodoApi, type TodoStatusHistoryEntry } from '@/lib/api'
+import type { Todo } from '../../../../lib/api'
 import platformMessages from '@/i18n/en/platform.json'
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
@@ -173,7 +175,7 @@ async function settle(times = 4) {
   for (let index = 0; index < times; index += 1) {
     await act(async () => {
       const { promise, resolve } = Promise.withResolvers<void>()
-      setTimeout(resolve, 0)
+      setTimeout(() => resolve(), 0)
       await promise
     })
   }
@@ -309,7 +311,7 @@ describe('TodoDetailSheet status history', () => {
     })
     await act(async () => {
       const { promise, resolve } = Promise.withResolvers<void>()
-      setTimeout(resolve, 300)
+      setTimeout(() => resolve(), 300)
       await promise
     })
     expect(search).toHaveBeenCalledWith('todo-1', '', { silent: true })

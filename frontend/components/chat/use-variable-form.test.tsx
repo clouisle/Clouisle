@@ -20,11 +20,8 @@ mock.module('@/lib/i18n', () => ({
     values ? `${key}:${Object.values(values).join(',')}` : key,
 }))
 mock.module('@/lib/validation', () => ({
-  clearValidationError: (errors: Record<string, string>, field: string) => {
-    const { [field]: removed, ...remaining } = errors
-    void removed
-    return remaining
-  },
+  clearValidationError: (errors: Record<string, string>, field: string) =>
+    Object.fromEntries(Object.entries(errors).filter(([key]) => key !== field)),
   formatValidationSummaryMessage: (field: string, message: string) => `${field}: ${message}`,
   getValidationSummaryEntries: (errors: Record<string, string>, fields: string[]) =>
     Object.entries(errors).filter(([field]) => fields.includes(field)),

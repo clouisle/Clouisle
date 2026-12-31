@@ -33,7 +33,7 @@ export function LoginRedirect() {
       }
     }
 
-    redirectIfAuthenticated()
+    void redirectIfAuthenticated()
 
     return () => {
       cancelled = true

@@ -6,7 +6,7 @@ import { Toaster as Sonner, toast } from "sonner"
 type ToasterProps = React.ComponentProps<typeof Sonner>
 
 function Toaster({ ...props }: ToasterProps) {
-  const { theme = "system", resolvedTheme } = useTheme()
+  const { theme, resolvedTheme } = useTheme()
 
   return (
     <Sonner

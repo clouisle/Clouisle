@@ -68,7 +68,7 @@ export function WorkspaceProvider({
     setProject(null)
     setFileTree(null)
     setSelectedFolderId(null)
-    Promise.all([refreshProject(), refreshFileTree()]).finally(() => {
+    void Promise.all([refreshProject(), refreshFileTree()]).finally(() => {
       if (active) setLoading(false)
     })
     return () => {

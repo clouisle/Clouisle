@@ -217,11 +217,10 @@ function downloadWorkbookBuffer(buffer: ArrayBuffer, fileName: string) {
   window.setTimeout(() => URL.revokeObjectURL(url), 0)
 }
 function normalizeSearchText(value: unknown) {
-  return typeof value === "string"
-    ? value
-    : value === null || value === undefined
-      ? ""
-      : String(value)
+  if (typeof value === "string") return value
+  if (value === null || value === undefined) return ""
+  if (typeof value === "object") return JSON.stringify(value)
+  return String(value as number | boolean | bigint | symbol)
 }
 function cellValueToSearchText(value: unknown) {
   if (!value || typeof value !== "object") return normalizeSearchText(value)

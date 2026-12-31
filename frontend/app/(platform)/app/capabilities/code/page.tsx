@@ -327,7 +327,7 @@ export default function CodeToolPage() {
 
   useEffect(() => {
     if (toolId) {
-      loadTool(toolId)
+      void loadTool(toolId)
     }
   }, [toolId, loadTool])
 

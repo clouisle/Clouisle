@@ -94,6 +94,7 @@ const renderers: ReactTestRenderer[] = []
 
 function render(props: {
   canUpdate?: boolean
+  // oxlint-disable-next-line typescript/no-redundant-type-constituents
   integration?: Integration | null
   config?: FeishuConfig
 } = {}) {

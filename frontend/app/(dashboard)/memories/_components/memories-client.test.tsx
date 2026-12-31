@@ -49,7 +49,7 @@ mock.module('react', () => ({
 mock.module('@/lib/i18n', () => ({
   useLocale: () => 'en',
   useTranslations: (namespace: string) => Object.assign(
-    (key: string, values?: Record<string, unknown>) => values?.count === undefined ? `${namespace}.${key}` : `${namespace}.${key}.${values.count}`,
+    (key: string, values?: Record<string, string | number>) => values?.count === undefined ? `${namespace}.${key}` : `${namespace}.${key}.${values.count}`,
     { has: (key: string) => key !== 'types.customType' }
   ),
 }))

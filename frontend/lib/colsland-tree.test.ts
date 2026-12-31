@@ -73,7 +73,7 @@ describe('colsland file tree helpers', () => {
       total_documents: 2,
     }
 
-    expect(flattenDocumentTree(tree).map(item => item.id).sort()).toEqual([
+    expect(flattenDocumentTree(tree).map(item => item.id).sort((a, b) => a.localeCompare(b))).toEqual([
       'nested',
       'root',
     ])

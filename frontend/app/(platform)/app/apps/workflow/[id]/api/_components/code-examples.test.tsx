@@ -21,6 +21,7 @@ mock.module("@/components/ui/button", () => ({
 const { CodeExamples } = await import("./code-examples");
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+// oxlint-disable-next-line typescript/no-redundant-type-constituents
 let renderer: ReactTestRenderer | undefined;
 
 afterEach(() => {

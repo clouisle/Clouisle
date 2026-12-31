@@ -14,8 +14,8 @@ import {
 } from './authenticated-asset'
 
 const originalFetch = globalThis.fetch
-const originalCreateObjectURL = URL.createObjectURL
-const originalRevokeObjectURL = URL.revokeObjectURL
+const originalCreateObjectURL = URL.createObjectURL.bind(URL)
+const originalRevokeObjectURL = URL.revokeObjectURL.bind(URL)
 const window = new Window({ url: 'http://localhost' })
 Object.assign(globalThis, {
   window,

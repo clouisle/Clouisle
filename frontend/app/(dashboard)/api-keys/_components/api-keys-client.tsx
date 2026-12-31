@@ -158,12 +158,12 @@ export function APIKeysClient() {
     }, [page, pageSize, selectedStatuses, selectedUsers, debouncedSearchQuery])
 
     React.useEffect(() => {
-        loadAPIKeys()
-        loadStats()
+        void loadAPIKeys()
+        void loadStats()
     }, [loadAPIKeys, loadStats])
 
     React.useEffect(() => {
-        loadUsers(debouncedUserSearch)
+        void loadUsers(debouncedUserSearch)
     }, [debouncedUserSearch, loadUsers])
 
     // 检查是否有筛选条件
@@ -255,8 +255,8 @@ export function APIKeysClient() {
                 await apiKeysApi.activateAPIKey(apiKey.id)
                 toast.success(t('keyActivated'))
             }
-            loadAPIKeys()
-            loadStats()
+            void loadAPIKeys()
+            void loadStats()
         } catch {
             // 错误已由 API 客户端处理
         }
@@ -264,8 +264,8 @@ export function APIKeysClient() {
 
     // Dialog 成功回调
     const handleDialogSuccess = (key?: string) => {
-        loadAPIKeys()
-        loadStats()
+        void loadAPIKeys()
+        void loadStats()
         setSelectedKeys(new Set())
 
         // 如果是新创建的 key，显示密钥
@@ -287,8 +287,8 @@ export function APIKeysClient() {
             await Promise.all(promises)
             toast.success(t('bulkDeleted', { count: selectedKeys.size }))
             setSelectedKeys(new Set())
-            loadAPIKeys()
-            loadStats()
+            void loadAPIKeys()
+            void loadStats()
         } catch {
             // 错误已由 API 客户端处理
         } finally {
@@ -303,8 +303,8 @@ export function APIKeysClient() {
             await Promise.all(promises)
             toast.success(t('bulkActivated', { count: selectedKeys.size }))
             setSelectedKeys(new Set())
-            loadAPIKeys()
-            loadStats()
+            void loadAPIKeys()
+            void loadStats()
         } catch {
             // 错误已由 API 客户端处理
         }
@@ -317,8 +317,8 @@ export function APIKeysClient() {
             await Promise.all(promises)
             toast.success(t('bulkDeactivated', { count: selectedKeys.size }))
             setSelectedKeys(new Set())
-            loadAPIKeys()
-            loadStats()
+            void loadAPIKeys()
+            void loadStats()
         } catch {
             // 错误已由 API 客户端处理
         }

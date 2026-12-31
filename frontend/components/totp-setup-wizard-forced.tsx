@@ -108,7 +108,7 @@ export function TOTPSetupWizardForced({ tempToken, onComplete, onCancel }: TOTPS
     if (!setupData) return
 
     const content = setupData.backup_codes.join('\n')
-    navigator.clipboard.writeText(content)
+    void navigator.clipboard.writeText(content)
     toast.success(t('setupStep4CodesCopied'))
     setBackupCodesCopied(true)
   }

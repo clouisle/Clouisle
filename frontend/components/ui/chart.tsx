@@ -188,7 +188,8 @@ const ChartTooltipContent = React.forwardRef<
         {!nestLabel ? tooltipLabel : null}
         <div className="grid gap-1.5">
           {payload.map((item: Record<string, unknown>, index: number) => {
-            const key = `${nameKey || item.name || item.dataKey || "value"}`
+            const rawKey = nameKey || item.name || item.dataKey || "value"
+            const key = typeof rawKey === "string" || typeof rawKey === "number" ? String(rawKey) : "value"
             const itemConfig = getPayloadConfigFromPayload(config, item, key)
             const itemPayload = item.payload as Record<string, unknown> | undefined
             const indicatorColor = color || itemPayload?.fill || item.color
@@ -292,7 +293,8 @@ const ChartLegendContent = React.forwardRef<
         )}
       >
         {payload.map((item: Record<string, unknown>) => {
-          const key = `${nameKey || item.dataKey || "value"}`
+          const rawKey = nameKey || item.dataKey || "value"
+          const key = typeof rawKey === "string" || typeof rawKey === "number" ? String(rawKey) : "value"
           const itemConfig = getPayloadConfigFromPayload(config, item, key)
 
           return (

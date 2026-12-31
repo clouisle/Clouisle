@@ -80,6 +80,7 @@ test('the copied JavaScript handles split UTF-8 and rejects HTTP and run failure
   const example = renderer.root.findAllByType('code')
     .find(node => node.props.className === 'language-javascript')?.children.join('')
   expect(example).toBeDefined()
+  // oxlint-disable-next-line typescript/no-implied-eval
   const execute = new Function('fetch', 'console', `return (async () => { ${example} })()`)
   const log = mock(() => {})
   const stream = (text: string) => new Response(new ReadableStream({

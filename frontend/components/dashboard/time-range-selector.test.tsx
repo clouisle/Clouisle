@@ -33,6 +33,7 @@ mock.module('@/components/ui/calendar', () => ({ Calendar: MockCalendar }))
 // Load after mocks: static imports would initialize the selector with the real portal/calendar boundaries.
 const { TimeRangeSelector } = await import('./time-range-selector')
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
+// oxlint-disable-next-line typescript/no-redundant-type-constituents
 let renderer: ReactTestRenderer | undefined
 const change = mock<(range: TimeRange) => void>(() => {})
 

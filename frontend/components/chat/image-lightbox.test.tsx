@@ -12,7 +12,7 @@ Object.assign(globalThis, {
   navigator: window.navigator,
   HTMLElement: window.HTMLElement,
   HTMLButtonElement: window.HTMLButtonElement,
-  getComputedStyle: window.getComputedStyle,
+  getComputedStyle: window.getComputedStyle.bind(window),
   requestAnimationFrame: (callback: FrameRequestCallback) => setTimeout(callback, 0),
   cancelAnimationFrame: clearTimeout,
 })
@@ -64,7 +64,7 @@ function renderImage(props: React.ComponentProps<typeof ImageLightbox>) {
 }
 
 function keydown(key: string) {
-  act(() => window.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key })))
+  act(() => { window.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key })) })
 }
 
 afterEach(() => {
@@ -109,14 +109,14 @@ describe('ImageLightbox', () => {
     renderImage({ src: '/image.png', alt: 'Prompt', isOpen: true, onClose })
 
     const image = document.body.querySelector('img')!
-    act(() =>
-      image.parentElement!.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })),
-    )
+    act(() => {
+      image.parentElement!.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }))
+    })
     expect(document.body.textContent).toContain('125%')
     expect(onClose).not.toHaveBeenCalled()
 
     const backdrop = document.body.querySelector('.fixed')!
-    act(() => backdrop.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })))
+    act(() => { backdrop.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })) })
     expect(onClose).toHaveBeenCalledTimes(1)
   })
 
@@ -127,8 +127,8 @@ describe('ImageLightbox', () => {
     const createObjectUrl = mock(() => `blob:image-${++objectUrlSequence}`)
     const revokeObjectUrl = mock(() => {})
     const originalFetch = globalThis.fetch
-    const originalCreateObjectUrl = URL.createObjectURL
-    const originalRevokeObjectUrl = URL.revokeObjectURL
+    const originalCreateObjectUrl = URL.createObjectURL.bind(URL)
+    const originalRevokeObjectUrl = URL.revokeObjectURL.bind(URL)
     globalThis.fetch = fetchImage as typeof fetch
     URL.createObjectURL = createObjectUrl
     URL.revokeObjectURL = revokeObjectUrl
@@ -156,37 +156,37 @@ describe('ImageLightbox', () => {
 
       const image = document.body.querySelector('img')!
       const imageContainer = image.parentElement!
-      act(() => imageContainer.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })))
-      act(() =>
+      act(() => { imageContainer.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })) })
+      act(() => {
         imageContainer.dispatchEvent(
           new dom.window.MouseEvent('mousedown', {
             bubbles: true,
             clientX: 15,
             clientY: 20,
           }),
-        ),
-      )
-      act(() =>
+        )
+      })
+      act(() => {
         document.body.querySelector('.fixed')!.dispatchEvent(
           new dom.window.MouseEvent('mousemove', {
             bubbles: true,
             clientX: 35,
             clientY: 50,
           }),
-        ),
-      )
-      act(() =>
+        )
+      })
+      act(() => {
         document.body
           .querySelector('.fixed')!
-          .dispatchEvent(new dom.window.MouseEvent('mouseup', { bubbles: true })),
-      )
+          .dispatchEvent(new dom.window.MouseEvent('mouseup', { bubbles: true }))
+      })
       expect(image.getAttribute('style')).toContain('translate(20px, 30px)')
 
-      act(() =>
+      act(() => {
         imageContainer.dispatchEvent(
           new dom.window.WheelEvent('wheel', { bubbles: true, deltaY: 1 }),
-        ),
-      )
+        )
+      })
       expect(document.body.textContent).toContain('115%')
 
       await act(async () => document.body.querySelector('button[aria-label="download"]')!.click())
@@ -216,24 +216,24 @@ describe('ImageLightbox', () => {
     expect(document.body.style.overflow).toBe('hidden')
     expect(document.body.querySelector('video')?.getAttribute('src')).toBe('/video.mp4')
 
-    act(() =>
+    act(() => {
       document.body
         .querySelector('video')!
-        .dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })),
-    )
+        .dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }))
+    })
     expect(onClose).not.toHaveBeenCalled()
 
     keydown('Escape')
-    act(() =>
+    act(() => {
       document.body
         .querySelector('button[aria-label="close"]')!
-        .dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })),
-    )
-    act(() =>
+        .dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }))
+    })
+    act(() => {
       document.body
         .querySelector('.fixed')!
-        .dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })),
-    )
+        .dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }))
+    })
     expect(onClose).toHaveBeenCalledTimes(3)
   })
 

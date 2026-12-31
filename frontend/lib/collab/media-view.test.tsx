@@ -62,7 +62,9 @@ function pointer(target: Element, type: string, init: Record<string, unknown> = 
 }
 
 function click(target: Element) {
-  act(() => target.dispatchEvent(new window.MouseEvent('click', { bubbles: true })))
+  act(() => {
+    target.dispatchEvent(new window.MouseEvent('click', { bubbles: true }))
+  })
 }
 
 test('renders a ready image, opens it and commits caption edits', () => {
@@ -175,8 +177,8 @@ test('renders media source states: missing, blocked and ready', async () => {
 
 test('authorizes a protected media url and releases it on unmount', async () => {
   const originalFetch = globalThis.fetch
-  const originalCreate = URL.createObjectURL
-  const originalRevoke = URL.revokeObjectURL
+  const originalCreate = Object.getOwnPropertyDescriptor(URL, 'createObjectURL')
+  const originalRevoke = Object.getOwnPropertyDescriptor(URL, 'revokeObjectURL')
   const createObjectURL = mock(() => 'blob:acquired')
   const revokeObjectURL = mock(() => undefined)
   const fetchMock = mock(async () => new Response('bytes', { status: 200 }))
@@ -196,14 +198,15 @@ test('authorizes a protected media url and releases it on unmount', async () => 
     expect(revokeObjectURL).not.toHaveBeenCalled()
   } finally {
     globalThis.fetch = originalFetch
-    Object.assign(URL, { createObjectURL: originalCreate, revokeObjectURL: originalRevoke })
+    if (originalCreate) Object.defineProperty(URL, 'createObjectURL', originalCreate)
+    if (originalRevoke) Object.defineProperty(URL, 'revokeObjectURL', originalRevoke)
   }
 })
 
 test('refreshes a signed asset url and reports authorization failures', async () => {
   setMediaContext({ projectId: 'project-1', canEdit: true })
   const original = colslandApi.getAssetMediaUrl
-  const originalSetTimeout = window.setTimeout
+  const originalSetTimeout = Object.getOwnPropertyDescriptor(window, 'setTimeout')
   const scheduled: Array<() => void> = []
   const timingWindow: { setTimeout: (fn: () => void) => number } =
     window as unknown as { setTimeout: (fn: () => void) => number }
@@ -235,7 +238,7 @@ test('refreshes a signed asset url and reports authorization failures', async ()
     await flush()
     expect(container.querySelector('span')?.dataset.src).toContain('/signed/asset-2')
   } finally {
-    window.setTimeout = originalSetTimeout
+    if (originalSetTimeout) Object.defineProperty(window, 'setTimeout', originalSetTimeout)
     colslandApi.getAssetMediaUrl = original
   }
 })

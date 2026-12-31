@@ -3,6 +3,7 @@ import React from 'react'
 import { act, create, type ReactTestRenderer } from '@/test-utils/rtl-renderer'
 import { ScrollFade, scrollFadeClassName } from './scroll-fade'
 
+// oxlint-disable-next-line typescript/no-redundant-type-constituents
 let renderer: ReactTestRenderer | undefined
 
 afterEach(() => {

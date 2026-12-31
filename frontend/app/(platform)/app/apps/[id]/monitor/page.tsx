@@ -136,7 +136,7 @@ function StatCard({ title, value, icon, description, trend, className, color = '
 export default function MonitorPage() {
   const t = useTranslations('agents.monitor')
   const router = useRouter()
-  const { id: agentId = '' } = useParams<{ id: string }>()
+  const { id: agentId } = useParams<{ id: string }>()
   const { currentTeam, isLoading: isTeamLoading } = useTeam()
   const { user, loading: isUserLoading } = usePermissions()
   const [agent, setAgent] = React.useState<Agent | null>(null)
@@ -314,12 +314,12 @@ export default function MonitorPage() {
   }, [agentId, period])
 
   React.useEffect(() => {
-    fetchAgent()
+    void fetchAgent()
   }, [fetchAgent])
 
   React.useEffect(() => {
     if (agent) {
-      fetchStats()
+      void fetchStats()
     }
   }, [agent, fetchStats])
 

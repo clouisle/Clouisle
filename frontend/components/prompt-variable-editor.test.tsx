@@ -30,7 +30,7 @@ let selectionRange: Record<string, unknown> | null = null
 
 function makeElement(type: unknown, props: Record<string, unknown> = {}, key?: unknown): ElementNode {
   const ref = props.ref as { current: unknown } | undefined
-  const className = String(props.className || '')
+  const className = typeof props.className === 'string' ? props.className : ''
 
   if (ref && props.contentEditable) {
     ref.current = fakeEditor

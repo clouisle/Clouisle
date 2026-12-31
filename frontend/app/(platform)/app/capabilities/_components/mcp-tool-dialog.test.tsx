@@ -65,12 +65,12 @@ const { McpToolDialog } = await import('./mcp-tool-dialog')
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
 
 const renderers: ReactTestRenderer[] = []
-let onSave = mock(async (data: unknown) => { void data })
-let onOpenChange = mock((open: boolean) => { void open })
+let onSave = mock(async (_data: unknown) => {})
+let onOpenChange = mock((_open: boolean) => {})
 
 beforeEach(() => {
-  onSave = mock(async (data: unknown) => { void data })
-  onOpenChange = mock((open: boolean) => { void open })
+  onSave = mock(async (_data: unknown) => {})
+  onOpenChange = mock((_open: boolean) => {})
   listMcpTools.mockReset()
   listMcpTools.mockImplementation(async () => ({ tools: [] }))
   toastInfo.mockClear()
@@ -164,7 +164,7 @@ describe('MCP tool dialog', () => {
   })
 
   test('loads tools and submits filtered stdio arguments, environment, team, and display settings', async () => {
-    const selectedTeam = mock((id: string | null) => { void id })
+    const selectedTeam = mock((_id: string | null) => {})
     listMcpTools.mockImplementation(async () => ({ tools: [
       { name: 'forecast', description: 'Gets forecast', parameters: {} },
       { name: 'alerts', description: undefined, parameters: {} },

@@ -7,7 +7,7 @@ import { useParams } from '@/lib/navigation'
 import { RunInspector } from './_components/run-inspector'
 
 export default function ObservabilityRunDetailPage() {
-  const { source = '', runId = '' } = useParams<{ source: string; runId: string }>()
+  const { source, runId } = useParams<{ source: string; runId: string }>()
 
   return (
     <RoutePermissionGuard>

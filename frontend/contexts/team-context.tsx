@@ -45,7 +45,7 @@ export function TeamProvider({ children }: { children: React.ReactNode }) {
   }, [])
 
   React.useEffect(() => {
-    fetchTeams()
+    void fetchTeams()
   }, [fetchTeams])
 
   const setCurrentTeam = React.useCallback((team: UserTeamInfo) => {

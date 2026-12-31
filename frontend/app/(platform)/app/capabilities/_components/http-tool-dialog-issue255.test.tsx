@@ -273,7 +273,7 @@ describe('HttpToolDialog Issue #255 callbacks', () => {
     ;(suggestions[0]?.props.onMouseEnter as (() => void) | undefined)?.()
     ;(suggestions[0]?.props.onMouseDown as ((event: { preventDefault: () => void }) => void) | undefined)?.({ preventDefault: () => {} })
     const { promise, resolve } = Promise.withResolvers<void>()
-    setTimeout(resolve, 0)
+    setTimeout(() => resolve(), 0)
     await promise
     expect(variableChange).toHaveBeenCalledWith('{{id}}')
   })

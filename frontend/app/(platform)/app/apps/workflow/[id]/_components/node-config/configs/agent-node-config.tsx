@@ -186,7 +186,7 @@ export function AgentNodeConfig({
         setIsLoadingAgents(false)
       }
     }
-    loadAgents()
+    void loadAgents()
   }, [currentTeam])
 
   // 当选择 Agent 后，加载其详细信息获取变量定义
@@ -218,7 +218,7 @@ export function AgentNodeConfig({
         // ignore error
       }
     }
-    loadAgentDetail()
+    void loadAgentDetail()
     return () => {
       cancelled = true
     }

@@ -2,10 +2,14 @@ import { afterEach, describe, expect, it, spyOn } from 'bun:test'
 import { api } from '../client'
 import { adminTOTPApi, usersApi } from './users'
 
-let getSpy: ReturnType<typeof spyOn> | undefined
-let postSpy: ReturnType<typeof spyOn> | undefined
-let putSpy: ReturnType<typeof spyOn> | undefined
-let deleteSpy: ReturnType<typeof spyOn> | undefined
+interface RestorableSpy {
+  mockRestore(): void
+}
+
+let getSpy: RestorableSpy | undefined
+let postSpy: RestorableSpy | undefined
+let putSpy: RestorableSpy | undefined
+let deleteSpy: RestorableSpy | undefined
 
 afterEach(() => {
   getSpy?.mockRestore()

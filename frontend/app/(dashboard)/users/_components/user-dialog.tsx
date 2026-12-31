@@ -114,7 +114,7 @@ export function UserDialog({ open, onOpenChange, user, onSuccess }: UserDialogPr
         // 获取角色失败
       }
     }
-    fetchRoles()
+    void fetchRoles()
   }, [])
 
   // 当 user 改变或 dialog 打开时重置表单

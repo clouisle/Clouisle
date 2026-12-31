@@ -57,7 +57,7 @@ export function SkillDetailClient({ skillId, mode, backHref, teamId }: SkillDeta
   }, [backHref, mode, router, skillId, teamId])
 
   useEffect(() => {
-    loadSkill()
+    void loadSkill()
   }, [loadSkill])
 
   const parameterNames = useMemo(() => skill ? getInputParameterNames(skill) : [], [skill])

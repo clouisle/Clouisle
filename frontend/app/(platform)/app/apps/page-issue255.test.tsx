@@ -5,8 +5,8 @@ import { act, create, type ReactTestRenderer } from '@/test-utils/rtl-renderer'
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
 
 type PageArgs = { page?: number; pageSize?: number; search?: string; keyword?: string; teamId?: string }
-const getAgents = mock((...args: [PageArgs?]) => { void args; return Promise.resolve({ items: [] as AppRecord[], total: 0, page: 1, page_size: 20 }) })
-const getWorkflows = mock((...args: [PageArgs?]) => { void args; return Promise.resolve({ items: [] as AppRecord[], total: 0, page: 1, page_size: 20 }) })
+const getAgents = mock((..._args: [PageArgs?]) => Promise.resolve({ items: [] as AppRecord[], total: 0, page: 1, page_size: 20 }))
+const getWorkflows = mock((..._args: [PageArgs?]) => Promise.resolve({ items: [] as AppRecord[], total: 0, page: 1, page_size: 20 }))
 const deleteAgent = mock(() => Promise.resolve({}))
 const deleteWorkflow = mock(() => Promise.resolve({}))
 const duplicateAgent = mock(() => Promise.resolve({}))

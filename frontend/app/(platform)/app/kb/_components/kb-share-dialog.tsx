@@ -114,7 +114,7 @@ export function KnowledgeBaseShareDialog({
   React.useEffect(() => {
     if (open && knowledgeBase?.id) {
       setShares([])
-      loadShares()
+      void loadShares()
       setFieldErrors({})
       setSelectedTeamId('')
     }

@@ -126,7 +126,7 @@ test('recovers from list failure and builds mappings from workflow details', asy
   const onConfigChange = mock(() => {})
   render({ workflowId: 'workflow-1', inputMappings: [], outputVariable: 'result' }, { onConfigChange })
 
-  await Promise.all(effects.map(effect => effect()))
+  await Promise.all(effects.map(effect => Promise.resolve(effect())))
 
   expect(getWorkflows).toHaveBeenCalledWith({ teamId: 'team-1', status: 'published', pageSize: 100 })
   expect(getWorkflow).toHaveBeenCalledWith('workflow-1')
@@ -143,12 +143,12 @@ test('preserves compatible mappings, falls back to start parameters, and clears 
     definition: { nodes: [{ type: 'start', data: { parameters: [{ name: 'topic', type: 'string', required: false, defaultValue: 'news' }] } }] },
   }))
   render({ workflowId: 'workflow-1', inputMappings: [{ name: 'topic', type: 'string', required: true, source: 'variable', variableRef: '{{input.topic}}' }], outputVariable: 'result' }, { onConfigChange })
-  await Promise.all(effects.map(effect => effect()))
+  await Promise.all(effects.map(effect => Promise.resolve(effect())))
   expect(onConfigChange).not.toHaveBeenCalled()
 
   getWorkflow.mockImplementation(async () => ({ variables: [] }))
   render({ workflowId: 'workflow-1', inputMappings: [{ name: 'old', type: 'string', required: false, source: 'constant' }], outputVariable: 'result' }, { onConfigChange })
-  await Promise.all(effects.map(effect => effect()))
+  await Promise.all(effects.map(effect => Promise.resolve(effect())))
   expect(onConfigChange).toHaveBeenCalledWith(expect.objectContaining({ inputMappings: [] }))
 })
 
@@ -179,7 +179,7 @@ test('preserves a same-named mapping when the selected workflow changes its inpu
     outputVariable: 'result',
   }, { onConfigChange })
 
-  await Promise.all(effects.map(effect => effect()))
+  await Promise.all(effects.map(effect => Promise.resolve(effect())))
 
   expect(getWorkflow).toHaveBeenCalledWith('workflow-1')
   expect(onConfigChange).not.toHaveBeenCalled()

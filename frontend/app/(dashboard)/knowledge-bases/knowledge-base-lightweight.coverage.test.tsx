@@ -6,8 +6,8 @@ import type { KnowledgeBase } from '@/lib/api'
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
 
-const deleteKnowledgeBase = mock(async (id: string) => { void id })
-const toastSuccess = mock((message: string) => { void message })
+const deleteKnowledgeBase = mock(async (_id: string) => {})
+const toastSuccess = mock((_message: string) => {})
 
 mock.module('@/lib/api', () => ({
   adminKnowledgeBasesApi: { deleteKnowledgeBase },
@@ -72,8 +72,9 @@ const { default: SearchTestPage } = await import('./[id]/search/page')
 
 const renderers: ReactTestRenderer[] = []
 
+// oxlint-disable-next-line typescript/no-redundant-type-constituents
 function renderDialog(knowledgeBase: KnowledgeBase | null = { id: 'kb-42', name: 'Runbooks' } as KnowledgeBase) {
-  const onOpenChange = mock((open: boolean) => { void open })
+  const onOpenChange = mock((_open: boolean) => {})
   const onSuccess = mock(() => {})
   let renderer!: ReactTestRenderer
 
@@ -153,7 +154,7 @@ describe('lightweight knowledge-base UI', () => {
 
   test('forwards the resolved route id to the search client', async () => {
     searchRouteId = 'kb-search'
-    const page = await SearchTestPage()
+    const page = SearchTestPage()
     let renderer!: ReactTestRenderer
     act(() => { renderer = create(page) })
     renderers.push(renderer)

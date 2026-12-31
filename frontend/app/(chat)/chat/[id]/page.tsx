@@ -399,7 +399,7 @@ function AgentChat({
       }
     }
 
-    fetchData()
+    void fetchData()
   }, [agentId, isLoggedIn, t, adapter, updateConversations])
 
   // A fresh snapshot reconciles statuses after every feed reconnect.
@@ -632,7 +632,7 @@ function AgentChat({
     const observer = new IntersectionObserver(
       (entries) => {
         if (entries[0].isIntersecting && !loadingMore) {
-          loadMoreConversations()
+          void loadMoreConversations()
         }
       },
       { threshold: 0.1 }
@@ -654,7 +654,7 @@ function AgentChat({
     setLoadingConversation(false)
 
     syncConversationUrl(null)
-    refreshConversations()
+    void refreshConversations()
   }
 
   const handleSelectConversation = async (conv: ConversationListItem) => {
@@ -1466,7 +1466,7 @@ function AgentChat({
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
                     e.preventDefault()
-                    handleRenameSubmit()
+                    void handleRenameSubmit()
                   }
                 }}
               />

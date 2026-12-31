@@ -70,8 +70,8 @@ export interface BotActivityArtifactRef {
 
 export interface BotActivityMediationEntry {
   tool_call_id?: string
-  source: 'bot_proxy' | 'human' | string
-  action: 'auto_answer' | 'escalate' | 'human_answer' | 'human_skip' | string
+  source: 'bot_proxy' | 'human' | (string & {})
+  action: 'auto_answer' | 'escalate' | 'human_answer' | 'human_skip' | (string & {})
   reason?: string
   confidence?: number
   questions?: Array<{ id: string; question: string }>

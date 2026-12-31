@@ -60,7 +60,7 @@ export default function SiteSettingsIntegrationsPage() {
     }
   }, [canReadSettings])
 
-  React.useEffect(() => { load() }, [load])
+  React.useEffect(() => { void load() }, [load])
 
   const toggle = async (integration: Integration, checked: boolean) => {
     if (integration.provider_type === 'feishu' || integration.provider_type === 'wechat') return
@@ -169,7 +169,7 @@ export default function SiteSettingsIntegrationsPage() {
           </Tooltip>
         })}
       </div>
-      {canReadLogin && <LoginIntegrationDialog open={showLoginDialog} provider={editIntegration} types={types} onClose={(success) => { setShowLoginDialog(false); setEditIntegration(null); if (success) load() }} />}
+      {canReadLogin && <LoginIntegrationDialog open={showLoginDialog} provider={editIntegration} types={types} onClose={(success) => { setShowLoginDialog(false); setEditIntegration(null); if (success) void load() }} />}
       <AlertDialog open={deleteIntegration !== null} onOpenChange={(open) => { if (!open) setDeleteIntegration(null) }}><AlertDialogContent><AlertDialogHeader><AlertDialogTitle>{tLogin('deleteProvider')}</AlertDialogTitle><AlertDialogDescription>{tLogin('deleteConfirm')}</AlertDialogDescription></AlertDialogHeader><AlertDialogFooter><AlertDialogCancel>{tLogin('cancel')}</AlertDialogCancel><AlertDialogAction disabled={!canUpdateLogin} onClick={remove}>{tLogin('delete')}</AlertDialogAction></AlertDialogFooter></AlertDialogContent></AlertDialog>
     </div>
   )

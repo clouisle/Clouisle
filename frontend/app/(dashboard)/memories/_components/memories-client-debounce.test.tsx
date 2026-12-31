@@ -86,6 +86,7 @@ const entity = {
   updated_at: '2026-01-03T00:00:00Z', outgoing_relations_count: 1, incoming_relations_count: 1,
 }
 
+// oxlint-disable-next-line typescript/no-redundant-type-constituents
 let renderer: ReactTestRenderer | undefined
 
 beforeEach(() => {
@@ -119,12 +120,12 @@ describe('MemoriesClient search debounce', () => {
     expect(getEntities).not.toHaveBeenCalled()
 
     const beforeDelay = Promise.withResolvers<void>()
-    setTimeout(beforeDelay.resolve, 150)
+    setTimeout(() => beforeDelay.resolve(), 150)
     await act(async () => { await beforeDelay.promise })
     expect(getEntities).not.toHaveBeenCalled()
 
     const { promise, resolve } = Promise.withResolvers<void>()
-    setTimeout(resolve, 500)
+    setTimeout(() => resolve(), 500)
     await act(async () => { await promise })
 
     expect(getEntities).toHaveBeenCalledTimes(1)

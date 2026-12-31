@@ -86,7 +86,7 @@ async function render() {
 
 async function waitForDebounce() {
   const { promise, resolve } = Promise.withResolvers<void>()
-  setTimeout(resolve, 350)
+  setTimeout(() => resolve(), 350)
   await act(async () => {
     await promise
   })
@@ -94,7 +94,7 @@ async function waitForDebounce() {
 
 async function waitForRapidEdit() {
   const { promise, resolve } = Promise.withResolvers<void>()
-  setTimeout(resolve, 60)
+  setTimeout(() => resolve(), 60)
   await act(async () => {
     await promise
   })

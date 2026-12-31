@@ -142,7 +142,7 @@ export function AdminAgentsPanel() {
       setPage(1)
       return
     }
-    loadAgents()
+    void loadAgents()
   }, [debouncedSearchQuery, page, loadAgents])
 
   const totalPages = pageData ? Math.max(1, Math.ceil(pageData.total / pageSize)) : 1

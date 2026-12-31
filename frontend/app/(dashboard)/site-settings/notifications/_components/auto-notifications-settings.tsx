@@ -97,7 +97,7 @@ export function AutoNotificationsSettingsTab({ canUpdate }: AutoNotificationsSet
   }, [])
 
   React.useEffect(() => {
-    loadConfig()
+    void loadConfig()
   }, [loadConfig])
 
   const toggleType = (type: string) => {

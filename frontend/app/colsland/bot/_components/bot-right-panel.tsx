@@ -849,9 +849,11 @@ export function BotRightPanel({
                               .map((v) =>
                                 Array.isArray(v)
                                   ? v.map((item) => String(item)).join(', ')
-                                  : typeof v === 'object'
-                                    ? JSON.stringify(v)
-                                    : String(v),
+                                  : typeof v === 'string' ||
+                                      typeof v === 'number' ||
+                                      typeof v === 'boolean'
+                                    ? String(v)
+                                    : JSON.stringify(v),
                               )
                               .filter(Boolean)
                               .join(', ')

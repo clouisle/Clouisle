@@ -221,14 +221,14 @@ export function useChat(options: UseChatOptions): UseChatReturn {
   const runApi = useMemo(() => {
     const useDefaultRunControls = api === defaultChatApi
     return {
-      startRun: api.startRun,
-      streamRun: api.streamRun,
-      getRunStatus: api.getRunStatus ?? (useDefaultRunControls ? publicAgentsApi.getRunStatus : undefined),
-      getRunSnapshot: api.getRunSnapshot ?? (useDefaultRunControls ? publicAgentsApi.getRunSnapshot : undefined),
-      getRunEvents: api.getRunEvents ?? (useDefaultRunControls ? publicAgentsApi.getRunEvents : undefined),
-      postRunInput: api.postRunInput ?? (useDefaultRunControls ? publicAgentsApi.postRunInput : undefined),
-      postRunAnswer: api.postRunAnswer ?? (useDefaultRunControls ? publicAgentsApi.postRunAnswer : undefined),
-      stopRun: api.stopRun ?? (useDefaultRunControls ? publicAgentsApi.stopRun : undefined),
+      startRun: api.startRun?.bind(api),
+      streamRun: api.streamRun?.bind(api),
+      getRunStatus: api.getRunStatus?.bind(api) ?? (useDefaultRunControls ? publicAgentsApi.getRunStatus : undefined),
+      getRunSnapshot: api.getRunSnapshot?.bind(api) ?? (useDefaultRunControls ? publicAgentsApi.getRunSnapshot : undefined),
+      getRunEvents: api.getRunEvents?.bind(api) ?? (useDefaultRunControls ? publicAgentsApi.getRunEvents : undefined),
+      postRunInput: api.postRunInput?.bind(api) ?? (useDefaultRunControls ? publicAgentsApi.postRunInput : undefined),
+      postRunAnswer: api.postRunAnswer?.bind(api) ?? (useDefaultRunControls ? publicAgentsApi.postRunAnswer : undefined),
+      stopRun: api.stopRun?.bind(api) ?? (useDefaultRunControls ? publicAgentsApi.stopRun : undefined),
     }
   }, [api])
 
@@ -828,7 +828,7 @@ export function useChat(options: UseChatOptions): UseChatReturn {
     if (!content.trim()) return
 
     const resolvedUserId = userMessageId
-      ?? (requestId ? `user-input-${requestId}` : `user-input-${kind}-${String(data.sequence ?? Date.now())}`)
+      ?? (requestId ? `user-input-${requestId}` : `user-input-${kind}-${typeof data.sequence === 'number' || typeof data.sequence === 'string' ? String(data.sequence) : String(Date.now())}`)
 
     setMessages((previous) => {
       if (previous.some((msg) => msg.id === resolvedUserId)) {
@@ -2862,18 +2862,18 @@ export function messagePartsFromRunSnapshot(snapshot: AgentRunSnapshot): Message
     } else if (type === 'tool_call') {
       parts.push({
         type: 'tool-call',
-        toolCallId: String(item.tool_call_id ?? ''),
-        toolName: String(item.tool_name ?? ''),
+        toolCallId: typeof item.tool_call_id === 'string' || typeof item.tool_call_id === 'number' ? String(item.tool_call_id) : '',
+        toolName: typeof item.tool_name === 'string' || typeof item.tool_name === 'number' ? String(item.tool_name) : '',
         toolDisplayName: typeof item.tool_display_name === 'string' ? item.tool_display_name : undefined,
         input: (item.arguments ?? {}) as Record<string, unknown>,
         state: 'running',
       })
     } else if (type === 'tool_result') {
-      const toolName = String(item.tool_name ?? '')
+      const toolName = typeof item.tool_name === 'string' || typeof item.tool_name === 'number' ? String(item.tool_name) : ''
       const output = item.result
       parts.push({
         type: 'tool-result',
-        toolCallId: String(item.tool_call_id ?? ''),
+        toolCallId: typeof item.tool_call_id === 'string' || typeof item.tool_call_id === 'number' ? String(item.tool_call_id) : '',
         toolName,
         output,
         isError: item.is_error === true,

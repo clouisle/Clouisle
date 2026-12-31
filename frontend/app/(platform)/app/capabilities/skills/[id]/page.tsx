@@ -6,7 +6,7 @@ import { SkillDetailClient } from '@/components/skill-detail-client'
 import { useTeam } from '@/contexts/team-context'
 
 export default function PlatformSkillDetailPage() {
-  const { id = '' } = useParams<{ id: string }>()
+  const { id } = useParams<{ id: string }>()
   const router = useRouter()
   const { currentTeam, isLoading } = useTeam()
 

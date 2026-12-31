@@ -117,6 +117,7 @@ function makeTool(overrides: Partial<Tool> = {}): Tool {
   }
 }
 
+// oxlint-disable-next-line typescript/no-redundant-type-constituents
 let renderer: ReactTestRenderer | undefined
 let onChanged = mock()
 

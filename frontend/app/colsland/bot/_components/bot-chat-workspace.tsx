@@ -536,7 +536,7 @@ export function BotChatWorkspace() {
   const handleRegenerate = React.useCallback(
     (messageId: string) => {
       timelineTurnGenerationRef.current += 1
-      regenerate(messageId)
+      void regenerate(messageId)
     },
     [regenerate],
   )
@@ -544,7 +544,7 @@ export function BotChatWorkspace() {
   const handleSwitchVersion = React.useCallback(
     (messageId: string, versionIndex: number) => {
       timelineTurnGenerationRef.current += 1
-      switchVersion(messageId, versionIndex)
+      void switchVersion(messageId, versionIndex)
     },
     [switchVersion],
   )

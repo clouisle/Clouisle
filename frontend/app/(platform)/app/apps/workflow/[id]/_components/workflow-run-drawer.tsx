@@ -1061,7 +1061,7 @@ export function WorkflowRunDrawer({
                   // 如果有 outputs（来自 Answer 节点），显示它
                   if (outputs && Object.keys(outputs).length > 0) {
                     const outputText = Object.values(outputs)
-                      .map(v => v != null ? String(v) : '')
+                      .map(v => v != null ? (typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean' ? String(v) : JSON.stringify(v)) : '')
                       .filter(v => v.length > 0)
                       .join('\n')
                     if (outputText) {
@@ -1387,7 +1387,7 @@ export function WorkflowRunDrawer({
                                   className="h-5 px-1"
                                   onClick={(e) => {
                                     e.stopPropagation()
-                                    copyToClipboard(JSON.stringify(trace.outputs, null, 2))
+                                    void copyToClipboard(JSON.stringify(trace.outputs, null, 2))
                                   }}
                                 >
                                   <Copy className="h-3 w-3" />

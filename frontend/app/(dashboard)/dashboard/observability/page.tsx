@@ -432,7 +432,7 @@ function Overview({ data }: { data: SummaryResponse }) {
                     <Tooltip
                       cursor={CHART_HOVER_CURSOR}
                       contentStyle={{ ...CHART_TOOLTIP_STYLE, borderRadius: '8px', fontSize: '12px' }}
-                      labelFormatter={(value) => new Date(String(value)).toLocaleString(locale)}
+                      labelFormatter={(value) => new Date(typeof value === 'string' || typeof value === 'number' ? value : '').toLocaleString(locale)}
                       formatter={(value, name, item) => {
                         if (item.dataKey === 'cacheHitPct') {
                           return [value == null ? '—' : `${Number(value).toFixed(1)}%`, String(name)]
@@ -474,7 +474,7 @@ function Overview({ data }: { data: SummaryResponse }) {
                     <Tooltip
                       cursor={CHART_HOVER_CURSOR}
                       contentStyle={{ ...CHART_TOOLTIP_STYLE, borderRadius: '8px', fontSize: '12px' }}
-                      labelFormatter={(value) => new Date(String(value)).toLocaleString(locale)}
+                      labelFormatter={(value) => new Date(typeof value === 'string' || typeof value === 'number' ? value : '').toLocaleString(locale)}
                       formatter={(value, name, item) => [`${value == null ? '—' : duration(Number(value))} · ${t('charts.sampleCoverage', { samples: number(item.payload.submitted) })}`, String(name)]}
                     />
                     <Legend wrapperStyle={{ fontSize: '12px', paddingTop: '8px' }} />
@@ -516,7 +516,7 @@ function Overview({ data }: { data: SummaryResponse }) {
                   <Tooltip
                     cursor={CHART_HOVER_CURSOR}
                     contentStyle={{ ...CHART_TOOLTIP_STYLE, borderRadius: '8px', fontSize: '12px' }}
-                    labelFormatter={(value) => new Date(String(value)).toLocaleString(locale)}
+                    labelFormatter={(value) => new Date(typeof value === 'string' || typeof value === 'number' ? value : '').toLocaleString(locale)}
                     formatter={(value, name, item) => [`${value == null ? '—' : number(Number(value))} · ${t('charts.sampleCoverage', { samples: number(item.payload.submitted) })}`, String(name)]}
                   />
                   <Legend wrapperStyle={{ fontSize: '12px', paddingTop: '8px' }} />

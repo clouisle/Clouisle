@@ -301,7 +301,7 @@ describe('useChat issue 255 branches', () => {
 
     await render({ agentId: 'agent-1', onStreamEnd }).sendMessage('question')
     const result = render({ agentId: 'agent-1', onStreamEnd })
-    result.stop()
+    void result.stop()
 
     expect(result.messages[1].id).toBe('backend-message')
     expect(render({ agentId: 'agent-1', onStreamEnd }).status).toBe('idle')

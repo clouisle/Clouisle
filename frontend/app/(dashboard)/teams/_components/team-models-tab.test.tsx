@@ -159,7 +159,7 @@ function render() {
 
 async function load() {
   render()
-  effects.at(-1)?.()
+  void effects.at(-1)?.()
   await Promise.resolve()
   await Promise.resolve()
   return render()

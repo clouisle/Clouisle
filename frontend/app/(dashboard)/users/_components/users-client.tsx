@@ -141,7 +141,7 @@ export function UsersClient() {
         // 忽略错误
       }
     }
-    loadRoles()
+    void loadRoles()
   }, [])
 
   // 加载系统设置
@@ -154,7 +154,7 @@ export function UsersClient() {
         // 忽略错误
       }
     }
-    loadSettings()
+    void loadSettings()
   }, [])
 
   // 加载用户统计
@@ -188,8 +188,8 @@ export function UsersClient() {
   }, [page, pageSize, selectedStatuses, selectedRoles, debouncedSearchQuery])
 
   React.useEffect(() => {
-    loadUsers()
-    loadStats()
+    void loadUsers()
+    void loadStats()
   }, [loadUsers, loadStats])
 
   // 检查是否有筛选条件
@@ -282,8 +282,8 @@ export function UsersClient() {
         await usersApi.activateUser(user.id)
         toast.success(t('userActivated'))
       }
-      loadUsers()
-      loadStats()
+      void loadUsers()
+      void loadStats()
     } catch {
       // 错误已由 API 客户端处理
     }
@@ -291,8 +291,8 @@ export function UsersClient() {
   
   // Dialog 成功回调
   const handleDialogSuccess = () => {
-    loadUsers()
-    loadStats()
+    void loadUsers()
+    void loadStats()
     setSelectedUsers(new Set())
   }
   
@@ -308,8 +308,8 @@ export function UsersClient() {
       await Promise.all(promises)
       toast.success(t('bulkActivated', { count: selectedUsers.size }))
       setSelectedUsers(new Set())
-      loadUsers()
-      loadStats()
+      void loadUsers()
+      void loadStats()
     } catch {
       // 错误已由 API 客户端处理
     }
@@ -322,8 +322,8 @@ export function UsersClient() {
       await Promise.all(promises)
       toast.success(t('bulkDeactivated', { count: selectedUsers.size }))
       setSelectedUsers(new Set())
-      loadUsers()
-      loadStats()
+      void loadUsers()
+      void loadStats()
     } catch {
       // 错误已由 API 客户端处理
     }
@@ -340,7 +340,7 @@ export function UsersClient() {
       await usersApi.bulkForcePasswordChange(Array.from(selectedUsers))
       toast.success(t('bulkForcePasswordChange', { count: selectedUsers.size }))
       setSelectedUsers(new Set())
-      loadUsers()
+      void loadUsers()
     } catch {
       // 错误已由 API 客户端处理
     }
@@ -355,7 +355,7 @@ export function UsersClient() {
       await Promise.all(promises)
       toast.success(t('bulkPasswordExemptionGranted', { count: selectedUsers.size }))
       setSelectedUsers(new Set())
-      loadUsers()
+      void loadUsers()
     } catch {
       // 错误已由 API 客户端处理
     }
@@ -370,7 +370,7 @@ export function UsersClient() {
       await Promise.all(promises)
       toast.success(t('bulkPasswordExemptionRevoked', { count: selectedUsers.size }))
       setSelectedUsers(new Set())
-      loadUsers()
+      void loadUsers()
     } catch {
       // 错误已由 API 客户端处理
     }
@@ -381,7 +381,7 @@ export function UsersClient() {
     try {
       await usersApi.forcePasswordChange(userId)
       toast.success(t('forcePasswordChangeSuccess'))
-      loadUsers()
+      void loadUsers()
     } catch {
       // 错误已由 API 客户端处理
     }
@@ -392,7 +392,7 @@ export function UsersClient() {
     try {
       await usersApi.resetPasswordExpiration(userId)
       toast.success(t('resetPasswordExpirationSuccess'))
-      loadUsers()
+      void loadUsers()
     } catch {
       // 错误已由 API 客户端处理
     }
@@ -407,7 +407,7 @@ export function UsersClient() {
           ? t('passwordExemptionRemoved')
           : t('passwordExemptionGranted')
       )
-      loadUsers()
+      void loadUsers()
     } catch {
       // 错误已由 API 客户端处理
     }
@@ -420,8 +420,8 @@ export function UsersClient() {
       await Promise.all(promises)
       toast.success(t('bulkDeleted', { count: selectedUsers.size }))
       setSelectedUsers(new Set())
-      loadUsers()
-      loadStats()
+      void loadUsers()
+      void loadStats()
     } catch {
       // 错误已由 API 客户端处理
     } finally {

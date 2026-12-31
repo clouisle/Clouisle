@@ -42,7 +42,7 @@ const jsx = (type: unknown, props: Record<string, unknown>) => ({ type, props })
 mock.module('react/jsx-runtime', () => ({ jsx, jsxs: jsx, Fragment: Symbol.for('react.fragment') }))
 mock.module('react/jsx-dev-runtime', () => ({ jsxDEV: jsx, Fragment: Symbol.for('react.fragment') }))
 mock.module('@/lib/i18n', () => ({
-  useTranslations: () => (key: string, values?: Record<string, unknown>) => `${key}:${values?.count ?? ''}`,
+  useTranslations: () => (key: string, values?: Record<string, string | number>) => `${key}:${values?.count ?? ''}`,
 }))
 mock.module('sonner', () => ({ toast: { error: () => {} } }))
 mock.module('lucide-react', () => ({

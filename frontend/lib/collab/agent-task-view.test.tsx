@@ -5,7 +5,7 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 
 import { ApiError } from '@/lib/api/client'
-import { colslandApi, type DocumentAgentTask } from '@/lib/api/colsland'
+import { colslandApi, type DocumentAgentTask } from '../api/colsland'
 import { useLocale, useTranslations } from '@/lib/i18n'
 import { revokeAllMediaUrls, setMediaContext } from './media'
 import { setMediaOpenListener, type MediaOpenRequest } from './media-preview'
@@ -72,7 +72,7 @@ let setAgentTaskContext: (
 let refreshAgentTask: (projectId: string, documentId: string, taskId: string) => void
 
 const getTask = mock<(projectId: string, documentId: string, taskId: string) => Promise<DocumentAgentTask>>()
-const originalGetAssetMediaUrl = colslandApi.getAssetMediaUrl
+const originalGetAssetMediaUrl = Object.getOwnPropertyDescriptor(colslandApi, 'getAssetMediaUrl')
 let getAssetMediaUrl: (projectId: string, assetId: string) => Promise<{ url: string; expires_at: number }>
 const LOCALE_PROBE_TEXT = '请查看 [外部链接](https://example.com/doc)。'
 
@@ -136,7 +136,7 @@ afterEach(() => {
 })
 
 afterAll(() => {
-  colslandApi.getAssetMediaUrl = originalGetAssetMediaUrl
+  if (originalGetAssetMediaUrl) Object.defineProperty(colslandApi, 'getAssetMediaUrl', originalGetAssetMediaUrl)
   setAgentTaskContext(null)
 })
 
@@ -159,7 +159,7 @@ async function waitFor(predicate: () => boolean): Promise<void> {
   for (let attempt = 0; attempt < 80; attempt += 1) {
     if (predicate()) return
     const { promise, resolve } = Promise.withResolvers<void>()
-    setTimeout(resolve, 5)
+    setTimeout(() => resolve(), 5)
     await act(async () => {
       await promise
     })
@@ -597,7 +597,7 @@ describe('AgentTaskView', () => {
     refreshAgentTask('project-1', 'document-1', 'task-artifact-refresh')
     await waitFor(() => getTask.mock.calls.length >= 3)
     const { promise, resolve } = Promise.withResolvers<void>()
-    setTimeout(resolve, 20)
+    setTimeout(() => resolve(), 20)
     await act(async () => {
       await promise
     })
@@ -942,7 +942,7 @@ describe('agent task actions and block spec', () => {
 
   test('cancels a running task after an explicit confirmation', async () => {
     getTask.mockResolvedValue({ ...completedTask, id: 'task-cancel', status: 'running', result: null, can_manage: true })
-    const original = colslandApi.cancelDocumentAgentTask
+    const original = Object.getOwnPropertyDescriptor(colslandApi, 'cancelDocumentAgentTask')
     const cancel = mock(async () => undefined)
     colslandApi.cancelDocumentAgentTask = cancel as typeof colslandApi.cancelDocumentAgentTask
     try {
@@ -956,13 +956,13 @@ describe('agent task actions and block spec', () => {
       await settle()
       expect(cancel).toHaveBeenCalledWith('project-1', 'document-1', 'task-cancel')
     } finally {
-      colslandApi.cancelDocumentAgentTask = original
+      if (original) Object.defineProperty(colslandApi, 'cancelDocumentAgentTask', original)
     }
   })
 
   test('reports a failed cancellation as a toast', async () => {
     getTask.mockResolvedValue({ ...completedTask, id: 'task-cancel-fail', status: 'running', result: null, can_manage: true })
-    const original = colslandApi.cancelDocumentAgentTask
+    const original = Object.getOwnPropertyDescriptor(colslandApi, 'cancelDocumentAgentTask')
     colslandApi.cancelDocumentAgentTask = mock(async () => {
       throw new Error('not allowed')
     }) as typeof colslandApi.cancelDocumentAgentTask
@@ -981,7 +981,7 @@ describe('agent task actions and block spec', () => {
       expect(toasts[0]?.detail).toEqual({ message: 'Could not cancel the task.' })
     } finally {
       window.removeEventListener('colsland-agent-task-toast', onToast)
-      colslandApi.cancelDocumentAgentTask = original
+      if (original) Object.defineProperty(colslandApi, 'cancelDocumentAgentTask', original)
     }
   })
 
@@ -1029,7 +1029,7 @@ describe('agent task actions and block spec', () => {
 
   test('cancels then removes a running block owned by the caller', async () => {
     getTask.mockResolvedValue({ ...completedTask, id: 'task-delete-running', status: 'running', result: null, can_manage: true })
-    const original = colslandApi.cancelDocumentAgentTask
+    const original = Object.getOwnPropertyDescriptor(colslandApi, 'cancelDocumentAgentTask')
     const cancel = mock(async () => undefined)
     colslandApi.cancelDocumentAgentTask = cancel as typeof colslandApi.cancelDocumentAgentTask
     const removeBlocks = mock(() => undefined)
@@ -1044,13 +1044,13 @@ describe('agent task actions and block spec', () => {
       expect(cancel).toHaveBeenCalledWith('project-1', 'document-1', 'task-delete-running')
     } finally {
       fakeEditor.removeBlocks = () => undefined
-      colslandApi.cancelDocumentAgentTask = original
+      if (original) Object.defineProperty(colslandApi, 'cancelDocumentAgentTask', original)
     }
   })
 
   test('keeps a running block when cancellation during delete fails', async () => {
     getTask.mockResolvedValue({ ...completedTask, id: 'task-delete-cancel-fail', status: 'running', result: null, can_manage: true })
-    const original = colslandApi.cancelDocumentAgentTask
+    const original = Object.getOwnPropertyDescriptor(colslandApi, 'cancelDocumentAgentTask')
     colslandApi.cancelDocumentAgentTask = mock(async () => {
       throw new Error('denied')
     }) as typeof colslandApi.cancelDocumentAgentTask
@@ -1071,7 +1071,7 @@ describe('agent task actions and block spec', () => {
     } finally {
       window.removeEventListener('colsland-agent-task-toast', onToast)
       fakeEditor.removeBlocks = () => undefined
-      colslandApi.cancelDocumentAgentTask = original
+      if (original) Object.defineProperty(colslandApi, 'cancelDocumentAgentTask', original)
     }
   })
 

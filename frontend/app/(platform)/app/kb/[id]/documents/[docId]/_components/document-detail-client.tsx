@@ -184,12 +184,12 @@ export function DocumentDetailClient({ knowledgeBaseId, documentId }: DocumentDe
   }, [knowledgeBaseId, documentId, document, page])
 
   React.useEffect(() => {
-    loadData()
+    void loadData()
   }, [loadData])
 
   React.useEffect(() => {
     if (document?.status === 'completed' || document?.status === 'error') {
-      loadChunks()
+      void loadChunks()
     }
   }, [document?.status, loadChunks])
 
@@ -337,7 +337,7 @@ export function DocumentDetailClient({ knowledgeBaseId, documentId }: DocumentDe
     try {
       await knowledgeBasesApi.retryFailedChunks(knowledgeBaseId, documentId)
       toast.success(t('retryStarted'))
-      loadData()
+      void loadData()
     } catch {
       // 错误已由 API 客户端处理
     }

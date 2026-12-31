@@ -5,7 +5,7 @@ import { SkillDetailClient } from '@/components/skill-detail-client'
 import { useParams } from '@/lib/navigation'
 
 export default function AdminSkillDetailPage() {
-  const { id = '' } = useParams<{ id: string }>()
+  const { id } = useParams<{ id: string }>()
 
   return (
     <div className="flex h-full flex-col">

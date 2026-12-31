@@ -37,11 +37,8 @@ mock.module('@/lib/i18n', () => ({ useTranslations: () => (key: string) => key }
 mock.module('sonner', () => ({ toast: { success } }))
 mock.module('@/lib/api', () => ({ usersApi: { changePassword } }))
 mock.module('@/lib/validation', () => ({
-  clearValidationError: (errors: Record<string, string>, field: string) => {
-    const { [field]: removed, ...remaining } = errors
-    void removed
-    return remaining
-  },
+  clearValidationError: (errors: Record<string, string>, field: string) =>
+    Object.fromEntries(Object.entries(errors).filter(([key]) => key !== field)),
   formatValidationSummaryMessage: (_field: string, message: string) => message,
   getValidationSummaryEntries: (errors: Record<string, string>) => Object.entries(errors),
   normalizeValidationErrors: () => normalizedErrors,

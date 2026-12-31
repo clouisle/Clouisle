@@ -198,7 +198,7 @@ export function DocumentsPreviewClient({ knowledgeBaseId, documentIds }: Documen
   }, [knowledgeBaseId, documentIds, router])
 
   React.useEffect(() => {
-    loadData()
+    void loadData()
   }, [loadData])
 
   // 预览单个文档

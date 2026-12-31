@@ -103,7 +103,7 @@ describe('AgentNodeConfig Issue #255 callbacks', () => {
     const onConfigChange = mock(() => {})
     render({ agentId: 'agent-1' }, { onConfigChange })
 
-    await Promise.all(effects.map(effect => effect()))
+    await Promise.all(effects.map(effect => Promise.resolve(effect())))
 
     expect(getAgents).toHaveBeenCalledWith({ teamId: 'team-1', status: 'published', pageSize: 100 })
     expect(getAgent).toHaveBeenCalledWith('agent-1')
@@ -120,11 +120,11 @@ describe('AgentNodeConfig Issue #255 callbacks', () => {
     getAgents.mockImplementation(async () => { throw new Error('offline') })
     getAgent.mockImplementation(async () => { throw new Error('offline') })
     render({ agentId: 'agent-1' })
-    await Promise.all(effects.map(effect => effect()))
+    await Promise.all(effects.map(effect => Promise.resolve(effect())))
     expect(setters[4]).toHaveBeenLastCalledWith(false)
 
     render()
-    await Promise.all(effects.map(effect => effect()))
+    await Promise.all(effects.map(effect => Promise.resolve(effect())))
     expect(getAgent).toHaveBeenCalledTimes(1)
   })
 
