@@ -143,6 +143,11 @@ export function ScheduledTasksSection({
   )
 
   React.useEffect(() => {
+    setInactiveItems(null)
+    hasLoadedRef.current = false
+  }, [conversationId])
+
+  React.useEffect(() => {
     void fetchItems({
       withInactive: dialogOpen && includeInactive,
       silent: hasLoadedRef.current,
@@ -323,7 +328,7 @@ export function ScheduledTasksSection({
                 type="button"
                 data-testid="bot-scheduled-view-all"
                 onClick={() => setDialogOpen(true)}
-                className="inline-flex min-h-10 items-center justify-center rounded-lg px-3 py-2 text-[14px] font-semibold text-foreground transition-colors hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="inline-flex min-h-11 items-center justify-center rounded-lg px-3 py-2 text-[14px] font-semibold text-foreground transition-colors hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:min-h-10"
               >
                 {t('scheduledViewAll')}
               </button>
@@ -350,7 +355,7 @@ export function ScheduledTasksSection({
                   type="button"
                   onClick={() => setFilter(key)}
                   className={cn(
-                    'rounded-md px-2.5 py-1 text-xs font-medium transition-colors',
+                    'min-h-11 rounded-md px-3 py-1 text-xs font-medium transition-colors sm:min-h-7 sm:px-2.5',
                     filter === key
                       ? 'bg-background text-foreground shadow-sm'
                       : 'text-muted-foreground hover:text-foreground',
@@ -376,7 +381,7 @@ export function ScheduledTasksSection({
                 type="button"
                 variant="ghost"
                 size="icon"
-                className="size-8 shrink-0 text-muted-foreground hover:text-foreground"
+                className="size-11 shrink-0 text-muted-foreground hover:text-foreground sm:size-8"
                 aria-label={t('scheduledRefresh')}
                 disabled={refreshing}
                 onClick={() => void fetchItems({ withInactive: includeInactive })}
@@ -448,7 +453,7 @@ export function ScheduledTasksSection({
                             type="button"
                             variant="ghost"
                             size="icon"
-                            className="size-10 sm:size-8"
+                            className="size-11 sm:size-8"
                             aria-label={`${t('scheduledPause')}: ${item.title}`}
                             disabled={busyKey !== null}
                             onClick={() => void runAction(item, 'pause')}
@@ -465,7 +470,7 @@ export function ScheduledTasksSection({
                             type="button"
                             variant="ghost"
                             size="icon"
-                            className="size-10 sm:size-8"
+                            className="size-11 sm:size-8"
                             aria-label={`${t('scheduledResume')}: ${item.title}`}
                             disabled={busyKey !== null}
                             onClick={() => void runAction(item, 'resume')}
@@ -481,7 +486,7 @@ export function ScheduledTasksSection({
                           type="button"
                           variant="ghost"
                           size="icon"
-                          className="size-10 text-muted-foreground hover:text-destructive sm:size-8"
+                          className="size-11 text-muted-foreground hover:text-destructive sm:size-8"
                           aria-label={`${t('scheduledCancel')}: ${item.title}`}
                           disabled={busyKey !== null}
                           onClick={() => void runAction(item, 'cancel')}

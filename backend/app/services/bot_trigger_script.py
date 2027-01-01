@@ -249,7 +249,10 @@ def validate_script_output(
     else:
         raise ValueError("Script return value 'summary_body' must be a string")
 
-    is_baseline = bool(raw_result.get("is_baseline", False))
+    raw_baseline = raw_result.get("is_baseline", False)
+    if not isinstance(raw_baseline, bool):
+        raise ValueError("Script return value 'is_baseline' must be a boolean")
+    is_baseline = raw_baseline
     return EvaluationResult(
         should_emit=should_emit,
         is_baseline=is_baseline,

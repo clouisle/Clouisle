@@ -418,9 +418,12 @@ class SandboxManager:
             if job.source == SandboxJobSource.TRIGGER and isinstance(job.metadata, dict)
             else None
         )
-        if trigger_network_mode == "none":
-            # Bot trigger scripts run offline by default even when the global
-            # sandbox allowlist is disabled (fail-closed isolation).
+        if (
+            job.source == SandboxJobSource.TRIGGER
+            and trigger_network_mode != "allowlist"
+        ):
+            # Bot trigger scripts run offline by default (fail-closed) for any mode
+            # other than explicit allowlist, even when the global allowlist is disabled.
             async with SandboxEgressProxy(
                 job_id=job.job_id,
                 allowed_hosts=[],

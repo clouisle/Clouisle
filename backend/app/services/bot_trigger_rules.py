@@ -7,6 +7,7 @@ daily hot-topic deduplication cost zero tokens.
 
 from __future__ import annotations
 
+import asyncio
 import copy
 import json
 import re
@@ -520,6 +521,14 @@ def validate_rule_config(raw: dict[str, Any]) -> dict[str, Any]:
         section_name="rule_config.guard",
     )
     default_emit_first = cond_type == "dedup_new"
+    if "emit_on_first_run" in raw_guard and cond_type in {
+        "list_diff",
+        "drop_pct",
+        "rise_pct",
+    }:
+        raise _validation_error(
+            f"guard.emit_on_first_run is not supported for condition.type={cond_type}"
+        )
     normalized_guard = {
         "emit_on_first_run": bool(
             raw_guard.get("emit_on_first_run", default_emit_first)
@@ -584,8 +593,10 @@ async def fetch_rule_source(
     *,
     client: Any = None,
 ) -> tuple[Any, str]:
-    """Fetch an external HTTP rule source with SSRF checks and byte limits."""
+    """Fetch an external HTTP rule source with SSRF checks, IP pinning, and byte limits."""
     import httpx2
+
+    from app.services.asset_url_import import _pinned_external_request
 
     url = str(source["url"])
     validated_url = await ensure_external_http_url_allowed(url)
@@ -595,19 +606,34 @@ async def fetch_rule_source(
     max_bytes = int(source.get("max_response_bytes") or DEFAULT_MAX_RESPONSE_BYTES)
     body = source.get("body")
 
+    target_url = str(validated_url)
+    request_headers = dict(headers)
+    extensions: dict[str, Any] = {}
+    pinned = _pinned_external_request(target_url, validated_url)
+    if pinned is not None:
+        pinned_url, host_headers, pinned_ext = pinned
+        target_url = pinned_url
+        for hk, hv in host_headers.items():
+            # Preserve caller headers while overriding Host to match original hostname.
+            request_headers = {
+                k: v for k, v in request_headers.items() if k.lower() != hk.lower()
+            }
+            request_headers[hk] = hv
+        extensions = pinned_ext
+
     request_kwargs: dict[str, Any] = {
-        "headers": headers,
+        "headers": request_headers,
         "follow_redirects": False,
     }
+    if extensions:
+        request_kwargs["extensions"] = extensions
     if isinstance(body, dict):
         request_kwargs["json"] = body
     elif isinstance(body, str):
         request_kwargs["content"] = body
 
     async def _do_request(http_client: Any) -> tuple[Any, str]:
-        async with http_client.stream(
-            method, str(validated_url), **request_kwargs
-        ) as resp:
+        async with http_client.stream(method, target_url, **request_kwargs) as resp:
             if resp.status_code < 200 or resp.status_code >= 300:
                 raise RuntimeError(f"HTTP {resp.status_code} from rule source")
             chunks: list[bytes] = []
@@ -630,6 +656,30 @@ async def fetch_rule_source(
         return await _do_request(client)
     async with httpx2.AsyncClient(timeout=timeout) as http_client:
         return await _do_request(http_client)
+
+
+REGEX_TIMEOUT_SECONDS = 1.5
+
+
+async def extract_value_async(
+    raw_json: Any,
+    raw_text: str,
+    extract_cfg: dict[str, Any],
+    *,
+    regex_timeout_seconds: float = REGEX_TIMEOUT_SECONDS,
+) -> Any:
+    """Async wrapper running regex extraction off the event loop with a timeout."""
+    if extract_cfg.get("mode") == "regex":
+        try:
+            return await asyncio.wait_for(
+                asyncio.to_thread(extract_value, raw_json, raw_text, extract_cfg),
+                timeout=regex_timeout_seconds,
+            )
+        except TimeoutError as exc:
+            raise ValueError(
+                f"Regex extraction timed out after {regex_timeout_seconds}s"
+            ) from exc
+    return extract_value(raw_json, raw_text, extract_cfg)
 
 
 def extract_value(
@@ -1147,6 +1197,7 @@ __all__ = [
     "evaluate_rule",
     "extract_dot_path",
     "extract_value",
+    "extract_value_async",
     "fetch_rule_source",
     "redact_rule_config",
     "validate_rule_config",

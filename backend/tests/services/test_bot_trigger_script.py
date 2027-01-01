@@ -512,3 +512,17 @@ async def test_sandbox_manager_trigger_network_isolation():
         ):
             await mgr._run_job(allow_job, MagicMock(), MagicMock())
         assert captured[-1] == (["allowed.example", "blocked.example"], False)
+
+        # Missing or unexpected network_mode on TRIGGER job also fails closed
+        with patch(
+            "app.services.sandbox.manager.get_sandbox_network_allowlist",
+            new=AsyncMock(return_value=None),
+        ):
+            unknown_mode_job = SandboxJob(
+                source=SandboxJobSource.TRIGGER,
+                language="python",
+                code="return {'should_emit': False}",
+                metadata={"network_mode": "unrestricted"},
+            )
+            await mgr._run_job(unknown_mode_job, MagicMock(), MagicMock())
+        assert captured[-1] == ([], False)

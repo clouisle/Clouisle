@@ -354,7 +354,7 @@ export function BotRightPanel({
         >
           <ScheduledTasksSection
             conversationId={conversationId}
-            refreshToken={`${scheduledTasksVersion}:${messages.length}:${(persistedActivities ?? []).length}`}
+            refreshToken={scheduledTasksVersion}
             onVisibilityChange={setHasScheduledTasks}
           />
           {usePersistedActivities && activitiesLoading ? (

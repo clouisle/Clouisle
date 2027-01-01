@@ -269,6 +269,10 @@ async def test_create_dry_run_list_pause_resume_cancel_and_validation():
         await Tortoise.close_connections()
 
 
+async def _dispatch_inline(ev, **_kw):
+    return await dispatch_bot_event(ev)
+
+
 @pytest.mark.anyio
 async def test_sweep_zero_llm_unchanged_triggered_cooldown_max_and_expiry():
     await _init_db()
@@ -306,9 +310,15 @@ async def test_sweep_zero_llm_unchanged_triggered_cooldown_max_and_expiry():
 
         # Price drops to 90 -> emits proactive message directly (0 LLM)
         await BotTrigger.filter(id=trigger.id).update(next_run_at=now)
-        with patch(
-            "app.services.bot_triggers.fetch_rule_source",
-            new=AsyncMock(return_value=({"price": 90}, "")),
+        with (
+            patch(
+                "app.services.bot_triggers.fetch_rule_source",
+                new=AsyncMock(return_value=({"price": 90}, "")),
+            ),
+            patch(
+                "app.services.bot_triggers.emit_bot_event",
+                new=AsyncMock(side_effect=_dispatch_inline),
+            ),
         ):
             assert await svc.sweep_due_bot_triggers(now=now + timedelta(seconds=5)) == 1
         msgs = await Message.filter(conversation_id=conv.id).all()
@@ -329,9 +339,15 @@ async def test_sweep_zero_llm_unchanged_triggered_cooldown_max_and_expiry():
 
         # Change after cooldown -> 2nd trigger hits max_triggers and completes
         await BotTrigger.filter(id=trigger.id).update(next_run_at=now)
-        with patch(
-            "app.services.bot_triggers.fetch_rule_source",
-            new=AsyncMock(return_value=({"price": 70}, "")),
+        with (
+            patch(
+                "app.services.bot_triggers.fetch_rule_source",
+                new=AsyncMock(return_value=({"price": 70}, "")),
+            ),
+            patch(
+                "app.services.bot_triggers.emit_bot_event",
+                new=AsyncMock(side_effect=_dispatch_inline),
+            ),
         ):
             assert (
                 await svc.sweep_due_bot_triggers(now=now + timedelta(seconds=200)) == 1
@@ -395,6 +411,10 @@ async def test_sweep_consecutive_failures_auto_pauses_and_alerts():
                 new=AsyncMock(side_effect=RuntimeError("HTTP 500")),
             ),
             patch(
+                "app.services.bot_triggers.emit_bot_event",
+                new=AsyncMock(side_effect=_dispatch_inline),
+            ) as mock_emit,
+            patch(
                 "app.services.bot_activity.synthesize_coordinator_trigger_reply",
                 new=AsyncMock(
                     return_value=(
@@ -407,6 +427,8 @@ async def test_sweep_consecutive_failures_auto_pauses_and_alerts():
             ) as mock_synth,
         ):
             assert await svc.sweep_due_bot_triggers(now=now + timedelta(minutes=1)) == 1
+        assert mock_emit.await_args.kwargs["inline_fallback"] is False
+        assert mock_emit.await_args.args[0].idempotency_key.endswith(":failed:2")
         t2 = await BotTrigger.get(id=trigger.id)
         assert t2.status == BotTriggerStatus.PAUSED
         assert t2.next_run_at is None
@@ -1766,5 +1788,184 @@ async def test_update_trigger_validation_grace_schedule_and_error_branches():
         assert (
             await BotScheduledEvent.get(id=sched.id)
         ).status == BotScheduledEventStatus.PAUSED
+    finally:
+        await Tortoise.close_connections()
+
+
+@pytest.mark.anyio
+async def test_review_fix_regressions_sse_grace_lease_headers_and_dry_run():
+    from app.models.bot_trigger import BotTriggerKind
+    from app.models.site_setting import SiteSetting
+    from app.services import bot_trigger_rules as rules_svc
+    from app.services import bot_trigger_script as script_svc
+
+    await _init_db()
+    try:
+        user, _agent, conv = await _create_fixture()
+        now = datetime.now(UTC)
+
+        # #1 notify_scheduled_tasks_updated uses (user_id, bot_conversation_id, event_type, payload)
+        with patch(
+            "app.services.bot_activity.publish_bot_activity_event",
+            new=AsyncMock(),
+        ) as mock_pub:
+            await svc.notify_scheduled_tasks_updated(
+                user.id, conv.id, source="trigger", action="paused"
+            )
+        mock_pub.assert_awaited_once_with(
+            user_id=user.id,
+            bot_conversation_id=conv.id,
+            event_type="scheduled_tasks_updated",
+            payload={"source": "trigger", "action": "paused"},
+        )
+
+        # #2 inactive_warned_at survives a normal rule evaluation sweep
+        trigger = await svc.create_bot_trigger(
+            user=user,
+            bot_conversation_id=conv.id,
+            title="Grace Keep",
+            rule_config=_price_rule(),
+            dry_run=False,
+        )
+        old_ts = now - timedelta(days=45)
+        await BotTrigger.filter(id=trigger.id).update(
+            created_at=old_ts, next_run_at=now - timedelta(seconds=5)
+        )
+        with (
+            patch("app.services.bot_triggers.emit_bot_event", new=AsyncMock()),
+            patch(
+                "app.services.bot_triggers.fetch_rule_source",
+                new=AsyncMock(return_value=({"price": 100}, "")),
+            ),
+        ):
+            assert await svc.sweep_due_bot_triggers(now=now) == 0
+        after_warn = await BotTrigger.get(id=trigger.id)
+        assert "inactive_warned_at" in (after_warn.state or {})
+        assert after_warn.state.get("value") == 100
+
+        # #3 dynamic lease covers 600s script trigger
+        script_row = BotTrigger(
+            id=uuid4(),
+            user_id=user.id,
+            bot_conversation_id=conv.id,
+            title="Long Script",
+            kind=BotTriggerKind.SCRIPT,
+            rule_config={"script": {"language": "python", "timeout_seconds": 600}},
+        )
+        lease = svc._compute_row_lease_until(script_row, now, svc.BotTriggerPolicy())
+        assert (lease - now).total_seconds() >= 690
+
+        # #4 fetch_rule_source pins resolved IP + Host header + TLS SNI
+        from app.core.network_security import _ValidatedExternalUrl
+
+        captured_req: dict = {}
+
+        class _FakeResp:
+            status_code = 200
+            encoding = "utf-8"
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *_a):
+                return None
+
+            async def aiter_bytes(self):
+                yield b'{"ok":true}'
+
+        class _FakeClient:
+            def stream(self, method, url, **kwargs):
+                captured_req.update({"method": method, "url": url, **kwargs})
+                return _FakeResp()
+
+        validated = _ValidatedExternalUrl(
+            "https://api.example.com/v1/items",
+            host="api.example.com",
+            resolved_ips=("93.184.216.34",),
+        )
+        with patch(
+            "app.services.bot_trigger_rules.ensure_external_http_url_allowed",
+            new=AsyncMock(return_value=validated),
+        ):
+            parsed, _ = await rules_svc.fetch_rule_source(
+                {
+                    "url": "https://api.example.com/v1/items",
+                    "headers": {"Host": "evil"},
+                },
+                client=_FakeClient(),
+            )
+        assert parsed == {"ok": True}
+        assert "93.184.216.34" in captured_req["url"]
+        assert captured_req["headers"]["Host"] == "api.example.com"
+        assert captured_req["extensions"] == {"sni_hostname": "api.example.com"}
+
+        # #5 dry_run respects bot_triggers_enabled=False
+        await SiteSetting.set_value(
+            "bot_triggers_enabled", False, value_type="bool", category="bot"
+        )
+        with pytest.raises(BusinessError) as exc_off:
+            await svc.dry_run_bot_trigger_rule(
+                title="Disabled", rule_config=_price_rule()
+            )
+        assert exc_off.value.status_code == 403
+        await SiteSetting.set_value(
+            "bot_triggers_enabled", True, value_type="bool", category="bot"
+        )
+
+        # #6 regex timeout guard
+        with (
+            patch(
+                "app.services.bot_trigger_rules.extract_value",
+                side_effect=lambda *_a: __import__("time").sleep(0.2),
+            ),
+            pytest.raises(ValueError, match="timed out"),
+        ):
+            await rules_svc.extract_value_async(
+                None,
+                "abc",
+                {"mode": "regex", "pattern": "a"},
+                regex_timeout_seconds=0.05,
+            )
+
+        # #7 emit failure sets last_status='emit_failed'
+        await BotTrigger.filter(id=trigger.id).update(
+            next_run_at=now + timedelta(seconds=1),
+            state={"initialized": True, "value": 100},
+        )
+        with (
+            patch(
+                "app.services.bot_triggers.fetch_rule_source",
+                new=AsyncMock(return_value=({"price": 90}, "")),
+            ),
+            patch(
+                "app.services.bot_triggers.emit_bot_event",
+                new=AsyncMock(side_effect=RuntimeError("redis down")),
+            ),
+        ):
+            assert await svc.sweep_due_bot_triggers(now=now + timedelta(seconds=2)) == 0
+        failed_emit = await BotTrigger.get(id=trigger.id)
+        assert failed_emit.last_status == "emit_failed"
+
+        # #12 case-insensitive _merge_masked_headers
+        merged = svc._merge_masked_headers(
+            {"source": {"headers": {"authorization": "***"}}},
+            {"source": {"headers": {"Authorization": "enc:secret"}}},
+        )
+        assert merged["source"]["headers"]["authorization"] == "enc:secret"
+
+        # #14 strict emit_on_first_run & is_baseline validation
+        with pytest.raises(BusinessError):
+            rules_svc.validate_rule_config(
+                {
+                    "source": {"url": "https://api.example.com/list"},
+                    "extract": {"mode": "json_list", "path": "items", "id_field": "id"},
+                    "condition": {"type": "list_diff"},
+                    "guard": {"emit_on_first_run": True},
+                }
+            )
+        with pytest.raises(ValueError, match="boolean"):
+            script_svc.validate_script_output(
+                {"should_emit": False, "is_baseline": "yes"}, title="T"
+            )
     finally:
         await Tortoise.close_connections()

@@ -41,7 +41,7 @@ from app.services.bot_trigger_rules import (
     _is_sensitive_header,
     encrypt_rule_config,
     evaluate_rule,
-    extract_value,
+    extract_value_async,
     fetch_rule_source,
     redact_rule_config,
     validate_rule_config,
@@ -67,6 +67,8 @@ DEFAULT_INACTIVE_GRACE_HOURS = 24
 MAX_FAILURE_BACKOFF_SECONDS = 3600
 MAX_INTERVAL_JITTER_SECONDS = 120
 MAX_CRON_JITTER_SECONDS = 30
+MAX_DRY_RUN_SCRIPT_TIMEOUT_SECONDS = 60
+_DRY_RUN_SEMAPHORE = asyncio.Semaphore(4)
 _WARNED_STATE_KEY = "inactive_warned_at"
 _WARNED_PAYLOAD_KEY = "_inactive_warned_at"
 
@@ -255,8 +257,8 @@ async def notify_scheduled_tasks_updated(
         await publish_bot_activity_event(
             user_id=user_id,
             bot_conversation_id=bot_conversation_id,
-            event="scheduled_tasks_updated",
-            data=payload,
+            event_type="scheduled_tasks_updated",
+            payload=payload,
         )
     except Exception:
         logger.debug(
@@ -298,7 +300,24 @@ async def ensure_recurring_bot_rule_quota(
     max_active: int | None = None,
     conn: Any = None,
 ) -> None:
-    """Enforce the per-user active recurring rule/schedule quota."""
+    """Enforce the per-user active recurring rule/schedule quota.
+
+    On PostgreSQL, acquires a transaction-scoped advisory lock keyed on
+    ``user_id`` when ``conn`` is supplied so concurrent creates/resumes/updates
+    cannot race past ``max_active_per_user``.
+    """
+    if conn is not None and getattr(conn, "capabilities", None) is not None:
+        if conn.capabilities.dialect != "sqlite":
+            import hashlib
+
+            lock_key = int.from_bytes(
+                hashlib.sha256(f"bot_quota:{user_id}".encode()).digest()[:8],
+                "big",
+                signed=True,
+            )
+            await conn.execute_query(
+                "SELECT pg_advisory_xact_lock($1::bigint)", [lock_key]
+            )
     limit = (
         (await get_bot_trigger_policy()).max_active_per_user
         if max_active is None
@@ -502,27 +521,50 @@ async def dry_run_bot_trigger_rule(
     """Validate and execute a rule or script once without persisting or emitting."""
     trigger_kind = _normalize_trigger_kind(kind)
     policy = await get_bot_trigger_policy()
+    if not policy.enabled:
+        raise BusinessError(
+            code=ResponseCode.VALIDATION_ERROR,
+            msg_key="validation_error",
+            status_code=403,
+            data={"detail": "Bot watch rules are disabled by system settings"},
+        )
     normalized = _validate_config_for_kind(trigger_kind, rule_config, policy)
     cleaned_title = title.strip()[:200] or "Watch Rule"
-    if trigger_kind == BotTriggerKind.SCRIPT:
-        evaluation = await execute_script_trigger(
-            normalized,
-            prev_state or {},
-            title=cleaned_title,
-            allow_network=policy.script_allow_network,
-            default_timeout_seconds=policy.script_timeout_seconds,
-        )
-        preview: Any = evaluation.diff or evaluation.next_state
-    else:
-        raw_json, raw_text = await fetch_rule_source(normalized["source"])
-        extracted = extract_value(raw_json, raw_text, normalized["extract"])
-        evaluation = evaluate_rule(
-            extracted,
-            prev_state or {},
-            normalized,
-            title=cleaned_title,
-        )
-        preview = extracted[:10] if isinstance(extracted, list) else extracted
+    async with _DRY_RUN_SEMAPHORE:
+        if trigger_kind == BotTriggerKind.SCRIPT:
+            dry_timeout = min(
+                int(
+                    normalized["script"].get("timeout_seconds")
+                    or policy.script_timeout_seconds
+                ),
+                MAX_DRY_RUN_SCRIPT_TIMEOUT_SECONDS,
+            )
+            dry_config = {
+                **normalized,
+                "script": {**normalized["script"], "timeout_seconds": dry_timeout},
+            }
+            evaluation = await execute_script_trigger(
+                dry_config,
+                prev_state or {},
+                title=cleaned_title,
+                allow_network=policy.script_allow_network,
+                default_timeout_seconds=min(
+                    policy.script_timeout_seconds, MAX_DRY_RUN_SCRIPT_TIMEOUT_SECONDS
+                ),
+            )
+            preview: Any = evaluation.diff or evaluation.next_state
+        else:
+            raw_json, raw_text = await fetch_rule_source(normalized["source"])
+            extracted = await extract_value_async(
+                raw_json, raw_text, normalized["extract"]
+            )
+            evaluation = evaluate_rule(
+                extracted,
+                prev_state or {},
+                normalized,
+                title=cleaned_title,
+            )
+            preview = extracted[:10] if isinstance(extracted, list) else extracted
     return {
         "ok": True,
         "would_emit": evaluation.should_emit,
@@ -645,7 +687,7 @@ async def create_bot_trigger(
                 )
             else:
                 raw_json, raw_text = await fetch_rule_source(normalized_rule["source"])
-                extracted = extract_value(
+                extracted = await extract_value_async(
                     raw_json, raw_text, normalized_rule["extract"]
                 )
                 evaluation = evaluate_rule(
@@ -775,12 +817,15 @@ def _merge_masked_headers(
     old_headers = (existing_rule.get("source") or {}).get("headers") or {}
     new_headers = (new_rule.get("source") or {}).get("headers")
     if isinstance(new_headers, dict) and isinstance(old_headers, dict):
+        old_by_lower = {str(k).lower(): str(v) for k, v in old_headers.items()}
         merged: dict[str, str] = {}
         for k, v in new_headers.items():
-            if _is_sensitive_header(str(k)) and v == "***" and k in old_headers:
-                merged[k] = str(old_headers[k])
+            key = str(k)
+            low = key.lower()
+            if _is_sensitive_header(key) and v == "***" and low in old_by_lower:
+                merged[key] = old_by_lower[low]
             else:
-                merged[k] = str(v)
+                merged[key] = str(v)
         new_rule["source"]["headers"] = merged
     return new_rule
 
@@ -802,154 +847,171 @@ async def update_bot_trigger(
     clear_expires_at: bool = False,
 ) -> BotTrigger:
     """Update an existing watch trigger owned by ``user`` with validation & audit."""
-    item = await BotTrigger.filter(id=trigger_id, user_id=user.id).first()
-    if item is None:
-        raise BusinessError(
-            code=ResponseCode.NOT_FOUND,
-            msg_key="not_found",
-            status_code=404,
-        )
-    if item.status in (BotTriggerStatus.CANCELLED, BotTriggerStatus.COMPLETED):
-        raise BusinessError(
-            code=ResponseCode.VALIDATION_ERROR,
-            msg_key="validation_error",
-            status_code=400,
-            data={"detail": f"Cannot update trigger in status {item.status.value}"},
-        )
-
     policy = await get_bot_trigger_policy()
-    before = {
-        "title": item.title,
-        "schedule_mode": item.schedule_mode,
-        "interval_seconds": item.interval_seconds,
-        "cron_expr": item.cron_expr,
-        "delivery_mode": item.delivery_mode,
-        "max_triggers": item.max_triggers,
-        "cooldown_seconds": item.cooldown_seconds,
-    }
-    update_fields: list[str] = ["updated_at"]
-
-    if title is not None:
-        cleaned = title.strip()[:200]
-        if not cleaned:
+    dialect = Tortoise.get_connection("default").capabilities.dialect
+    async with in_transaction() as conn:
+        query = BotTrigger.filter(id=trigger_id, user_id=user.id).using_db(conn)
+        if dialect != "sqlite":
+            query = query.select_for_update()
+        item = await query.first()
+        if item is None:
+            raise BusinessError(
+                code=ResponseCode.NOT_FOUND,
+                msg_key="not_found",
+                status_code=404,
+            )
+        if item.status in (BotTriggerStatus.CANCELLED, BotTriggerStatus.COMPLETED):
             raise BusinessError(
                 code=ResponseCode.VALIDATION_ERROR,
                 msg_key="validation_error",
                 status_code=400,
-                data={"detail": "title must not be empty"},
+                data={"detail": f"Cannot update trigger in status {item.status.value}"},
             )
-        item.title = cleaned
-        update_fields.append("title")
+        before = {
+            "title": item.title,
+            "schedule_mode": item.schedule_mode,
+            "interval_seconds": item.interval_seconds,
+            "cron_expr": item.cron_expr,
+            "delivery_mode": item.delivery_mode,
+            "max_triggers": item.max_triggers,
+            "cooldown_seconds": item.cooldown_seconds,
+        }
+        update_fields: list[str] = ["updated_at"]
 
-    if rule_config is not None:
-        item_kind = _normalize_trigger_kind(item.kind)
-        normalized = _validate_config_for_kind(item_kind, rule_config, policy)
-        normalized = _merge_masked_headers(normalized, item.rule_config or {})
-        item.rule_config = encrypt_rule_config(normalized)
-        item.delivery_mode = normalized["delivery"]["mode"]
-        update_fields.extend(["rule_config", "delivery_mode"])
+        if title is not None:
+            cleaned = title.strip()[:200]
+            if not cleaned:
+                raise BusinessError(
+                    code=ResponseCode.VALIDATION_ERROR,
+                    msg_key="validation_error",
+                    status_code=400,
+                    data={"detail": "title must not be empty"},
+                )
+            item.title = cleaned
+            update_fields.append("title")
 
-    new_max = item.max_triggers
-    if clear_max_triggers:
-        new_max = None
-    elif max_triggers is not None:
-        if (
-            isinstance(max_triggers, bool)
-            or not isinstance(max_triggers, int)
-            or max_triggers < 1
-        ):
-            raise BusinessError(
-                code=ResponseCode.VALIDATION_ERROR,
-                msg_key="validation_error",
-                status_code=400,
-                data={"detail": "max_triggers must be a positive integer"},
-            )
-        new_max = max_triggers
-    if new_max != item.max_triggers:
-        if (
-            item.status == BotTriggerStatus.ACTIVE
-            and not is_recurring_limit(item.max_triggers)
-            and is_recurring_limit(new_max)
-        ):
-            await ensure_recurring_bot_rule_quota(
-                user.id, max_active=policy.max_active_per_user
-            )
-        item.max_triggers = new_max
-        update_fields.append("max_triggers")
+        if rule_config is not None:
+            item_kind = _normalize_trigger_kind(item.kind)
+            normalized = _validate_config_for_kind(item_kind, rule_config, policy)
+            normalized = _merge_masked_headers(normalized, item.rule_config or {})
+            item.rule_config = encrypt_rule_config(normalized)
+            item.delivery_mode = normalized["delivery"]["mode"]
+            update_fields.extend(["rule_config", "delivery_mode"])
+            if item.status == BotTriggerStatus.ACTIVE:
+                # Advance next_run_at so any in-flight sweeper lease for the old
+                # rule_config fails its optimistic update instead of overwriting state.
+                item.next_run_at = _compute_next_run_at(
+                    schedule_mode=item.schedule_mode,
+                    interval_seconds=item.interval_seconds,
+                    cron_expr=item.cron_expr,
+                    timezone=item.timezone,
+                    base_time=now_utc(),
+                )
+                update_fields.append("next_run_at")
 
-    if cooldown_seconds is not None:
-        if (
-            isinstance(cooldown_seconds, bool)
-            or not isinstance(cooldown_seconds, int)
-            or cooldown_seconds < 0
-        ):
-            raise BusinessError(
-                code=ResponseCode.VALIDATION_ERROR,
-                msg_key="validation_error",
-                status_code=400,
-                data={"detail": "cooldown_seconds must be a non-negative integer"},
-            )
-        item.cooldown_seconds = cooldown_seconds
-        update_fields.append("cooldown_seconds")
+        new_max = item.max_triggers
+        if clear_max_triggers:
+            new_max = None
+        elif max_triggers is not None:
+            if (
+                isinstance(max_triggers, bool)
+                or not isinstance(max_triggers, int)
+                or max_triggers < 1
+            ):
+                raise BusinessError(
+                    code=ResponseCode.VALIDATION_ERROR,
+                    msg_key="validation_error",
+                    status_code=400,
+                    data={"detail": "max_triggers must be a positive integer"},
+                )
+            new_max = max_triggers
+        if new_max != item.max_triggers:
+            if (
+                item.status == BotTriggerStatus.ACTIVE
+                and not is_recurring_limit(item.max_triggers)
+                and is_recurring_limit(new_max)
+            ):
+                await ensure_recurring_bot_rule_quota(
+                    user.id, max_active=policy.max_active_per_user, conn=conn
+                )
+            item.max_triggers = new_max
+            update_fields.append("max_triggers")
 
-    schedule_changed = any(
-        val is not None
-        for val in (schedule_mode, interval_seconds, cron_expr, timezone)
-    )
-    if schedule_changed:
-        target_mode = schedule_mode if schedule_mode is not None else item.schedule_mode
-        target_interval = (
-            interval_seconds
-            if interval_seconds is not None
-            else (item.interval_seconds if target_mode == "interval" else None)
+        if cooldown_seconds is not None:
+            if (
+                isinstance(cooldown_seconds, bool)
+                or not isinstance(cooldown_seconds, int)
+                or cooldown_seconds < 0
+            ):
+                raise BusinessError(
+                    code=ResponseCode.VALIDATION_ERROR,
+                    msg_key="validation_error",
+                    status_code=400,
+                    data={"detail": "cooldown_seconds must be a non-negative integer"},
+                )
+            item.cooldown_seconds = cooldown_seconds
+            update_fields.append("cooldown_seconds")
+
+        schedule_changed = any(
+            val is not None
+            for val in (schedule_mode, interval_seconds, cron_expr, timezone)
         )
-        target_cron = (
-            cron_expr
-            if cron_expr is not None
-            else (item.cron_expr if target_mode == "cron" else None)
-        )
-        target_tz = timezone if timezone is not None else item.timezone
-        mode, eff_interval, eff_cron, eff_tz = _normalize_schedule(
-            schedule_mode=target_mode,
-            interval_seconds=target_interval,
-            cron_expr=target_cron,
-            timezone=target_tz,
-            min_interval_seconds=policy.min_interval_seconds,
-            default_interval_seconds=policy.default_interval_seconds,
-        )
-        item.schedule_mode = mode
-        item.interval_seconds = eff_interval
-        item.cron_expr = eff_cron
-        item.timezone = eff_tz
-        update_fields.extend(
-            ["schedule_mode", "interval_seconds", "cron_expr", "timezone"]
-        )
-        if item.status == BotTriggerStatus.ACTIVE:
-            item.next_run_at = _compute_next_run_at(
-                schedule_mode=mode,
-                interval_seconds=eff_interval,
-                cron_expr=eff_cron,
-                timezone=eff_tz,
-                base_time=now_utc(),
+        if schedule_changed:
+            target_mode = (
+                schedule_mode if schedule_mode is not None else item.schedule_mode
             )
-            update_fields.append("next_run_at")
-
-    if clear_expires_at:
-        item.expires_at = None
-        update_fields.append("expires_at")
-    elif expires_at is not None:
-        exp_utc = _normalize_optional_utc(expires_at, item.timezone)
-        if exp_utc is not None and exp_utc <= now_utc():
-            raise BusinessError(
-                code=ResponseCode.VALIDATION_ERROR,
-                msg_key="validation_error",
-                status_code=400,
-                data={"detail": "expires_at must be in the future"},
+            target_interval = (
+                interval_seconds
+                if interval_seconds is not None
+                else (item.interval_seconds if target_mode == "interval" else None)
             )
-        item.expires_at = exp_utc
-        update_fields.append("expires_at")
+            target_cron = (
+                cron_expr
+                if cron_expr is not None
+                else (item.cron_expr if target_mode == "cron" else None)
+            )
+            target_tz = timezone if timezone is not None else item.timezone
+            mode, eff_interval, eff_cron, eff_tz = _normalize_schedule(
+                schedule_mode=target_mode,
+                interval_seconds=target_interval,
+                cron_expr=target_cron,
+                timezone=target_tz,
+                min_interval_seconds=policy.min_interval_seconds,
+                default_interval_seconds=policy.default_interval_seconds,
+            )
+            item.schedule_mode = mode
+            item.interval_seconds = eff_interval
+            item.cron_expr = eff_cron
+            item.timezone = eff_tz
+            update_fields.extend(
+                ["schedule_mode", "interval_seconds", "cron_expr", "timezone"]
+            )
+            if item.status == BotTriggerStatus.ACTIVE:
+                item.next_run_at = _compute_next_run_at(
+                    schedule_mode=mode,
+                    interval_seconds=eff_interval,
+                    cron_expr=eff_cron,
+                    timezone=eff_tz,
+                    base_time=now_utc(),
+                )
+                update_fields.append("next_run_at")
 
-    await item.save(update_fields=sorted(set(update_fields)))
+        if clear_expires_at:
+            item.expires_at = None
+            update_fields.append("expires_at")
+        elif expires_at is not None:
+            exp_utc = _normalize_optional_utc(expires_at, item.timezone)
+            if exp_utc is not None and exp_utc <= now_utc():
+                raise BusinessError(
+                    code=ResponseCode.VALIDATION_ERROR,
+                    msg_key="validation_error",
+                    status_code=400,
+                    data={"detail": "expires_at must be in the future"},
+                )
+            item.expires_at = exp_utc
+            update_fields.append("expires_at")
+
+        await item.save(using_db=conn, update_fields=sorted(set(update_fields)))
     after = {
         "title": item.title,
         "schedule_mode": item.schedule_mode,
@@ -1107,6 +1169,25 @@ def _deterministic_event_id(trigger_id: UUID, tag: str) -> str:
     return str(uuid5(NAMESPACE_URL, f"clouisle:bot_trigger:{trigger_id}:{tag}"))
 
 
+def _compute_row_lease_until(
+    row: BotTrigger,
+    current: datetime,
+    policy: BotTriggerPolicy,
+) -> datetime:
+    """Compute a per-row lease longer than worst-case HTTP fetch + sandbox execution."""
+    cfg = row.rule_config or {}
+    source_timeout = float((cfg.get("source") or {}).get("timeout_seconds") or 10.0)
+    if _normalize_trigger_kind(row.kind) == BotTriggerKind.SCRIPT:
+        script_timeout = float(
+            (cfg.get("script") or {}).get("timeout_seconds")
+            or policy.script_timeout_seconds
+        )
+        lease_seconds = max(120.0, source_timeout + script_timeout + 90.0)
+    else:
+        lease_seconds = max(120.0, source_timeout + 60.0)
+    return current + timedelta(seconds=lease_seconds)
+
+
 async def sweep_due_bot_triggers(
     *,
     limit: int | None = None,
@@ -1122,10 +1203,9 @@ async def sweep_due_bot_triggers(
         policy.sweep_concurrency if concurrency is None else max(1, int(concurrency))
     )
     current = (now or now_utc()).astimezone(UTC)
-    lease_until = current + timedelta(minutes=2)
     dialect = Tortoise.get_connection("default").capabilities.dialect
 
-    claimed: list[BotTrigger] = []
+    claimed: list[tuple[BotTrigger, datetime]] = []
     async with in_transaction() as conn:
         query = (
             BotTrigger.filter(
@@ -1155,6 +1235,7 @@ async def sweep_due_bot_triggers(
                     ],
                 )
                 continue
+            row_lease_until = _compute_row_lease_until(row, current, policy)
             updated = (
                 await BotTrigger.filter(
                     id=row.id,
@@ -1162,17 +1243,17 @@ async def sweep_due_bot_triggers(
                     next_run_at=row.next_run_at,
                 )
                 .using_db(conn)
-                .update(next_run_at=lease_until)
+                .update(next_run_at=row_lease_until)
             )
             if updated == 1:
-                claimed.append(row)
+                claimed.append((row, row_lease_until))
 
     semaphore = asyncio.Semaphore(effective_concurrency)
     script_semaphore = asyncio.Semaphore(
         max(1, min(DEFAULT_SCRIPT_CONCURRENCY, effective_concurrency))
     )
 
-    async def _process_one(row: BotTrigger) -> int:
+    async def _process_one(row: BotTrigger, row_lease_until: datetime) -> int:
         is_script = _normalize_trigger_kind(row.kind) == BotTriggerKind.SCRIPT
         async with semaphore:
             if is_script:
@@ -1180,19 +1261,21 @@ async def sweep_due_bot_triggers(
                     return await _evaluate_and_emit_claimed_trigger(
                         row=row,
                         current=current,
-                        lease_until=lease_until,
+                        lease_until=row_lease_until,
                         policy=policy,
                     )
             return await _evaluate_and_emit_claimed_trigger(
                 row=row,
                 current=current,
-                lease_until=lease_until,
+                lease_until=row_lease_until,
                 policy=policy,
             )
 
     if not claimed:
         return 0
-    results = await asyncio.gather(*(_process_one(row) for row in claimed))
+    results = await asyncio.gather(
+        *(_process_one(row, row_lease_until) for row, row_lease_until in claimed)
+    )
     return sum(results)
 
 
@@ -1242,7 +1325,9 @@ async def _evaluate_and_emit_claimed_trigger(
             )
         else:
             raw_json, raw_text = await fetch_rule_source(row.rule_config["source"])
-            extracted = extract_value(raw_json, raw_text, row.rule_config["extract"])
+            extracted = await extract_value_async(
+                raw_json, raw_text, row.rule_config["extract"]
+            )
             evaluation = evaluate_rule(
                 extracted,
                 row.state or {},
@@ -1251,6 +1336,7 @@ async def _evaluate_and_emit_claimed_trigger(
             )
     except Exception as exc:
         failures = int(row.consecutive_failures or 0) + 1
+        next_run_count = int(row.run_count or 0) + 1
         fail_threshold = int(
             (row.rule_config.get("guard") or {}).get("fail_threshold", 3)
         )
@@ -1258,7 +1344,7 @@ async def _evaluate_and_emit_claimed_trigger(
             "last_run_at": current,
             "last_status": "error",
             "last_error": str(exc)[:500],
-            "run_count": int(row.run_count or 0) + 1,
+            "run_count": next_run_count,
             "consecutive_failures": failures,
             "updated_at": now_utc(),
         }
@@ -1266,14 +1352,12 @@ async def _evaluate_and_emit_claimed_trigger(
             update_fields["status"] = BotTriggerStatus.PAUSED
             update_fields["next_run_at"] = None
             pending_event = BotEvent(
-                event_id=_deterministic_event_id(
-                    row.id, f"failed:{int(row.run_count or 0) + 1}"
-                ),
+                event_id=_deterministic_event_id(row.id, f"failed:{next_run_count}"),
                 event_type=BotEventType.EXTERNAL_TRIGGER.value,
                 source=BotEventSource.TRIGGER.value,
                 user_id=row.user_id,
                 bot_conversation_id=row.bot_conversation_id,
-                idempotency_key=f"trigger:{row.id}:failed:{failures}",
+                idempotency_key=f"trigger:{row.id}:failed:{next_run_count}",
                 payload={
                     "kind": "trigger_failed",
                     "trigger_id": str(row.id),
@@ -1307,8 +1391,15 @@ async def _evaluate_and_emit_claimed_trigger(
             and (current - row.last_triggered_at).total_seconds()
             < int(row.cooldown_seconds)
         )
+        # Preserve any inactive_warned_at marker written concurrently or by the
+        # pre-check above so normal rule evaluations never reset the grace window.
+        fresh_row = await BotTrigger.filter(id=row.id).only("state").first()
+        fresh_state = fresh_row.state if fresh_row is not None else None
+        merged_next_state = dict(evaluation.next_state)
+        if isinstance(fresh_state, dict) and _WARNED_STATE_KEY in fresh_state:
+            merged_next_state[_WARNED_STATE_KEY] = fresh_state[_WARNED_STATE_KEY]
         update_fields = {
-            "state": evaluation.next_state,
+            "state": merged_next_state,
             "last_run_at": current,
             "last_error": None,
             "run_count": next_run_count,
@@ -1371,12 +1462,17 @@ async def _evaluate_and_emit_claimed_trigger(
             item_id=row.id,
         )
         try:
-            await emit_bot_event(pending_event)
-        except Exception:
+            await emit_bot_event(pending_event, inline_fallback=False)
+        except Exception as exc:
             logger.warning(
                 "Failed enqueueing BotTrigger event %s",
                 pending_event.event_id,
                 exc_info=True,
+            )
+            await BotTrigger.filter(id=row.id).update(
+                last_status="emit_failed",
+                last_error=f"Event enqueue failed: {str(exc)[:300]}",
+                updated_at=now_utc(),
             )
             return 0
         return 1
@@ -1418,20 +1514,50 @@ def _parse_iso_dt(raw: Any) -> datetime | None:
     return dt if dt.tzinfo is not None else dt.replace(tzinfo=UTC)
 
 
+async def _patch_json_marker(
+    model_cls: Any,
+    row_id: UUID,
+    field_name: str,
+    marker_key: str,
+    marker_value: str | None,
+) -> None:
+    """Atomically set or clear one marker key inside a JSON column without clobbering sibling keys."""
+    dialect = Tortoise.get_connection("default").capabilities.dialect
+    async with in_transaction() as conn:
+        query = model_cls.filter(id=row_id).using_db(conn)
+        if dialect != "sqlite":
+            query = query.select_for_update()
+        row = await query.first()
+        if row is None:
+            return
+        current_map = dict(getattr(row, field_name) or {})
+        changed = False
+        if marker_value is None:
+            if marker_key in current_map:
+                current_map.pop(marker_key, None)
+                changed = True
+        elif current_map.get(marker_key) != marker_value:
+            current_map[marker_key] = marker_value
+            changed = True
+        if changed:
+            setattr(row, field_name, current_map)
+            await row.save(using_db=conn, update_fields=[field_name])
+
+
 async def _clear_inactive_warning_markers(
     trigger_rows: list[dict[str, Any]],
     schedule_rows: list[dict[str, Any]],
 ) -> None:
     for row in trigger_rows:
-        st = dict(row.get("state") or {})
-        if _WARNED_STATE_KEY in st:
-            st.pop(_WARNED_STATE_KEY, None)
-            await BotTrigger.filter(id=row["id"]).update(state=st)
+        if _WARNED_STATE_KEY in (row.get("state") or {}):
+            await _patch_json_marker(
+                BotTrigger, row["id"], "state", _WARNED_STATE_KEY, None
+            )
     for row in schedule_rows:
-        pl = dict(row.get("payload") or {})
-        if _WARNED_PAYLOAD_KEY in pl:
-            pl.pop(_WARNED_PAYLOAD_KEY, None)
-            await BotScheduledEvent.filter(id=row["id"]).update(payload=pl)
+        if _WARNED_PAYLOAD_KEY in (row.get("payload") or {}):
+            await _patch_json_marker(
+                BotScheduledEvent, row["id"], "payload", _WARNED_PAYLOAD_KEY, None
+            )
 
 
 async def pause_user_recurring_bot_rules_if_inactive(
@@ -1511,13 +1637,13 @@ async def pause_user_recurring_bot_rules_if_inactive(
         if not warned_times:
             warn_iso = now_ts.isoformat()
             for r in trigger_rows:
-                st = dict(r.get("state") or {})
-                st[_WARNED_STATE_KEY] = warn_iso
-                await BotTrigger.filter(id=r["id"]).update(state=st)
+                await _patch_json_marker(
+                    BotTrigger, r["id"], "state", _WARNED_STATE_KEY, warn_iso
+                )
             for r in schedule_rows:
-                pl = dict(r.get("payload") or {})
-                pl[_WARNED_PAYLOAD_KEY] = warn_iso
-                await BotScheduledEvent.filter(id=r["id"]).update(payload=pl)
+                await _patch_json_marker(
+                    BotScheduledEvent, r["id"], "payload", _WARNED_PAYLOAD_KEY, warn_iso
+                )
             warn_lines = [
                 f"No assistant messages for {effective_policy.inactive_pause_days}+ days. "
                 f"These recurring rules will be paused in {grace_hours} hour(s) unless you reply:"
