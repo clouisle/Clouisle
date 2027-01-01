@@ -104,3 +104,16 @@ def sweep_due_bot_scheduled_events_task(self) -> dict:
 
     dispatched = _run_async(sweep_due_bot_scheduled_events())
     return {"dispatched": dispatched}
+
+
+@shared_task(
+    name="app.tasks.bot_activity.sweep_due_bot_triggers",
+    bind=True,
+    max_retries=0,
+)
+def sweep_due_bot_triggers_task(self) -> dict:
+    """Periodically evaluate due deterministic Colsland Bot watch rules."""
+    from app.services.bot_triggers import sweep_due_bot_triggers
+
+    emitted = _run_async(sweep_due_bot_triggers())
+    return {"emitted": emitted}

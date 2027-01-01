@@ -17,6 +17,7 @@ from app.models import (
 from app.models.model import Model
 from app.models.notification import AutoNotificationType
 from app.models.site_setting import (
+    BOT_TRIGGER_INTEGER_BOUNDS,
     RESTRICTION_SWITCH_KEYS,
     WATERMARK_CONTENT_MAX_LENGTH,
     WATERMARK_INTEGER_BOUNDS,
@@ -323,6 +324,83 @@ async def _validate_setting_value(
             or value > MEMORY_EXTRACTION_MAX_PENDING_TURNS
         ):
             raise_validation_error()
+    if key in {
+        "bot_triggers_enabled",
+        "bot_trigger_scripts_enabled",
+        "bot_trigger_script_allow_network",
+    }:
+        if not isinstance(value, bool):
+            raise BusinessError(
+                code=ResponseCode.VALIDATION_ERROR,
+                msg_key="validation_error",
+                data={"errors": {key: "Must be a boolean"}},
+            )
+        return
+    if key in BOT_TRIGGER_INTEGER_BOUNDS:
+        minimum, maximum = BOT_TRIGGER_INTEGER_BOUNDS[key]
+        if (
+            not isinstance(value, int)
+            or isinstance(value, bool)
+            or value < minimum
+            or value > maximum
+        ):
+            raise BusinessError(
+                code=ResponseCode.VALIDATION_ERROR,
+                msg_key="validation_error",
+                data={
+                    "errors": {
+                        key: f"Must be an integer between {minimum} and {maximum}"
+                    }
+                },
+            )
+        if key in {
+            "bot_trigger_min_interval_seconds",
+            "bot_trigger_default_interval_seconds",
+        }:
+            effective_min = (
+                value
+                if key == "bot_trigger_min_interval_seconds"
+                else (
+                    pending_settings.get("bot_trigger_min_interval_seconds")
+                    if pending_settings is not None
+                    and "bot_trigger_min_interval_seconds" in pending_settings
+                    else await SiteSetting.get_value(
+                        "bot_trigger_min_interval_seconds", 900
+                    )
+                )
+            )
+            effective_default = (
+                value
+                if key == "bot_trigger_default_interval_seconds"
+                else (
+                    pending_settings.get("bot_trigger_default_interval_seconds")
+                    if pending_settings is not None
+                    and "bot_trigger_default_interval_seconds" in pending_settings
+                    else await SiteSetting.get_value(
+                        "bot_trigger_default_interval_seconds", 1800
+                    )
+                )
+            )
+            if (
+                isinstance(effective_min, int)
+                and not isinstance(effective_min, bool)
+                and isinstance(effective_default, int)
+                and not isinstance(effective_default, bool)
+                and effective_default < effective_min
+            ):
+                raise BusinessError(
+                    code=ResponseCode.VALIDATION_ERROR,
+                    msg_key="validation_error",
+                    data={
+                        "errors": {
+                            key: (
+                                "bot_trigger_default_interval_seconds must be "
+                                ">= bot_trigger_min_interval_seconds"
+                            )
+                        }
+                    },
+                )
+        return
     if key in {
         "kb_image_understanding_enabled",
         "kb_image_understanding_allow_external",

@@ -13,7 +13,7 @@
 3. **活动面板即任务中心**：废除前端从消息 `tool_call` 临时拼接活动的做法，引入一等持久化实体 `bot_activities`，直接驱动右侧 `activity` 标签页、内嵌任务卡与产物汇总。
 4. **离页持续运行 & 无损恢复**：关闭 Bot 页面/浏览器不中断 Coordinator 或任何后台 `BotActivity`；进度、审批、产物和终态回传全部持久化至 PostgreSQL（离线时发送站内通知），重开页面通过快照 + SSE 游标无损恢复。
 5. **零历史包袱**：不增加 `legacy` / `super_agent` 双模式开关，不做旧消息向 `bot_activities` 的回填迁移；普通团队 `Agent`、API Key、Embed 嵌入页保持 100% 隔离不受影响。
-6. **为未来主动触发预留统一入口**：本次暂不实现定时/事件主动触发器（`bot_goals` / `bot_triggers`），但通过统一的 `BotTimelineInjector` 与 `Message.origin` 预留零重构接入位。
+6. **统一主动入口已落地并可扩展**：`bot_scheduled_events`、`bot_triggers` 及主动调度已按第 10 节实现，统一复用 `BotTimelineInjector` 与 `Message.origin`；`bot_goals` 与 Webhook 推模式仍作为后续扩展位。
 
 ---
 
@@ -100,7 +100,7 @@ flowchart TB
 ### 3.2 增量扩展现有表（100% 向后兼容）
 
 - `conversations.is_internal_worker` (`BOOLEAN NOT NULL DEFAULT FALSE`)：标记 L2 后台 Worker 专用执行会话。所有面向用户的会话列表接口与 `_latest_conversation_id` 必须过滤 `is_internal_worker=False`。
-- `messages.origin` (`VARCHAR(32) NULL`)：消息来源语义，取值 `user` / `coordinator` / `task_callback` / `proactive`（为未来主动触发预留统一来源字段）。
+- `messages.origin` (`VARCHAR(32) NULL`)：消息来源语义，取值 `user` / `coordinator` / `task_callback` / `proactive`（主动调度与规则触发已使用 `proactive`，后续 Webhook 等入口可复用）。
 - `messages.linked_activity_id` (`UUID NULL`, indexed)：关联的 `bot_activities.id`，便于主对话气泡原位挂载对应任务卡或回传状态。
 
 数据库变更通过 `backend/app/core/bot_activity_migration.py` 接入 `run_bootstrap_steps()`。Schema revision 29 为旧活动表先安装并验证用户级唯一约束，再移除全局唯一约束。构建失败会中止启动并保留旧版本号，下一次启动会自动重试。迁移会幂等清理遗留的 PostgreSQL `LISTEN/NOTIFY` 触发器。SSE 使用 Redis Pub/Sub 唤醒，并由数据库轮询兜底（见第 6 节）。
@@ -192,6 +192,21 @@ flowchart TB
 
 ---
 
-## 10. 未来扩展位（主动定时触发）
+## 10. 主动调度与确定性规则触发（双层设计）
 
-未来接入“会前提醒 / 会后跟踪”等主动触发能力时，仅需新增 `bot_goals` 与 `bot_triggers`（基于 PostgreSQL `SKIP LOCKED` + Lease 抢占），到期后直接调用统一的 `BotTimelineInjector`（写入 `Message.origin = "proactive"`）或 `dispatch_bot_activity`，无需重构本方案的任何表结构、回传协议或前端活动面板。
+已按“确定性规则优先、复杂任务再走 LLM”的双层思路落地，统一汇聚到 `bot_events` 总线：
+
+1. **纯提醒 / 复杂定时任务（`bot_scheduled_events`）**：
+   - `proactive.reminder`：纯静态文本直推 `BotTimelineInjector`（0 LLM）。
+   - `proactive.task`：每次到期派发后台 `BotActivity`（适合周报、多源调研、需要工具编排或推理的周期任务）。
+   - 用户可在任务列表恢复已暂停的周期任务，或通过 Coordinator 的 `resume_scheduled_event` 和 `POST /api/v1/colsland/bot/schedules/{event_id}/resume` 恢复。恢复保留已执行次数，从原时区和 cron 表达式计算下一次执行时间，并将恢复时间计为一次活动。
+2. **确定性规则触发器（`bot_triggers`）**：
+   - 表结构保存调度配置（`interval` / `cron`，最小频率 15 分钟 / 默认 30 分钟，支持正随机抖动打散突发请求）、`rule_config`（`source` / `extract` / `condition` / `delivery` / `guard`）、持久化快照 `state`、冷却与失败保护计数。
+   - Celery Beat 每 30 秒通过 `SKIP LOCKED` + `next_run_at` Lease 抢占执行 HTTP 拉取（强制 SSRF 校验、禁用重定向、显式超时与字节上限）、提取（`json_path` / `json_list` / `regex` / `rss`）、与 `state` 比对（`changed` / 阈值 / `drop_pct` / `rise_pct` / `list_diff` 含防抖与 Decimal 归一化 / `dedup_new` 热点去重）。
+   - **平时 0 LLM 消耗**；未命中只更新 `state` 静默结束。命中后通过异步 `emit_bot_event` 发出 `BotEvent(event_type="external.trigger", source="trigger")`（不占用 HTTP 并发信号量），默认 `delivery_mode="bot"` 先交由用户的 L1 Coordinator Bot（`synthesize_coordinator_trigger_reply`）结合对话上下文自然组织回复再通知用户（超时/异常时回退确定性摘要，保证不漏报）；也可显式选择 `delivery_mode="template"`（纯 0 LLM 直推）或 `delivery_mode="agent"`（把结构化 `diff` 派发给后台 `BotActivity` 做多步工具分析）。
+   - 连续失败达到 `fail_threshold` 时自动暂停并发送告警消息，避免静默失效；敏感请求头复用 `app.core.tool_secrets` 在库内加密落盘，仅在发起 HTTP 请求前解密，序列化响应中自动脱敏为 `***`（更新时传入 `***` 保留原密文）。
+   - 长期循环监控与周期任务在到期执行前按用户懒检测助理会话最后一条消息时间：超过 `bot_trigger_inactive_pause_days`（默认 30 天）且配置了 `bot_trigger_inactive_grace_hours`（默认 24 小时，设为 `0` 直接暂停）时，先由助理发送预提醒，期间用户任意回复自动清除预警标记；缓冲期满仍无交互再批量暂停并由助理通知。
+   - **沙箱脚本模式（`kind="script"`）**：复用现有 `SandboxGateway`（`SandboxJobSource.TRIGGER`）与 `snippet.py`，同时支持 Python 与 JavaScript（标准库零冷启动）。`source` 可选，推荐默认 `network_mode="none"`（宿主代抓 HTTP 并经 SSRF 校验/敏感头解密后仅将 `json`/`text` 通过 `params.response` 传入离线沙箱，凭据绝不进入沙箱）；若管理员开启 `bot_trigger_script_allow_network`，脚本可声明 `allowed_hosts` 走 `SandboxEgressProxy` 白名单代理。单次超时时间可由助理在 `1-600` 秒内按任务设置，未指定时使用系统设置 `bot_trigger_script_timeout_seconds`（默认 `10` 秒）；脚本扫描使用独立保守并发信号量（上限 2），返回值严格校验 JSON schema 与大小上限（`next_state <= 64KB`、`diff <= 32KB`）。
+   - 系统设置「助理」（`/site-settings/bot`）统一管理总开关、单用户循环规则上限（一次性提醒/监控/单次 cron 不计入）、最小/默认间隔、单批扫描/并发上限、不活跃自动暂停天数、暂停前缓冲期小时数，以及脚本触发器开关、直连网络开关、默认脚本超时（秒，1-600）与脚本代码上限（字符，200-65536，默认 10000）。
+   - Coordinator 提供 `create_watch_rule`（`dry_run` 默认 `False`，不执行同步基线校验；如需在创建时同步拉取校验并建立基线，需显式传入 `dry_run=True`；支持 `kind="rule" | "script"`）、`list_watch_rules`、`update_watch_rule`、`pause_watch_rule`、`resume_watch_rule`、`cancel_watch_rule`，REST 端点挂在 `/api/v1/colsland/bot/triggers`。
+   - 未来接入 `bot_goals` 或外部 Webhook 推模式时，继续复用同一套 `bot_events` 与 `BotTimelineInjector` / `dispatch_bot_activity` 入口。

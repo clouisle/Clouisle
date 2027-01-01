@@ -130,6 +130,73 @@ async def _rotate_target(
     return stats
 
 
+async def _rotate_bot_trigger_headers(
+    *, dry_run: bool, batch_size: int
+) -> RotationStats:
+    """Rewrap encrypted sensitive headers nested inside ``BotTrigger.rule_config``."""
+    from app.models.bot_trigger import BotTrigger
+    from app.services.bot_trigger_rules import _is_sensitive_header
+
+    stats = RotationStats(model="BotTrigger")
+    last_id: UUID | None = None
+    while True:
+        query = BotTrigger.all()
+        if last_id is not None:
+            query = query.filter(id__gt=last_id)
+        rows = await query.order_by("id").limit(batch_size)
+        if not rows:
+            break
+        for row in rows:
+            last_id = row.id
+            old_cfg = row.rule_config
+            source = old_cfg.get("source") if isinstance(old_cfg, dict) else None
+            headers = source.get("headers") if isinstance(source, dict) else None
+            if not isinstance(headers, dict):
+                continue
+            row_changed = False
+            row_failed = False
+            row_has_secret = False
+            new_headers = dict(headers)
+            for k, v in headers.items():
+                key = str(k)
+                val = str(v)
+                if not (_is_sensitive_header(key) and val):
+                    continue
+                row_has_secret = True
+                src_key = _source_key_id(val)
+                stats.source_key_ids[src_key] = stats.source_key_ids.get(src_key, 0) + 1
+                try:
+                    new_val, changed = reencrypt_tool_secret(val)
+                except ToolSecretError:
+                    row_failed = True
+                    break
+                if changed:
+                    new_headers[key] = new_val
+                    row_changed = True
+            if not row_has_secret:
+                continue
+            stats.scanned += 1
+            if row_failed:
+                stats.failed += 1
+                stats.failures.append(str(row.id))
+                continue
+            if not row_changed:
+                stats.unchanged += 1
+                continue
+            if dry_run:
+                stats.rotated += 1
+                continue
+            new_cfg = {**old_cfg, "source": {**source, "headers": new_headers}}
+            updated = await BotTrigger.filter(id=row.id, rule_config=old_cfg).update(
+                rule_config=new_cfg
+            )
+            if updated:
+                stats.rotated += 1
+            else:
+                stats.conflicts += 1
+    return stats
+
+
 async def rotate_tool_secrets(*, dry_run: bool = False, batch_size: int = 200) -> dict:
     """Rewrap every tool-domain ciphertext; returns a secret-free summary."""
     if batch_size < 1:
@@ -140,6 +207,9 @@ async def rotate_tool_secrets(*, dry_run: bool = False, batch_size: int = 200) -
         await _rotate_target(target, dry_run=dry_run, batch_size=batch_size)
         for target in _targets()
     ]
+    stats.append(
+        await _rotate_bot_trigger_headers(dry_run=dry_run, batch_size=batch_size)
+    )
     return {
         "key_id": key_id,
         "dry_run": dry_run,

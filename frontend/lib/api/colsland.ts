@@ -184,6 +184,43 @@ export interface BotScheduledEventCreateInput {
 
 export interface BotScheduledEventListResponse {
   items: BotScheduledEvent[]
+  total?: number
+}
+
+export type BotTriggerKind = 'rule' | 'script'
+export type BotTriggerStatus = 'active' | 'paused' | 'completed' | 'cancelled'
+
+export interface BotTrigger {
+  id: string
+  user_id: string
+  bot_conversation_id: string
+  title: string
+  kind: BotTriggerKind
+  schedule_mode: 'interval' | 'cron'
+  interval_seconds?: number | null
+  cron_expr?: string | null
+  timezone: string
+  rule_config: Record<string, unknown>
+  delivery_mode: string
+  status: BotTriggerStatus
+  next_run_at?: string | null
+  last_run_at?: string | null
+  last_triggered_at?: string | null
+  last_status?: string | null
+  last_error?: string | null
+  run_count: number
+  trigger_count: number
+  max_triggers?: number | null
+  consecutive_failures: number
+  cooldown_seconds: number
+  expires_at?: string | null
+  created_at?: string | null
+  updated_at?: string | null
+}
+
+export interface BotTriggerListResponse {
+  items: BotTrigger[]
+  total?: number
 }
 
 export interface Project {
@@ -1174,10 +1211,16 @@ export const colslandApi = {
     return { stream, abort: () => controller.abort() }
   },
 
-  listScheduledEvents(conversationId?: string, includeInactive = false) {
-    const params: Record<string, string | boolean> = {}
+  listScheduledEvents(
+    conversationId?: string,
+    includeInactive = false,
+    options?: { limit?: number; offset?: number },
+  ) {
+    const params: Record<string, string | number | boolean> = {}
     if (conversationId) params.conversation_id = conversationId
     if (includeInactive) params.include_inactive = true
+    if (options?.limit !== undefined) params.limit = options.limit
+    if (options?.offset !== undefined) params.offset = options.offset
     return api.get<BotScheduledEventListResponse>('/colsland/bot/schedules', { params })
   },
 
@@ -1187,5 +1230,34 @@ export const colslandApi = {
 
   cancelScheduledEvent(eventId: string) {
     return api.post<BotScheduledEvent>(`/colsland/bot/schedules/${eventId}/cancel`)
+  },
+
+  resumeScheduledEvent(eventId: string) {
+    return api.post<BotScheduledEvent>(`/colsland/bot/schedules/${eventId}/resume`)
+  },
+
+  listTriggers(
+    conversationId?: string,
+    includeInactive = false,
+    options?: { limit?: number; offset?: number },
+  ) {
+    const params: Record<string, string | number | boolean> = {}
+    if (conversationId) params.conversation_id = conversationId
+    if (includeInactive) params.include_inactive = true
+    if (options?.limit !== undefined) params.limit = options.limit
+    if (options?.offset !== undefined) params.offset = options.offset
+    return api.get<BotTriggerListResponse>('/colsland/bot/triggers', { params })
+  },
+
+  pauseTrigger(triggerId: string) {
+    return api.post<BotTrigger>(`/colsland/bot/triggers/${triggerId}/pause`)
+  },
+
+  resumeTrigger(triggerId: string) {
+    return api.post<BotTrigger>(`/colsland/bot/triggers/${triggerId}/resume`)
+  },
+
+  cancelTrigger(triggerId: string) {
+    return api.post<BotTrigger>(`/colsland/bot/triggers/${triggerId}/cancel`)
   },
 }

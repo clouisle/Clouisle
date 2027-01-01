@@ -63,6 +63,19 @@ class AuditLogService:
     #     Integration.config/credentials、Workflow.trigger_config、Model.api_key、
     #     APIKey.key_prefix/key_hash、User.hashed_password/totp_secret/totp_backup_codes_hash。
     SNAPSHOT_FIELDS: dict[str, tuple[str, ...]] = {
+        "bot_scheduled_event": ("status", "next_run_at"),
+        "bot_trigger": (
+            "title",
+            "status",
+            "schedule_mode",
+            "interval_seconds",
+            "cron_expr",
+            "timezone",
+            "delivery_mode",
+            "max_triggers",
+            "cooldown_seconds",
+            "expires_at",
+        ),
         "agent": (
             "name",
             "description",

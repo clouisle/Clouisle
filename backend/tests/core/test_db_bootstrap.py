@@ -62,6 +62,8 @@ async def test_runtime_schema_reports_the_missing_tables():
             "bot_activities",
             "bot_scheduled_events",
             "bot_scheduled_deliveries",
+            "bot_triggers",
+            "bot_trigger_deliveries",
         )
     )
     assert "users" in str(error.value)
@@ -74,6 +76,38 @@ async def test_runtime_schema_accepts_a_generated_schema():
     try:
         await Tortoise.generate_schemas()
         await validate_runtime_schema()
+    finally:
+        await Tortoise.close_connections()
+
+
+@pytest.mark.anyio
+async def test_bot_trigger_migration_keeps_single_model_index_set():
+    from app.core.bot_activity_migration import init_bot_activity_schema
+
+    await Tortoise.init(db_url="sqlite://:memory:", modules={"models": ["app.models"]})
+    try:
+        await Tortoise.generate_schemas()
+        conn = Tortoise.get_connection("default")
+        # Simulate an upgrade where activity tables exist but trigger tables do not.
+        await conn.execute_query("DROP TABLE bot_trigger_deliveries")
+        await conn.execute_query("DROP TABLE bot_triggers")
+        await init_bot_activity_schema()
+        await Tortoise.generate_schemas()
+        await init_bot_activity_schema()
+
+        async def _index_columns(table: str) -> list[tuple[str, ...]]:
+            _, indexes = await conn.execute_query(f"PRAGMA index_list({table})")
+            tuples: list[tuple[str, ...]] = []
+            for idx_row in indexes:
+                _, cols = await conn.execute_query(f"PRAGMA index_info('{idx_row[1]}')")
+                tuples.append(tuple(col[2] for col in sorted(cols, key=lambda c: c[0])))
+            return tuples
+
+        trigger_cols = await _index_columns("bot_triggers")
+        assert trigger_cols.count(("status", "next_run_at")) == 1
+        assert trigger_cols.count(("user_id", "bot_conversation_id", "status")) == 1
+        delivery_cols = await _index_columns("bot_trigger_deliveries")
+        assert delivery_cols.count(("retry_at", "id")) == 1
     finally:
         await Tortoise.close_connections()
 

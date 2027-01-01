@@ -1063,6 +1063,110 @@ DEFAULT_SETTINGS: dict[str, SettingConfig] = {
         "public": True,
         "desc": "Watermark text color (empty = theme foreground)",
     },
+    # Colsland Bot watch triggers
+    "bot_triggers_enabled": {
+        "value": True,
+        "type": "bool",
+        "category": "bot",
+        "public": False,
+        "desc": "Enable creating and sweeping Colsland Bot watch rules",
+    },
+    "bot_trigger_max_active_per_user": {
+        "value": 10,
+        "type": "int",
+        "category": "bot",
+        "public": False,
+        "desc": "Maximum number of active watch rules per user (1-200)",
+    },
+    "bot_trigger_min_interval_seconds": {
+        "value": 900,
+        "type": "int",
+        "category": "bot",
+        "public": False,
+        "desc": "Minimum polling/cron interval in seconds (60-86400)",
+    },
+    "bot_trigger_default_interval_seconds": {
+        "value": 1800,
+        "type": "int",
+        "category": "bot",
+        "public": False,
+        "desc": "Default polling interval in seconds when unspecified (60-604800)",
+    },
+    "bot_trigger_sweep_batch_size": {
+        "value": 50,
+        "type": "int",
+        "category": "bot",
+        "public": False,
+        "desc": "Maximum due watch rules claimed per Beat sweep (1-500)",
+    },
+    "bot_trigger_sweep_concurrency": {
+        "value": 5,
+        "type": "int",
+        "category": "bot",
+        "public": False,
+        "desc": "Maximum concurrent watch rule evaluations per sweep (1-32)",
+    },
+    "bot_trigger_inactive_pause_days": {
+        "value": 30,
+        "type": "int",
+        "category": "bot",
+        "public": False,
+        "desc": "Auto-pause recurring rules/schedules after N inactive days (0 = disabled, max 365)",
+    },
+    "bot_trigger_inactive_grace_hours": {
+        "value": 24,
+        "type": "int",
+        "category": "bot",
+        "public": False,
+        "desc": "Grace period in hours after pre-pause warning before pausing (0 = immediate, max 168)",
+    },
+    "bot_trigger_scripts_enabled": {
+        "value": True,
+        "type": "bool",
+        "category": "bot",
+        "public": False,
+        "desc": "Allow sandboxed Python/JavaScript scripts as Colsland Bot watch triggers",
+    },
+    "bot_trigger_script_timeout_seconds": {
+        "value": 10,
+        "type": "int",
+        "category": "bot",
+        "public": False,
+        "desc": "Default execution timeout in seconds for watch trigger scripts when unspecified (1-600)",
+    },
+    "bot_trigger_script_allow_network": {
+        "value": False,
+        "type": "bool",
+        "category": "bot",
+        "public": False,
+        "desc": "Allow watch trigger scripts to make direct outbound HTTP calls via egress allowlist",
+    },
+    "bot_trigger_script_max_code_chars": {
+        "value": 10000,
+        "type": "int",
+        "category": "bot",
+        "public": False,
+        "desc": "Maximum character length for a watch trigger script (200-65536)",
+    },
+}
+
+
+BOT_TRIGGER_INTEGER_BOUNDS: dict[str, tuple[int, int]] = {
+    "bot_trigger_max_active_per_user": (1, 200),
+    "bot_trigger_min_interval_seconds": (60, 86_400),
+    "bot_trigger_default_interval_seconds": (60, 604_800),
+    "bot_trigger_sweep_batch_size": (1, 500),
+    "bot_trigger_sweep_concurrency": (1, 32),
+    "bot_trigger_inactive_pause_days": (0, 365),
+    "bot_trigger_inactive_grace_hours": (0, 168),
+    "bot_trigger_script_timeout_seconds": (1, 600),
+    "bot_trigger_script_max_code_chars": (200, 65_536),
+}
+
+BOT_TRIGGER_SETTING_DEFAULTS = {
+    key: config["value"]
+    for key, config in DEFAULT_SETTINGS.items()
+    if config["category"] == "bot"
 }
 
 

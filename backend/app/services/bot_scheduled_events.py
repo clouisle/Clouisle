@@ -40,6 +40,8 @@ from app.services.bot_events import (
 logger = logging.getLogger(__name__)
 
 DEFAULT_SWEEP_LIMIT = 50
+INACTIVE_RESUMED_AT_KEY = "_inactive_resumed_at"
+INACTIVE_WARNED_AT_KEY = "_inactive_warned_at"
 ALLOWED_SCHEDULED_EVENT_TYPES: frozenset[str] = frozenset(
     {
         BotEventType.PROACTIVE_REMINDER.value,
@@ -240,7 +242,11 @@ def serialize_scheduled_event(item: BotScheduledEvent) -> dict[str, Any]:
         "timezone": item.timezone,
         "event_type": item.event_type,
         "title": item.title,
-        "payload": dict(item.payload or {}),
+        "payload": {
+            k: v
+            for k, v in dict(item.payload or {}).items()
+            if not str(k).startswith("_inactive_")
+        },
         "status": (
             item.status.value if hasattr(item.status, "value") else str(item.status)
         ),
@@ -376,8 +382,18 @@ async def create_scheduled_event(
             )
         cleaned_cron = cron_expr.strip()
         next_run_at = compute_next_cron_run_at(cleaned_cron, effective_tz)
+        if (
+            effective_max_runs is None or effective_max_runs > 1
+        ) and not idempotency_key:
+            from app.services.bot_triggers import ensure_recurring_bot_rule_quota
 
-    merged_payload: dict[str, Any] = dict(payload or {})
+            await ensure_recurring_bot_rule_quota(user.id)
+
+    merged_payload: dict[str, Any] = {
+        key: value
+        for key, value in (payload or {}).items()
+        if key not in (INACTIVE_RESUMED_AT_KEY, INACTIVE_WARNED_AT_KEY)
+    }
     merged_payload.setdefault("title", cleaned_title)
     if content is not None and content.strip():
         merged_payload["content"] = content.strip()
@@ -401,22 +417,46 @@ async def create_scheduled_event(
         )
 
     try:
-        item = await BotScheduledEvent.create(
-            id=uuid4(),
-            user_id=user.id,
-            bot_conversation_id=bot_conversation_id,
-            schedule_kind=kind,
-            run_at=run_at_utc,
-            cron_expr=cleaned_cron,
-            timezone=effective_tz,
-            event_type=normalized_type,
-            title=cleaned_title,
-            payload=merged_payload,
-            status=BotScheduledEventStatus.ACTIVE,
-            next_run_at=next_run_at,
-            max_runs=effective_max_runs,
-            idempotency_key=idempotency_key,
-        )
+        async with in_transaction() as conn:
+            is_recurring = kind == BotScheduleKind.CRON and (
+                effective_max_runs is None or effective_max_runs > 1
+            )
+            if is_recurring or idempotency_key:
+                from app.services.bot_triggers import _acquire_user_quota_lock
+
+                await _acquire_user_quota_lock(conn, user.id)
+            if idempotency_key:
+                existing = (
+                    await BotScheduledEvent.filter(
+                        user_id=user.id,
+                        idempotency_key=idempotency_key,
+                    )
+                    .using_db(conn)
+                    .first()
+                )
+                if existing is not None:
+                    return existing
+            if is_recurring:
+                from app.services.bot_triggers import ensure_recurring_bot_rule_quota
+
+                await ensure_recurring_bot_rule_quota(user.id, conn=conn)
+            item = await BotScheduledEvent.create(
+                id=uuid4(),
+                user_id=user.id,
+                bot_conversation_id=bot_conversation_id,
+                schedule_kind=kind,
+                run_at=run_at_utc,
+                cron_expr=cleaned_cron,
+                timezone=effective_tz,
+                event_type=normalized_type,
+                title=cleaned_title,
+                payload=merged_payload,
+                status=BotScheduledEventStatus.ACTIVE,
+                next_run_at=next_run_at,
+                max_runs=effective_max_runs,
+                idempotency_key=idempotency_key,
+                using_db=conn,
+            )
     except IntegrityError:
         if idempotency_key:
             existing = await BotScheduledEvent.get_or_none(
@@ -452,6 +492,15 @@ async def create_scheduled_event(
             "next_run_at": next_run_at.isoformat() if next_run_at else None,
         },
     )
+    from app.services.bot_triggers import notify_scheduled_tasks_updated
+
+    await notify_scheduled_tasks_updated(
+        user.id,
+        bot_conversation_id,
+        source="schedule",
+        action="created",
+        item_id=item.id,
+    )
     return item
 
 
@@ -461,6 +510,7 @@ async def list_scheduled_events(
     bot_conversation_id: UUID | None = None,
     include_inactive: bool = False,
     limit: int = 50,
+    offset: int = 0,
 ) -> list[BotScheduledEvent]:
     """List scheduled Bot events owned by ``user_id``."""
     query = BotScheduledEvent.filter(user_id=user_id)
@@ -474,10 +524,30 @@ async def list_scheduled_events(
             )
         )
     return list(
-        await query.order_by("next_run_at", "-created_at").limit(
-            max(1, min(limit, 100))
-        )
+        await query.order_by("-created_at", "-id")
+        .offset(max(0, int(offset)))
+        .limit(max(1, min(limit, 100)))
     )
+
+
+async def count_scheduled_events(
+    *,
+    user_id: UUID,
+    bot_conversation_id: UUID | None = None,
+    include_inactive: bool = False,
+) -> int:
+    """Count scheduled Bot events owned by ``user_id``."""
+    query = BotScheduledEvent.filter(user_id=user_id)
+    if bot_conversation_id is not None:
+        query = query.filter(bot_conversation_id=bot_conversation_id)
+    if not include_inactive:
+        query = query.filter(
+            status__in=(
+                BotScheduledEventStatus.ACTIVE,
+                BotScheduledEventStatus.PAUSED,
+            )
+        )
+    return int(await query.count())
 
 
 async def cancel_scheduled_event(
@@ -530,6 +600,88 @@ async def cancel_scheduled_event(
         status="success",
         changes=AuditLogService.build_changes(before, after),
     )
+    from app.services.bot_triggers import notify_scheduled_tasks_updated
+
+    await notify_scheduled_tasks_updated(
+        user.id,
+        item.bot_conversation_id,
+        source="schedule",
+        action="cancelled",
+        item_id=item.id,
+    )
+    return item
+
+
+async def resume_scheduled_event(*, event_id: UUID, user: User) -> BotScheduledEvent:
+    """Resume a paused cron schedule from its next future occurrence."""
+    from app.services.bot_triggers import (
+        ensure_recurring_bot_rule_quota,
+        is_recurring_limit,
+        notify_scheduled_tasks_updated,
+    )
+
+    dialect = Tortoise.get_connection("default").capabilities.dialect
+    async with in_transaction() as conn:
+        query = BotScheduledEvent.filter(id=event_id, user_id=user.id).using_db(conn)
+        if dialect != "sqlite":
+            query = query.select_for_update()
+        item = await query.first()
+        if item is None:
+            raise BusinessError(
+                code=ResponseCode.NOT_FOUND, msg_key="not_found", status_code=404
+            )
+        if item.status == BotScheduledEventStatus.ACTIVE:
+            return item
+        if (
+            item.status != BotScheduledEventStatus.PAUSED
+            or item.schedule_kind != BotScheduleKind.CRON
+            or not item.cron_expr
+            or (item.max_runs is not None and item.run_count >= item.max_runs)
+        ):
+            raise BusinessError(
+                code=ResponseCode.VALIDATION_ERROR,
+                msg_key="validation_error",
+                status_code=400,
+                data={
+                    "detail": "Only paused recurring schedules with runs remaining can be resumed"
+                },
+            )
+        if is_recurring_limit(item.max_runs):
+            await ensure_recurring_bot_rule_quota(user.id, conn=conn)
+        current = now_utc()
+        before = AuditLogService.snapshot(item, "bot_scheduled_event")
+        item.next_run_at = compute_next_cron_run_at(
+            item.cron_expr, item.timezone, base_time=current
+        )
+        item.status = BotScheduledEventStatus.ACTIVE
+        payload = dict(item.payload or {})
+        payload.pop(INACTIVE_WARNED_AT_KEY, None)
+        payload[INACTIVE_RESUMED_AT_KEY] = current.isoformat()
+        item.payload = payload
+        await item.save(
+            using_db=conn,
+            update_fields=["status", "next_run_at", "payload", "updated_at"],
+        )
+
+    await AuditLogService.log(
+        user=user,
+        action="resume_bot_scheduled_event",
+        resource_type="bot_scheduled_event",
+        resource_id=item.id,
+        resource_name=item.title,
+        operation="update",
+        status="success",
+        changes=AuditLogService.build_changes(
+            before, AuditLogService.snapshot(item, "bot_scheduled_event")
+        ),
+    )
+    await notify_scheduled_tasks_updated(
+        user.id,
+        item.bot_conversation_id,
+        source="schedule",
+        action="resumed",
+        item_id=item.id,
+    )
     return item
 
 
@@ -542,6 +694,35 @@ async def sweep_due_bot_scheduled_events(
     current = (now or now_utc()).astimezone(UTC)
     dialect = Tortoise.get_connection("default").capabilities.dialect
 
+    # Lazily pause long-inactive owners of due recurring cron schedules outside
+    # the row-locking transaction so LLM synthesis never holds DB locks.
+    from tortoise.expressions import Q
+
+    from app.services.bot_triggers import (
+        get_bot_trigger_policy,
+        pause_user_recurring_bot_rules_if_inactive,
+    )
+
+    policy = await get_bot_trigger_policy()
+    if policy.inactive_pause_days > 0:
+        due_cron_user_ids = list(
+            await BotScheduledEvent.filter(
+                status=BotScheduledEventStatus.ACTIVE,
+                schedule_kind=BotScheduleKind.CRON,
+                next_run_at__lte=current,
+            )
+            .filter(Q(max_runs__isnull=True) | Q(max_runs__gt=1))
+            .distinct()
+            .values_list("user_id", flat=True)
+        )
+        for uid in due_cron_user_ids:
+            await pause_user_recurring_bot_rules_if_inactive(
+                uid,
+                current=current,
+                policy=policy,
+            )
+
+    advanced_notifications: list[tuple[UUID, UUID, UUID, str]] = []
     async with in_transaction() as conn:
         query = (
             BotScheduledEvent.filter(
@@ -583,6 +764,9 @@ async def sweep_due_bot_scheduled_events(
                             using_db=conn,
                             update_fields=["status", "next_run_at", "updated_at"],
                         )
+                        advanced_notifications.append(
+                            (row.user_id, row.bot_conversation_id, row.id, "paused")
+                        )
                         continue
             else:
                 row.status = BotScheduledEventStatus.COMPLETED
@@ -599,12 +783,19 @@ async def sweep_due_bot_scheduled_events(
                     "updated_at",
                 ],
             )
+            advanced_notifications.append(
+                (row.user_id, row.bot_conversation_id, row.id, "advanced")
+            )
             event = BotEvent(
                 event_type=row.event_type,
                 source=BotEventSource.SCHEDULER.value,
                 user_id=row.user_id,
                 bot_conversation_id=row.bot_conversation_id,
-                payload=dict(row.payload or {}),
+                payload={
+                    k: v
+                    for k, v in (row.payload or {}).items()
+                    if not k.startswith("_inactive_")
+                },
                 idempotency_key=f"scheduled:{row.id}:{next_count}",
                 scheduled_for=current,
             )
@@ -614,6 +805,18 @@ async def sweep_due_bot_scheduled_events(
                 event=event.to_dict(),
                 retry_at=current,
                 using_db=conn,
+            )
+
+    if advanced_notifications:
+        from app.services.bot_triggers import notify_scheduled_tasks_updated
+
+        for uid, cid, item_id, action in advanced_notifications:
+            await notify_scheduled_tasks_updated(
+                uid,
+                cid,
+                source="schedule",
+                action=action,
+                item_id=item_id,
             )
 
     pending = (
@@ -671,9 +874,11 @@ __all__ = [
     "ALLOWED_SCHEDULED_EVENT_TYPES",
     "cancel_scheduled_event",
     "compute_next_cron_run_at",
+    "count_scheduled_events",
     "create_scheduled_event",
     "list_scheduled_events",
     "resolve_effective_timezone",
+    "resume_scheduled_event",
     "serialize_scheduled_event",
     "sweep_due_bot_scheduled_events",
 ]

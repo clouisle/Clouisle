@@ -27,6 +27,11 @@ from app.schemas.colsland import (
     BotScheduledEventCreateIn,
     BotScheduledEventListOut,
     BotScheduledEventOut,
+    BotTriggerCreateIn,
+    BotTriggerDryRunIn,
+    BotTriggerDryRunOut,
+    BotTriggerListOut,
+    BotTriggerOut,
     ColslandBotOut,
     ColslandBotUpdate,
 )
@@ -193,6 +198,36 @@ def _format_sse(event: str, data: dict[str, Any]) -> str:
     )
 
 
+async def _scheduled_tasks_signature(
+    user_id: UUID,
+    conversation_id: UUID | None,
+) -> str:
+    from app.models.bot_scheduled_event import (
+        BotScheduledEvent,
+        BotScheduledEventStatus,
+    )
+    from app.models.bot_trigger import BotTrigger, BotTriggerStatus
+
+    sched_q = BotScheduledEvent.filter(
+        user_id=user_id,
+        status__in=(BotScheduledEventStatus.ACTIVE, BotScheduledEventStatus.PAUSED),
+    )
+    trig_q = BotTrigger.filter(
+        user_id=user_id,
+        status__in=(BotTriggerStatus.ACTIVE, BotTriggerStatus.PAUSED),
+    )
+    if conversation_id is not None:
+        sched_q = sched_q.filter(bot_conversation_id=conversation_id)
+        trig_q = trig_q.filter(bot_conversation_id=conversation_id)
+    sched_rows = await sched_q.order_by("id").values_list(
+        "id", "status", "next_run_at", "run_count", "updated_at"
+    )
+    trig_rows = await trig_q.order_by("id").values_list(
+        "id", "status", "next_run_at", "run_count", "last_status", "updated_at"
+    )
+    return json.dumps({"s": sched_rows, "t": trig_rows}, sort_keys=True, default=str)
+
+
 @router.get("/activities/stream")
 async def stream_my_bot_activities(
     request: Request,
@@ -209,6 +244,9 @@ async def stream_my_bot_activities(
 
         initial = await _load_activities_payload(current_user.id, target_conv_id)
         last_signature = json.dumps(initial["items"], sort_keys=True, default=str)
+        last_tasks_signature = await _scheduled_tasks_signature(
+            current_user.id, target_conv_id
+        )
         yield _format_sse("snapshot", initial)
 
         pubsub = None
@@ -247,6 +285,12 @@ async def stream_my_bot_activities(
                             evt_name = str(parsed.get("event") or "activity_patch")
                             evt_data = parsed.get("data") or {}
                             if isinstance(evt_data, dict):
+                                if evt_name == "scheduled_tasks_updated":
+                                    last_tasks_signature = (
+                                        await _scheduled_tasks_signature(
+                                            current_user.id, target_conv_id
+                                        )
+                                    )
                                 yield _format_sse(evt_name, evt_data)
                                 emitted = True
                         except json.JSONDecodeError:
@@ -266,6 +310,15 @@ async def stream_my_bot_activities(
                     if signature != last_signature:
                         last_signature = signature
                         yield _format_sse("snapshot", current)
+                    tasks_sig = await _scheduled_tasks_signature(
+                        current_user.id, target_conv_id
+                    )
+                    if tasks_sig != last_tasks_signature:
+                        last_tasks_signature = tasks_sig
+                        yield _format_sse(
+                            "scheduled_tasks_updated",
+                            {"source": "reconcile", "action": "updated"},
+                        )
                 if ticks % 15 == 0:
                     yield ": keepalive\n\n"
         finally:
@@ -351,15 +404,25 @@ async def steer_my_bot_activity(
 async def list_my_bot_scheduled_events(
     conversation_id: UUID | None = None,
     include_inactive: bool = False,
+    limit: int = Query(default=50, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
     current_user: User = Depends(deps.get_current_active_user),
 ) -> Any:
     """List scheduled reminders and recurring tasks owned by the current user."""
     from app.services.bot_scheduled_events import (
+        count_scheduled_events,
         list_scheduled_events,
         serialize_scheduled_event,
     )
 
     items = await list_scheduled_events(
+        user_id=current_user.id,
+        bot_conversation_id=conversation_id,
+        include_inactive=include_inactive,
+        limit=limit,
+        offset=offset,
+    )
+    total = await count_scheduled_events(
         user_id=current_user.id,
         bot_conversation_id=conversation_id,
         include_inactive=include_inactive,
@@ -369,7 +432,8 @@ async def list_my_bot_scheduled_events(
             items=[
                 BotScheduledEventOut.model_validate(serialize_scheduled_event(item))
                 for item in items
-            ]
+            ],
+            total=total,
         )
     )
 
@@ -434,3 +498,154 @@ async def cancel_my_bot_scheduled_event(
     return success(
         data=BotScheduledEventOut.model_validate(serialize_scheduled_event(item))
     )
+
+
+@router.post(
+    "/schedules/{event_id}/resume", response_model=Response[BotScheduledEventOut]
+)
+async def resume_my_bot_scheduled_event(
+    event_id: UUID,
+    current_user: User = Depends(deps.get_current_active_user),
+) -> Any:
+    """Resume a recurring schedule owned by the current user."""
+    from app.services.bot_scheduled_events import (
+        resume_scheduled_event,
+        serialize_scheduled_event,
+    )
+
+    item = await resume_scheduled_event(event_id=event_id, user=current_user)
+    return success(
+        data=BotScheduledEventOut.model_validate(serialize_scheduled_event(item))
+    )
+
+
+@router.get("/triggers", response_model=Response[BotTriggerListOut])
+async def list_my_bot_triggers(
+    conversation_id: UUID | None = None,
+    include_inactive: bool = False,
+    limit: int = Query(default=50, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+    current_user: User = Depends(deps.get_current_active_user),
+) -> Any:
+    """List deterministic watch rule triggers owned by the current user."""
+    from app.services.bot_triggers import (
+        count_bot_triggers,
+        list_bot_triggers,
+        serialize_bot_trigger,
+    )
+
+    items = await list_bot_triggers(
+        user_id=current_user.id,
+        bot_conversation_id=conversation_id,
+        include_inactive=include_inactive,
+        limit=limit,
+        offset=offset,
+    )
+    total = await count_bot_triggers(
+        user_id=current_user.id,
+        bot_conversation_id=conversation_id,
+        include_inactive=include_inactive,
+    )
+    return success(
+        data=BotTriggerListOut(
+            items=[
+                BotTriggerOut.model_validate(serialize_bot_trigger(item))
+                for item in items
+            ],
+            total=total,
+        )
+    )
+
+
+@router.post("/triggers/dry-run", response_model=Response[BotTriggerDryRunOut])
+async def dry_run_my_bot_trigger(
+    body: BotTriggerDryRunIn,
+    current_user: User = Depends(deps.get_current_active_user),
+) -> Any:
+    """Validate and preview a watch rule without persisting or emitting."""
+    _ = current_user
+    from app.services.bot_triggers import dry_run_bot_trigger_rule
+
+    preview = await dry_run_bot_trigger_rule(
+        title=body.title,
+        kind=body.kind,
+        rule_config=body.rule_config,
+        prev_state=body.prev_state,
+    )
+    return success(data=BotTriggerDryRunOut.model_validate(preview))
+
+
+@router.post("/triggers", response_model=Response[BotTriggerOut])
+async def create_my_bot_trigger(
+    body: BotTriggerCreateIn,
+    current_user: User = Depends(deps.get_current_active_user),
+) -> Any:
+    """Create a deterministic watch rule trigger."""
+    from app.services.bot_triggers import create_bot_trigger, serialize_bot_trigger
+    from app.services.colsland_bot import ensure_colsland_bot
+
+    conv_id = body.conversation_id
+    if conv_id is None:
+        _bot, agent = await ensure_colsland_bot(current_user)
+        conv_id = await _latest_conversation_id(agent.id, current_user.id)
+    if conv_id is None:
+        from app.schemas.response import BusinessError, ResponseCode
+
+        raise BusinessError(
+            code=ResponseCode.CONVERSATION_NOT_FOUND,
+            msg_key="conversation_not_found",
+            status_code=404,
+        )
+    item = await create_bot_trigger(
+        user=current_user,
+        bot_conversation_id=conv_id,
+        title=body.title,
+        kind=body.kind,
+        rule_config=body.rule_config,
+        schedule_mode=body.schedule_mode,
+        interval_seconds=body.interval_seconds,
+        cron_expr=body.cron_expr,
+        timezone=body.timezone,
+        max_triggers=body.max_triggers,
+        cooldown_seconds=body.cooldown_seconds,
+        expires_at=body.expires_at,
+        idempotency_key=body.idempotency_key,
+        dry_run=body.dry_run,
+    )
+    return success(data=BotTriggerOut.model_validate(serialize_bot_trigger(item)))
+
+
+@router.post("/triggers/{trigger_id}/pause", response_model=Response[BotTriggerOut])
+async def pause_my_bot_trigger(
+    trigger_id: UUID,
+    current_user: User = Depends(deps.get_current_active_user),
+) -> Any:
+    """Pause a watch rule trigger owned by the current user."""
+    from app.services.bot_triggers import pause_bot_trigger, serialize_bot_trigger
+
+    item = await pause_bot_trigger(trigger_id=trigger_id, user=current_user)
+    return success(data=BotTriggerOut.model_validate(serialize_bot_trigger(item)))
+
+
+@router.post("/triggers/{trigger_id}/resume", response_model=Response[BotTriggerOut])
+async def resume_my_bot_trigger(
+    trigger_id: UUID,
+    current_user: User = Depends(deps.get_current_active_user),
+) -> Any:
+    """Resume a paused watch rule trigger owned by the current user."""
+    from app.services.bot_triggers import resume_bot_trigger, serialize_bot_trigger
+
+    item = await resume_bot_trigger(trigger_id=trigger_id, user=current_user)
+    return success(data=BotTriggerOut.model_validate(serialize_bot_trigger(item)))
+
+
+@router.post("/triggers/{trigger_id}/cancel", response_model=Response[BotTriggerOut])
+async def cancel_my_bot_trigger(
+    trigger_id: UUID,
+    current_user: User = Depends(deps.get_current_active_user),
+) -> Any:
+    """Cancel a watch rule trigger owned by the current user."""
+    from app.services.bot_triggers import cancel_bot_trigger, serialize_bot_trigger
+
+    item = await cancel_bot_trigger(trigger_id=trigger_id, user=current_user)
+    return success(data=BotTriggerOut.model_validate(serialize_bot_trigger(item)))

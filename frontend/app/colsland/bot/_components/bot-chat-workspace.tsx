@@ -89,6 +89,8 @@ export function BotChatWorkspace() {
   const [justFinished, setJustFinished] = React.useState(false)
   const [activities, setActivities] = React.useState<BotActivity[]>([])
   const [activitiesLoading, setActivitiesLoading] = React.useState(true)
+  const [scheduledTasksVersion, setScheduledTasksVersion] = React.useState(0)
+  const prevBusyRef = React.useRef(false)
 
   const scrollRef = React.useRef<HTMLDivElement>(null)
   const isNearBottomRef = React.useRef(true)
@@ -273,6 +275,14 @@ export function BotChatWorkspace() {
     }
   }, [])
   reloadTimelineRef.current = reloadTimelineMessages
+
+  const isChatBusy = isStreaming || chatLoading
+  React.useEffect(() => {
+    if (prevBusyRef.current && !isChatBusy) {
+      setScheduledTasksVersion((prev) => prev + 1)
+    }
+    prevBusyRef.current = isChatBusy
+  }, [isChatBusy])
 
   React.useEffect(() => {
     if (isStreaming || !pendingTimelineReloadRef.current) return
@@ -480,6 +490,7 @@ export function BotChatWorkspace() {
               setActivities(payload.items)
               setActivitiesLoading(false)
               markDeliveredAndMaybeReload(payload.items)
+              setScheduledTasksVersion((prev) => prev + 1)
             }
           } else if (
             eventName === 'activity_created' ||
@@ -491,6 +502,8 @@ export function BotChatWorkspace() {
             }
           } else if (eventName === 'timeline_updated') {
             void reloadTimelineRef.current?.(conversationId)
+          } else if (eventName === 'scheduled_tasks_updated') {
+            setScheduledTasksVersion((prev) => prev + 1)
           }
         }
       } catch {
@@ -1044,6 +1057,8 @@ export function BotChatWorkspace() {
             updatingAvatar={updatingAvatar}
             onAvatarChange={updateAvatar}
             orbState={orbState}
+            conversationId={conversationId ?? undefined}
+            scheduledTasksVersion={scheduledTasksVersion}
             messages={messages}
             activities={activities}
             activitiesLoading={activitiesLoading}
@@ -1071,6 +1086,8 @@ export function BotChatWorkspace() {
               updatingAvatar={updatingAvatar}
               onAvatarChange={updateAvatar}
               orbState={orbState}
+              conversationId={conversationId ?? undefined}
+              scheduledTasksVersion={scheduledTasksVersion}
               messages={messages}
               activities={activities}
               activitiesLoading={activitiesLoading}

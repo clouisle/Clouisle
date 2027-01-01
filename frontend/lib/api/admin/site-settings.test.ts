@@ -268,6 +268,47 @@ describe('siteSettingsApi requests', () => {
     }
   })
 
+  it('loads bot settings defaults and updates through the bot category', async () => {
+    const get = spyOn(api, 'get')
+      .mockResolvedValueOnce(response({}))
+      .mockResolvedValueOnce(response({
+        bot_triggers_enabled: false,
+        bot_trigger_min_interval_seconds: 1200,
+        bot_trigger_script_max_code_chars: 20000,
+      }))
+    const put = spyOn(api, 'put').mockResolvedValue(response({ saved: true }))
+
+    try {
+      expect(await siteSettingsApi.getBot()).toMatchObject({
+        bot_triggers_enabled: true,
+        bot_trigger_max_active_per_user: 10,
+        bot_trigger_min_interval_seconds: 900,
+        bot_trigger_script_allow_network: false,
+        bot_trigger_script_max_code_chars: 10000,
+      })
+      expect(await siteSettingsApi.getBot()).toMatchObject({
+        bot_triggers_enabled: false,
+        bot_trigger_min_interval_seconds: 1200,
+        bot_trigger_script_max_code_chars: 20000,
+      })
+      expect(await siteSettingsApi.updateBot({ bot_triggers_enabled: false })).toEqual({
+        saved: true,
+      })
+      expect(get.mock.calls).toEqual([
+        ['/admin/site-settings?category=bot'],
+        ['/admin/site-settings?category=bot'],
+      ])
+      expect(put).toHaveBeenCalledWith(
+        '/admin/site-settings',
+        { settings: { bot_triggers_enabled: false } },
+        { silent: true },
+      )
+    } finally {
+      get.mockRestore()
+      put.mockRestore()
+    }
+  })
+
   it('propagates request errors unchanged', async () => {
     const error = new Error('request failed')
     const get = spyOn(api, 'get').mockRejectedValue(error)

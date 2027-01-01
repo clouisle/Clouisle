@@ -972,9 +972,12 @@ async def test_schedule_rest_endpoints():
             listed = await bot_api.list_my_bot_scheduled_events(
                 conversation_id=bot_conv.id,
                 include_inactive=False,
+                limit=50,
+                offset=0,
                 current_user=user,
             )
             assert len(listed["data"].items) == 1
+            assert listed["data"].total == 1
 
             cancelled = await bot_api.cancel_my_bot_scheduled_event(
                 event_id=event_id,
@@ -1281,5 +1284,98 @@ async def test_scheduled_event_validation_idempotency_cancel_and_max_runs():
         refreshed = await BotScheduledEvent.get(id=limited.id)
         assert refreshed.status == BotScheduledEventStatus.COMPLETED
         assert refreshed.next_run_at is None
+    finally:
+        await Tortoise.close_connections()
+
+
+@pytest.mark.anyio
+async def test_scheduled_event_pagination_and_total_counts():
+    from app.models.bot_scheduled_event import (
+        BotScheduledEvent,
+        BotScheduledEventStatus,
+    )
+    from app.services import bot_scheduled_events as svc
+
+    await _init_db()
+    try:
+        user, _other, _agent, conv = await _create_fixture()
+        base = datetime.now(UTC) + timedelta(minutes=10)
+        first = await BotScheduledEvent.create(
+            id=uuid4(),
+            user=user,
+            bot_conversation=conv,
+            schedule_kind=BotScheduleKind.ONCE,
+            run_at=base,
+            timezone="UTC",
+            event_type=BotEventType.PROACTIVE_REMINDER.value,
+            title="First",
+            payload={"content": "First"},
+            status=BotScheduledEventStatus.ACTIVE,
+            next_run_at=base,
+        )
+        second = await BotScheduledEvent.create(
+            id=uuid4(),
+            user=user,
+            bot_conversation=conv,
+            schedule_kind=BotScheduleKind.ONCE,
+            run_at=base,
+            timezone="UTC",
+            event_type=BotEventType.PROACTIVE_REMINDER.value,
+            title="Second",
+            payload={"content": "Second"},
+            status=BotScheduledEventStatus.ACTIVE,
+            next_run_at=base,
+        )
+        cancelled = await BotScheduledEvent.create(
+            id=uuid4(),
+            user=user,
+            bot_conversation=conv,
+            schedule_kind=BotScheduleKind.ONCE,
+            run_at=base,
+            timezone="UTC",
+            event_type=BotEventType.PROACTIVE_REMINDER.value,
+            title="Cancelled",
+            payload={"content": "Cancelled"},
+            status=BotScheduledEventStatus.CANCELLED,
+            next_run_at=None,
+        )
+        await BotScheduledEvent.filter(id=first.id).update(created_at=base)
+        await BotScheduledEvent.filter(id=second.id).update(
+            created_at=base + timedelta(seconds=1)
+        )
+        await BotScheduledEvent.filter(id=cancelled.id).update(
+            created_at=base + timedelta(seconds=2)
+        )
+
+        page0 = await svc.list_scheduled_events(
+            user_id=user.id, bot_conversation_id=conv.id, limit=1, offset=0
+        )
+        page1 = await svc.list_scheduled_events(
+            user_id=user.id, bot_conversation_id=conv.id, limit=1, offset=1
+        )
+        assert [row.id for row in page0] == [second.id]
+        assert [row.id for row in page1] == [first.id]
+        assert (
+            await svc.count_scheduled_events(
+                user_id=user.id, bot_conversation_id=conv.id
+            )
+            == 2
+        )
+        assert (
+            await svc.count_scheduled_events(
+                user_id=user.id,
+                bot_conversation_id=conv.id,
+                include_inactive=True,
+            )
+            == 3
+        )
+        all_rows = await svc.list_scheduled_events(
+            user_id=user.id,
+            bot_conversation_id=conv.id,
+            include_inactive=True,
+            limit=10,
+            offset=0,
+        )
+        assert {row.id for row in all_rows} == {first.id, second.id, cancelled.id}
     finally:
         await Tortoise.close_connections()

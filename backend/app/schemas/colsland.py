@@ -761,3 +761,92 @@ class BotScheduledEventListOut(BaseModel):
     """List of durable Bot scheduled events."""
 
     items: list[BotScheduledEventOut] = Field(default_factory=list)
+    total: int = 0
+
+
+class BotTriggerCreateIn(BaseModel):
+    """Create a persistent deterministic watch rule trigger."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    conversation_id: Optional[UUID] = None
+    title: str = Field(min_length=1, max_length=200)
+    kind: Literal["rule", "script"] = "rule"
+    schedule_mode: Literal["interval", "cron"] = "interval"
+    interval_seconds: Optional[int] = Field(default=None, ge=60, le=2_592_000)
+    cron_expr: Optional[str] = Field(default=None, max_length=120)
+    timezone: Optional[str] = Field(default=None, max_length=64)
+    rule_config: dict[str, Any]
+    max_triggers: Optional[int] = Field(default=None, ge=1, le=10_000)
+    cooldown_seconds: int = Field(default=0, ge=0, le=604_800)
+    expires_at: Optional[datetime] = None
+    idempotency_key: Optional[str] = Field(default=None, max_length=128)
+    dry_run: bool = True
+
+    @field_validator("idempotency_key", mode="after")
+    @classmethod
+    def _normalize_trigger_idempotency_key(cls, value: Optional[str]) -> Optional[str]:
+        if value is None:
+            return None
+        return value.strip() or None
+
+
+class BotTriggerDryRunIn(BaseModel):
+    """Preview a deterministic watch rule without persisting or emitting."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    title: str = Field(default="Watch Rule", max_length=200)
+    kind: Literal["rule", "script"] = "rule"
+    rule_config: dict[str, Any]
+    prev_state: Optional[dict[str, Any]] = None
+
+
+class BotTriggerDryRunOut(BaseModel):
+    """Preview output returned by watch rule dry-run."""
+
+    ok: bool = True
+    would_emit: bool = False
+    is_baseline: bool = False
+    rendered_title: str = ""
+    rendered_body: str = ""
+    diff: dict[str, Any] = Field(default_factory=dict)
+    next_state: dict[str, Any] = Field(default_factory=dict)
+    extracted_preview: Any = None
+
+
+class BotTriggerOut(BaseModel):
+    """Serialized durable Bot watch rule trigger (sensitive headers redacted)."""
+
+    id: UUID
+    user_id: UUID
+    bot_conversation_id: UUID
+    title: str
+    kind: str
+    schedule_mode: str
+    interval_seconds: Optional[int] = None
+    cron_expr: Optional[str] = None
+    timezone: str
+    rule_config: dict[str, Any] = Field(default_factory=dict)
+    delivery_mode: str
+    status: str
+    next_run_at: Optional[datetime] = None
+    last_run_at: Optional[datetime] = None
+    last_triggered_at: Optional[datetime] = None
+    last_status: Optional[str] = None
+    last_error: Optional[str] = None
+    run_count: int = 0
+    trigger_count: int = 0
+    max_triggers: Optional[int] = None
+    consecutive_failures: int = 0
+    cooldown_seconds: int = 0
+    expires_at: Optional[datetime] = None
+    created_at: Optional[datetime] = None
+    updated_at: Optional[datetime] = None
+
+
+class BotTriggerListOut(BaseModel):
+    """List of durable Bot watch rule triggers."""
+
+    items: list[BotTriggerOut] = Field(default_factory=list)
+    total: int = 0

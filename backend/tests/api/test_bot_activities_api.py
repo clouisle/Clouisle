@@ -304,6 +304,92 @@ async def test_bot_activities_detail_worker_messages_steer_and_sse_stream():
 
 
 @pytest.mark.anyio
+async def test_sse_scheduled_tasks_pubsub_event_updates_reconcile_signature():
+    from app.api.v1.colsland.endpoints import bot as bot_endpoint
+
+    await _init_db()
+    try:
+        alice = await _create_user("alice_sse_tasks")
+        _bot, bot_agent = await ensure_colsland_bot(alice)
+        conv = await Conversation.create(
+            id=uuid4(),
+            agent_id=bot_agent.id,
+            user_id=alice.id,
+            title="Primary",
+            is_internal_worker=False,
+        )
+
+        class FakeRequest:
+            def __init__(self, checks: int):
+                self._left = checks
+
+            async def is_disconnected(self) -> bool:
+                if self._left <= 0:
+                    return True
+                self._left -= 1
+                return False
+
+        class FakePubSub:
+            def __init__(self, items):
+                self._items = list(items)
+
+            async def subscribe(self, _channel: str) -> None:
+                return None
+
+            async def get_message(self, **_kwargs):
+                if not self._items:
+                    return None
+                return self._items.pop(0)
+
+            async def close(self) -> None:
+                return None
+
+        class FakeRedis:
+            def pubsub(self):
+                return FakePubSub(
+                    [
+                        {
+                            "data": b'{"event": "scheduled_tasks_updated", "data": {"source": "trigger", "action": "updated"}}'
+                        },
+                        None,
+                        None,
+                    ]
+                )
+
+        signature_calls = {"n": 0}
+
+        async def _signature(_user_id, _conversation_id):
+            signature_calls["n"] += 1
+            return "initial" if signature_calls["n"] == 1 else "updated"
+
+        async def _consume(response):
+            chunks = []
+            async for chunk in response.body_iterator:
+                chunks.append(chunk.decode() if isinstance(chunk, bytes) else chunk)
+            return "".join(chunks)
+
+        with (
+            patch("app.core.redis.get_redis", new=AsyncMock(return_value=FakeRedis())),
+            patch.object(
+                bot_endpoint,
+                "_scheduled_tasks_signature",
+                new=AsyncMock(side_effect=_signature),
+            ),
+        ):
+            sse_resp = await bot_endpoint.stream_my_bot_activities(
+                request=FakeRequest(3),
+                conversation_id=conv.id,
+                current_user=alice,
+            )
+            output = await _consume(sse_resp)
+
+        assert output.count("event: scheduled_tasks_updated") == 1
+        assert signature_calls["n"] >= 3
+    finally:
+        await Tortoise.close_connections()
+
+
+@pytest.mark.anyio
 async def test_bot_activities_active_count_and_latest_40_worker_messages():
     from datetime import datetime, timedelta, timezone
 

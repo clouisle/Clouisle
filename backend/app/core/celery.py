@@ -118,6 +118,7 @@ celery_app.conf.task_routes = {
     "app.tasks.password_expiration.*": {"queue": "default"},
     "app.tasks.sandbox.*": {"queue": "sandbox"},
     "app.tasks.agent.*": {"queue": "agent"},
+    "app.tasks.bot_activity.sweep_due_bot_triggers": {"queue": "default"},
     "app.tasks.bot_activity.*": {"queue": "bot_callback"},
     "app.tasks.memory.*": {"queue": "default"},
     "app.tasks.tool_approval.*": {"queue": "default"},
@@ -219,6 +220,13 @@ celery_app.conf.beat_schedule = {
         "task": "app.tasks.bot_activity.sweep_due_bot_scheduled_events",
         "schedule": 30.0,
         "options": {"queue": "bot_callback"},
+    },
+    # Sweep deterministic rule-based Colsland Bot watch triggers on the general
+    # worker pool so long script sweeps never starve interactive Bot replies.
+    "sweep-due-bot-triggers": {
+        "task": "app.tasks.bot_activity.sweep_due_bot_triggers",
+        "schedule": 30.0,
+        "options": {"queue": "default", "expires": 25},
     },
 }
 

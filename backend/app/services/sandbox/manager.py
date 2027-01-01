@@ -40,6 +40,7 @@ from .credentials import (
 from .models import (
     SandboxExecutionMetadata,
     SandboxJob,
+    SandboxJobSource,
     SandboxResult,
     SandboxTaskStatus,
 )
@@ -412,7 +413,41 @@ class SandboxManager:
     ) -> SandboxExecutionOutcome:
         # Snapshot once per job so package installs and the payload share the
         # same policy; ``None`` means the administrator disabled restrictions.
+        trigger_network_mode = (
+            job.metadata.get("network_mode")
+            if job.source == SandboxJobSource.TRIGGER and isinstance(job.metadata, dict)
+            else None
+        )
+        if (
+            job.source == SandboxJobSource.TRIGGER
+            and trigger_network_mode != "allowlist"
+        ):
+            # Bot trigger scripts run offline by default (fail-closed) for any mode
+            # other than explicit allowlist, even when the global allowlist is disabled.
+            async with SandboxEgressProxy(
+                job_id=job.job_id,
+                allowed_hosts=[],
+            ) as network_proxy:
+                return await self._run_job_with_proxy(
+                    job,
+                    workspace,
+                    metadata,
+                    network_proxy,
+                )
+
         allowed_hosts = await get_sandbox_network_allowlist()
+        if trigger_network_mode == "allowlist" and isinstance(job.metadata, dict):
+            requested_hosts = [
+                str(h).strip().lower()
+                for h in (job.metadata.get("allowed_hosts") or [])
+                if str(h).strip()
+            ]
+            if allowed_hosts is None:
+                allowed_hosts = requested_hosts
+            else:
+                global_set = {h.lower() for h in allowed_hosts}
+                allowed_hosts = [h for h in requested_hosts if h in global_set]
+
         if allowed_hosts is None:
             return await self._run_job_with_proxy(
                 job,

@@ -40,6 +40,7 @@ class SandboxJobSource(str, Enum):
     SKILL = "skill"
     LEGACY_SNIPPET = "legacy_snippet"
     BASH = "bash"
+    TRIGGER = "trigger"
 
 
 class SandboxArtifactSpec(BaseModel):
