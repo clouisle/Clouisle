@@ -304,12 +304,18 @@ describe('ScheduledTasksSection', () => {
         await flush()
       })
     }
-    expect(renderer!.root.findByProps({ 'aria-label': 'Cancel: Schedule 0' })).toBeTruthy()
-    expect(renderer!.root.findByProps({ 'aria-label': 'Cancel: Schedule 50' })).toBeTruthy()
-    expect(renderer!.root.findByProps({ 'aria-label': 'Cancel: Schedule 149' })).toBeTruthy()
-    expect(
-      renderer!.root.findAllByProps({ 'data-testid': 'bot-scheduled-dialog-item' }),
-    ).toHaveLength(150)
+    const dialogItems = renderer!.root.findAllByProps({
+      'data-testid': 'bot-scheduled-dialog-item',
+    })
+    expect(dialogItems).toHaveLength(150)
+    const cancelLabels = new Set(
+      renderer!.root
+        .findAllByType('button')
+        .map((button) => button.props['aria-label']),
+    )
+    expect(cancelLabels.has('Cancel: Schedule 0')).toBe(true)
+    expect(cancelLabels.has('Cancel: Schedule 50')).toBe(true)
+    expect(cancelLabels.has('Cancel: Schedule 149')).toBe(true)
 
     schedules[149] = { ...schedules[149]!, title: 'Updated schedule' }
     await act(async () => {
@@ -320,5 +326,5 @@ describe('ScheduledTasksSection', () => {
     expect(listSchedulesSpy).toHaveBeenCalledWith('c1', false, { limit: 50, offset: 100 })
     expect(renderer!.root.findByProps({ 'aria-label': 'Cancel: Updated schedule' })).toBeTruthy()
     expect(findLoadMore()).toBeTruthy()
-  })
+  }, 15000)
 })

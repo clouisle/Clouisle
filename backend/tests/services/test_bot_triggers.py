@@ -3003,5 +3003,46 @@ async def test_round2_triage_regressions():
 
         # Ensure BotScheduledEvent imported cleanly for assertions
         assert await BotScheduledEvent.filter(id=ev1.id).count() == 1
+
+        # 7. Cover final residual branches in outbox claim, lease check, and resume_scheduled_event
+        stale_d = await BotTriggerDelivery.create(
+            id=uuid4(),
+            trigger_id=capped.id,
+            event=event.to_dict(),
+            retry_at=now - timedelta(seconds=5),
+        )
+        # Mutate retry_at before passing stale object -> claim returns 0 (line 1319)
+        await BotTriggerDelivery.filter(id=stale_d.id).update(
+            retry_at=now + timedelta(minutes=5)
+        )
+        assert await svc._deliver_trigger_outbox_row(stale_d, current=now) == 0
+
+        # Stale lease -> _evaluate_and_emit_claimed_trigger returns 0 (line 1528)
+        assert (
+            await svc._evaluate_and_emit_claimed_trigger(
+                row=capped,
+                current=now,
+                lease_until=now + timedelta(days=365),
+            )
+            == 0
+        )
+
+        # resume_scheduled_event: missing (404), already active (no-op), non-paused (400)
+        with pytest.raises(BusinessError):
+            await sched_svc.resume_scheduled_event(event_id=uuid4(), user=user)
+        assert (
+            await sched_svc.resume_scheduled_event(event_id=ev1.id, user=user)
+        ).id == ev1.id
+        once_ev = await BotScheduledEvent.create(
+            user=user,
+            bot_conversation=conv,
+            schedule_kind=BotScheduleKind.ONCE,
+            event_type=BotEventType.PROACTIVE_REMINDER.value,
+            title="done-once",
+            status="paused",
+            next_run_at=None,
+        )
+        with pytest.raises(BusinessError):
+            await sched_svc.resume_scheduled_event(event_id=once_ev.id, user=user)
     finally:
         await Tortoise.close_connections()
