@@ -30,6 +30,7 @@ import {
 import {
   formatCadenceLabel,
   formatNextRunLabel,
+  sortScheduledItems,
   unifyScheduledItems,
   type UnifiedScheduledItem,
 } from '../_lib/scheduled-tasks'
@@ -114,6 +115,7 @@ export function ScheduledTasksSection({
   const [loading, setLoading] = React.useState(true)
   const [refreshing, setRefreshing] = React.useState(false)
   const [loadingMore, setLoadingMore] = React.useState(false)
+  const [isFetching, setIsFetching] = React.useState(false)
   const [items, setItems] = React.useState<UnifiedScheduledItem[]>([])
   const [inactiveItems, setInactiveItems] = React.useState<UnifiedScheduledItem[] | null>(null)
   const [activeTotal, setActiveTotal] = React.useState(0)
@@ -122,6 +124,7 @@ export function ScheduledTasksSection({
   const [busyKey, setBusyKey] = React.useState<string | null>(null)
   const hasLoadedRef = React.useRef(false)
   const requestGenRef = React.useRef(0)
+  const inFlightRef = React.useRef(false)
   const mountedRef = React.useRef(true)
   const activeOffsetsRef = React.useRef(EMPTY_RANGE)
   const inactiveOffsetsRef = React.useRef(EMPTY_RANGE)
@@ -145,7 +148,7 @@ export function ScheduledTasksSection({
       const map = new Map<string, UnifiedScheduledItem>()
       for (const item of base) map.set(item.key, item)
       for (const item of extra) map.set(item.key, item)
-      return Array.from(map.values())
+      return sortScheduledItems(Array.from(map.values()))
     },
     [],
   )
@@ -154,7 +157,12 @@ export function ScheduledTasksSection({
     async (options?: { withInactive?: boolean; silent?: boolean; append?: boolean }) => {
       const wantInactive = options?.withInactive ?? false
       const append = options?.append ?? false
+      if (append && inFlightRef.current) {
+        return
+      }
       const gen = ++requestGenRef.current
+      inFlightRef.current = true
+      setIsFetching(true)
       const offsetsRef = wantInactive ? inactiveOffsetsRef : activeOffsetsRef
       const range = offsetsRef.current
       const schedOffset = append ? range.sched : 0
@@ -223,6 +231,8 @@ export function ScheduledTasksSection({
         }
       } finally {
         if (mountedRef.current && gen === requestGenRef.current) {
+          inFlightRef.current = false
+          setIsFetching(false)
           setLoading(false)
           setRefreshing(false)
           setLoadingMore(false)
@@ -242,6 +252,8 @@ export function ScheduledTasksSection({
 
   React.useEffect(() => {
     requestGenRef.current += 1
+    inFlightRef.current = false
+    setIsFetching(false)
     setInactiveItems(null)
     setItems([])
     setActiveTotal(0)
@@ -626,7 +638,7 @@ export function ScheduledTasksSection({
                   variant="outline"
                   size="sm"
                   className="min-h-11 sm:min-h-8"
-                  disabled={loadingMore}
+                  disabled={loadingMore || refreshing || isFetching}
                   onClick={() =>
                     void fetchItems({ withInactive: includeInactive, append: true })
                   }

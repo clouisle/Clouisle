@@ -416,9 +416,25 @@ async def create_scheduled_event(
 
     try:
         async with in_transaction() as conn:
-            if kind == BotScheduleKind.CRON and (
+            is_recurring = kind == BotScheduleKind.CRON and (
                 effective_max_runs is None or effective_max_runs > 1
-            ):
+            )
+            if is_recurring or idempotency_key:
+                from app.services.bot_triggers import _acquire_user_quota_lock
+
+                await _acquire_user_quota_lock(conn, user.id)
+            if idempotency_key:
+                existing = (
+                    await BotScheduledEvent.filter(
+                        user_id=user.id,
+                        idempotency_key=idempotency_key,
+                    )
+                    .using_db(conn)
+                    .first()
+                )
+                if existing is not None:
+                    return existing
+            if is_recurring:
                 from app.services.bot_triggers import ensure_recurring_bot_rule_quota
 
                 await ensure_recurring_bot_rule_quota(user.id, conn=conn)
@@ -506,7 +522,7 @@ async def list_scheduled_events(
             )
         )
     return list(
-        await query.order_by("next_run_at", "-created_at")
+        await query.order_by("-created_at", "-id")
         .offset(max(0, int(offset)))
         .limit(max(1, min(limit, 100)))
     )

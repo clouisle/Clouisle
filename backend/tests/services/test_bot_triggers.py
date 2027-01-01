@@ -1830,7 +1830,7 @@ async def test_inactive_grace_period_encrypt_headers_jitter_and_lifecycle_tools(
         await SiteSetting.set_value(
             "bot_trigger_inactive_grace_hours", 24, value_type="int", category="bot"
         )
-        await BotTrigger.filter(id=tid).update(created_at=old_ts)
+        await BotTrigger.filter(id=tid).update(created_at=old_ts, state={})
         emitted_events: list = []
 
         async def _capture_emit(event):
@@ -2818,5 +2818,190 @@ async def test_ci_branch_gate_extra_coverage():
         assert rot._source_key_id("plain") in {"legacy", "unknown", "secret_key"}
         # Ensure we hit at least one dry_run=False skipped_ids branch in sweep_due_bot_triggers
         assert ToolConnection is not None
+    finally:
+        await Tortoise.close_connections()
+
+
+@pytest.mark.anyio
+async def test_round2_triage_regressions():
+    import json
+    from uuid import UUID
+
+    from app.models.bot_scheduled_event import BotScheduledEvent, BotScheduleKind
+    from app.models.bot_trigger import BotTriggerDelivery
+    from app.services import bot_scheduled_events as sched_svc
+    from app.services.colsland_bot_coordinator_tools import (
+        COORDINATOR_LIST_TRIGGERS_TOOL,
+        COORDINATOR_UPDATE_TRIGGER_TOOL,
+        execute_coordinator_tool,
+    )
+
+    await _init_db()
+    try:
+        user, _agent, conv = await _create_fixture()
+        now = datetime.now(UTC)
+
+        # 1. Idempotency recheck under quota lock when already at max_active_per_user
+        first = await svc.create_bot_trigger(
+            user=user,
+            bot_conversation_id=conv.id,
+            title="Idem Trigger",
+            rule_config=_price_rule(),
+            interval_seconds=900,
+            idempotency_key="idem-t-1",
+            dry_run=False,
+        )
+        with patch.object(
+            svc, "count_active_recurring_bot_rules", new=AsyncMock(return_value=999)
+        ):
+            same = await svc.create_bot_trigger(
+                user=user,
+                bot_conversation_id=conv.id,
+                title="Idem Trigger",
+                rule_config=_price_rule(),
+                interval_seconds=900,
+                idempotency_key="idem-t-1",
+                dry_run=False,
+            )
+        assert same.id == first.id
+
+        # Same for scheduled events
+        ev1 = await sched_svc.create_scheduled_event(
+            user=user,
+            bot_conversation_id=conv.id,
+            title="Idem Sched",
+            schedule_kind=BotScheduleKind.CRON,
+            cron_expr="0 9 * * *",
+            idempotency_key="idem-s-1",
+        )
+        with patch.object(
+            svc, "count_active_recurring_bot_rules", new=AsyncMock(return_value=999)
+        ):
+            ev2 = await sched_svc.create_scheduled_event(
+                user=user,
+                bot_conversation_id=conv.id,
+                title="Idem Sched",
+                schedule_kind=BotScheduleKind.CRON,
+                cron_expr="0 9 * * *",
+                idempotency_key="idem-s-1",
+            )
+        assert ev2.id == ev1.id
+
+        # 2. Eval config change resets baseline (preserving markers); delivery-only keeps it
+        await BotTrigger.filter(id=first.id).update(
+            state={
+                "initialized": True,
+                "value": 100,
+                "inactive_warned_at": now.isoformat(),
+            }
+        )
+        delivery_only = _price_rule()
+        delivery_only["delivery"] = {"mode": "bot", "body_template": "Updated {new}"}
+        delivery_only["source"]["headers"] = {"Authorization": "***"}
+        updated_del = await svc.update_bot_trigger(
+            trigger_id=first.id, user=user, rule_config=delivery_only
+        )
+        assert updated_del.state.get("value") == 100
+
+        list_cfg = {
+            "source": {"url": "https://api.example.com/list"},
+            "extract": {"mode": "json_list", "path": "items", "id_field": "id"},
+            "condition": {"type": "list_diff"},
+        }
+        updated_eval = await svc.update_bot_trigger(
+            trigger_id=first.id, user=user, rule_config=list_cfg
+        )
+        assert "value" not in updated_eval.state
+        assert "inactive_warned_at" in updated_eval.state
+
+        # 3. Explicit resume records INACTIVE_RESUMED_AT_KEY & clears warning marker
+        await svc.pause_bot_trigger(trigger_id=first.id, user=user)
+        resumed = await svc.resume_bot_trigger(trigger_id=first.id, user=user)
+        assert "inactive_warned_at" not in resumed.state
+        assert sched_svc.INACTIVE_RESUMED_AT_KEY in resumed.state
+
+        # 4. Retry reconciles emit_failed error scoped to this delivery
+        event = BotEvent(
+            event_type=BotEventType.EXTERNAL_TRIGGER.value,
+            source=BotEventSource.TRIGGER.value,
+            user_id=user.id,
+            bot_conversation_id=conv.id,
+            idempotency_key=f"trigger:{first.id}:1",
+            payload={"kind": "trigger_matched", "title": "T", "content": "C"},
+        )
+        d_row = await BotTriggerDelivery.create(
+            id=UUID(event.event_id),
+            trigger_id=first.id,
+            event=event.to_dict(),
+            retry_at=now - timedelta(seconds=5),
+        )
+        with patch(
+            "app.services.bot_triggers.emit_bot_event",
+            new=AsyncMock(side_effect=RuntimeError("broker down")),
+        ):
+            assert await svc._deliver_trigger_outbox_row(d_row, current=now) == 0
+        mid = await BotTrigger.get(id=first.id)
+        assert mid.last_status == "emit_failed"
+        await BotTriggerDelivery.filter(id=d_row.id).update(
+            retry_at=now - timedelta(seconds=1)
+        )
+        d_retry = await BotTriggerDelivery.get(id=d_row.id)
+        with patch("app.services.bot_triggers.emit_bot_event", new=AsyncMock()):
+            assert await svc._deliver_trigger_outbox_row(d_retry, current=now) == 1
+        reconciled = await BotTrigger.get(id=first.id)
+        assert reconciled.last_status == "triggered"
+        assert reconciled.last_error is None
+
+        # 5. Cancel removes pending deliveries; guard discards cancelled-trigger deliveries
+        d_cancel = await BotTriggerDelivery.create(
+            id=uuid4(),
+            trigger_id=first.id,
+            event=event.to_dict(),
+            retry_at=now - timedelta(seconds=5),
+        )
+        await svc.cancel_bot_trigger(trigger_id=first.id, user=user)
+        assert await BotTriggerDelivery.filter(trigger_id=first.id).count() == 0
+        # Even if a row survived concurrently, outbox worker discards it for CANCELLED trigger
+        d_late = await BotTriggerDelivery.create(
+            id=uuid4(),
+            trigger_id=first.id,
+            event=event.to_dict(),
+            retry_at=now - timedelta(seconds=5),
+        )
+        with patch("app.services.bot_triggers.emit_bot_event", new=AsyncMock()) as m_em:
+            assert await svc._deliver_trigger_outbox_row(d_late, current=now) == 0
+            m_em.assert_not_awaited()
+        assert await BotTriggerDelivery.filter(id=d_cancel.id).count() == 0
+
+        # 6. Coordinator list_watch_rules pagination & update_watch_rule clear max_triggers
+        capped = await svc.create_bot_trigger(
+            user=user,
+            bot_conversation_id=conv.id,
+            title="Capped",
+            rule_config=_price_rule(),
+            max_triggers=2,
+            dry_run=False,
+        )
+        listed_raw = await execute_coordinator_tool(
+            tool_name=COORDINATOR_LIST_TRIGGERS_TOOL,
+            arguments={"include_inactive": True, "limit": 1, "offset": 0},
+            user=user,
+            bot_conversation_id=conv.id,
+        )
+        listed_obj = json.loads(listed_raw)
+        assert listed_obj["total"] == 2
+        assert listed_obj["has_more"] is True
+        assert len(listed_obj["items"]) == 1
+
+        await execute_coordinator_tool(
+            tool_name=COORDINATOR_UPDATE_TRIGGER_TOOL,
+            arguments={"trigger_id": str(capped.id), "max_triggers": None},
+            user=user,
+            bot_conversation_id=conv.id,
+        )
+        assert (await BotTrigger.get(id=capped.id)).max_triggers is None
+
+        # Ensure BotScheduledEvent imported cleanly for assertions
+        assert await BotScheduledEvent.filter(id=ev1.id).count() == 1
     finally:
         await Tortoise.close_connections()

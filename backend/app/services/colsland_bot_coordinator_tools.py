@@ -697,13 +697,24 @@ def get_coordinator_tools_openai() -> list[dict[str, Any]]:
             "type": "function",
             "function": {
                 "name": COORDINATOR_LIST_TRIGGERS_TOOL,
-                "description": "List the user's active or paused deterministic watch rules.",
+                "description": "List the user's active or paused deterministic watch rules with pagination.",
                 "parameters": {
                     "type": "object",
                     "properties": {
                         "include_inactive": {
                             "type": "boolean",
                             "default": False,
+                        },
+                        "limit": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 100,
+                            "default": 50,
+                        },
+                        "offset": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "default": 0,
                         },
                     },
                 },
@@ -715,7 +726,8 @@ def get_coordinator_tools_openai() -> list[dict[str, Any]]:
                 "name": COORDINATOR_UPDATE_TRIGGER_TOOL,
                 "description": (
                     "Update an existing watch rule (title, rule_config, schedule, "
-                    "max_triggers, or cooldown_seconds). Pass '***' for unchanged masked headers."
+                    "max_triggers, or cooldown_seconds). Pass '***' for unchanged masked headers. "
+                    "To remove an existing max_triggers limit, pass clear_max_triggers=true or max_triggers=null."
                 ),
                 "parameters": {
                     "type": "object",
@@ -733,7 +745,8 @@ def get_coordinator_tools_openai() -> list[dict[str, Any]]:
                         "cron_expr": {"type": "string"},
                         "timezone": {"type": "string"},
                         "rule_config": {"type": "object"},
-                        "max_triggers": {"type": "integer", "minimum": 1},
+                        "max_triggers": {"type": ["integer", "null"], "minimum": 1},
+                        "clear_max_triggers": {"type": "boolean"},
                         "cooldown_seconds": {"type": "integer", "minimum": 0},
                     },
                     "required": ["trigger_id"],
@@ -1190,17 +1203,34 @@ async def execute_coordinator_tool(
 
         if tool_name == COORDINATOR_LIST_TRIGGERS_TOOL:
             from app.services.bot_triggers import (
+                count_bot_triggers,
                 list_bot_triggers,
                 serialize_bot_trigger,
             )
 
+            include_inactive = bool(args.get("include_inactive", False))
+            limit = max(1, min(int(args.get("limit", 50) or 50), 100))
+            offset = max(0, int(args.get("offset", 0) or 0))
             triggers = await list_bot_triggers(
                 user_id=user.id,
                 bot_conversation_id=bot_conversation_id,
-                include_inactive=bool(args.get("include_inactive", False)),
+                include_inactive=include_inactive,
+                limit=limit,
+                offset=offset,
+            )
+            total = await count_bot_triggers(
+                user_id=user.id,
+                bot_conversation_id=bot_conversation_id,
+                include_inactive=include_inactive,
             )
             return json.dumps(
-                {"items": [serialize_bot_trigger(it) for it in triggers]},
+                {
+                    "items": [serialize_bot_trigger(it) for it in triggers],
+                    "total": total,
+                    "offset": offset,
+                    "limit": limit,
+                    "has_more": offset + len(triggers) < total,
+                },
                 ensure_ascii=False,
             )
 
@@ -1214,6 +1244,9 @@ async def execute_coordinator_tool(
                 return json.dumps(
                     {"error": "trigger_id is required"}, ensure_ascii=False
                 )
+            clear_max = bool(args.get("clear_max_triggers")) or (
+                "max_triggers" in args and args.get("max_triggers") is None
+            )
             updated_trigger = await update_bot_trigger(
                 trigger_id=trigger_id,
                 user=user,
@@ -1223,8 +1256,9 @@ async def execute_coordinator_tool(
                 interval_seconds=args.get("interval_seconds"),
                 cron_expr=args.get("cron_expr"),
                 timezone=args.get("timezone"),
-                max_triggers=args.get("max_triggers"),
+                max_triggers=None if clear_max else args.get("max_triggers"),
                 cooldown_seconds=args.get("cooldown_seconds"),
+                clear_max_triggers=clear_max,
             )
             return _compact_trigger_ack(updated_trigger, action="updated")
 

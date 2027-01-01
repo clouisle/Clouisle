@@ -25,6 +25,26 @@ export interface UnifiedScheduledItem {
   isOneShot: boolean
 }
 
+const STATUS_RANK: Record<UnifiedScheduledItemStatus, number> = {
+  active: 0,
+  paused: 1,
+  completed: 2,
+  cancelled: 3,
+}
+
+export function sortScheduledItems(items: UnifiedScheduledItem[]): UnifiedScheduledItem[] {
+  return [...items].sort((a, b) => {
+    const sr = STATUS_RANK[a.status] - STATUS_RANK[b.status]
+    if (sr !== 0) return sr
+    const aTime = a.nextRunAt ? Date.parse(a.nextRunAt) : Number.POSITIVE_INFINITY
+    const bTime = b.nextRunAt ? Date.parse(b.nextRunAt) : Number.POSITIVE_INFINITY
+    if (Number.isFinite(aTime) || Number.isFinite(bTime)) {
+      if (aTime !== bTime) return aTime - bTime
+    }
+    return a.title.localeCompare(b.title)
+  })
+}
+
 export function unifyScheduledItems(
   schedules: BotScheduledEvent[],
   triggers: BotTrigger[],
@@ -71,23 +91,7 @@ export function unifyScheduledItems(
     isOneShot: item.max_triggers === 1,
   }))
 
-  const statusRank: Record<UnifiedScheduledItemStatus, number> = {
-    active: 0,
-    paused: 1,
-    completed: 2,
-    cancelled: 3,
-  }
-
-  return [...fromSchedules, ...fromTriggers].sort((a, b) => {
-    const sr = statusRank[a.status] - statusRank[b.status]
-    if (sr !== 0) return sr
-    const aTime = a.nextRunAt ? Date.parse(a.nextRunAt) : Number.POSITIVE_INFINITY
-    const bTime = b.nextRunAt ? Date.parse(b.nextRunAt) : Number.POSITIVE_INFINITY
-    if (Number.isFinite(aTime) || Number.isFinite(bTime)) {
-      if (aTime !== bTime) return aTime - bTime
-    }
-    return a.title.localeCompare(b.title)
-  })
+  return sortScheduledItems([...fromSchedules, ...fromTriggers])
 }
 
 export function formatNextRunLabel(

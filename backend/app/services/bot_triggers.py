@@ -302,18 +302,8 @@ async def count_active_recurring_bot_rules(
     return int(await trigger_q.count()) + int(await schedule_q.count())
 
 
-async def ensure_recurring_bot_rule_quota(
-    user_id: UUID,
-    *,
-    max_active: int | None = None,
-    conn: Any = None,
-) -> None:
-    """Enforce the per-user active recurring rule/schedule quota.
-
-    On PostgreSQL, acquires a transaction-scoped advisory lock keyed on
-    ``user_id`` when ``conn`` is supplied so concurrent creates/resumes/updates
-    cannot race past ``max_active_per_user``.
-    """
+async def _acquire_user_quota_lock(conn: Any, user_id: UUID) -> None:
+    """Acquire a transaction-scoped PG advisory lock keyed on ``user_id``."""
     if conn is not None and getattr(conn, "capabilities", None) is not None:
         if conn.capabilities.dialect != "sqlite":
             import hashlib
@@ -326,6 +316,21 @@ async def ensure_recurring_bot_rule_quota(
             await conn.execute_query(
                 "SELECT pg_advisory_xact_lock($1::bigint)", [lock_key]
             )
+
+
+async def ensure_recurring_bot_rule_quota(
+    user_id: UUID,
+    *,
+    max_active: int | None = None,
+    conn: Any = None,
+) -> None:
+    """Enforce the per-user active recurring rule/schedule quota.
+
+    On PostgreSQL, acquires a transaction-scoped advisory lock keyed on
+    ``user_id`` when ``conn`` is supplied so concurrent creates/resumes/updates
+    cannot race past ``max_active_per_user``.
+    """
+    await _acquire_user_quota_lock(conn, user_id)
     limit = (
         (await get_bot_trigger_policy()).max_active_per_user
         if max_active is None
@@ -732,6 +737,19 @@ async def create_bot_trigger(
     stored_rule = encrypt_rule_config(normalized_rule)
     try:
         async with in_transaction() as conn:
+            if is_recurring_limit(max_triggers) or cleaned_key:
+                await _acquire_user_quota_lock(conn, user.id)
+            if cleaned_key:
+                existing = (
+                    await BotTrigger.filter(
+                        user_id=user.id,
+                        idempotency_key=cleaned_key,
+                    )
+                    .using_db(conn)
+                    .first()
+                )
+                if existing is not None:
+                    return existing
             if is_recurring_limit(max_triggers):
                 await ensure_recurring_bot_rule_quota(
                     user.id,
@@ -822,7 +840,7 @@ async def list_bot_triggers(
             status__in=(BotTriggerStatus.ACTIVE, BotTriggerStatus.PAUSED)
         )
     return list(
-        await query.order_by("next_run_at", "-created_at")
+        await query.order_by("-created_at", "-id")
         .offset(max(0, int(offset)))
         .limit(max(1, min(limit, 100)))
     )
@@ -955,9 +973,44 @@ async def update_bot_trigger(
             item_kind = _normalize_trigger_kind(item.kind)
             normalized = _validate_config_for_kind(item_kind, rule_config, policy)
             normalized = _merge_masked_headers(normalized, old_rule_config)
-            item.rule_config = encrypt_rule_config(normalized)
+            encrypted_new = encrypt_rule_config(normalized)
+            eval_keys = ("source", "extract", "condition", "script")
+            # Compare decrypted/normalized fields ignoring freshly encrypted ciphertexts
+            old_eval_redacted = {
+                k: redact_rule_config(old_rule_config).get(k) for k in eval_keys
+            }
+            new_eval_redacted = {
+                k: redact_rule_config(normalized).get(k) for k in eval_keys
+            }
+            old_headers = ((old_rule_config.get("source") or {}).get("headers")) or {}
+            new_headers = ((normalized.get("source") or {}).get("headers")) or {}
+            eval_changed = (
+                old_eval_redacted != new_eval_redacted
+                or set(old_headers.keys()) != set(new_headers.keys())
+                or any(
+                    str(old_headers.get(k)) != str(new_headers.get(k))
+                    and not (
+                        _is_sensitive_header(str(k))
+                        and str(
+                            (rule_config.get("source") or {}).get("headers", {}).get(k)
+                        )
+                        == "***"
+                    )
+                    for k in new_headers
+                )
+            )
+            item.rule_config = encrypted_new
             item.delivery_mode = normalized["delivery"]["mode"]
             update_fields.extend(["rule_config", "delivery_mode"])
+            if eval_changed:
+                preserved_state: dict[str, Any] = {}
+                old_state = item.state if isinstance(item.state, dict) else {}
+                for marker in (_WARNED_STATE_KEY, INACTIVE_RESUMED_AT_KEY):
+                    if marker in old_state:
+                        preserved_state[marker] = old_state[marker]
+                item.state = preserved_state
+                item.last_status = None
+                update_fields.extend(["state", "last_status"])
 
         new_max = item.max_triggers
         if clear_max_triggers:
@@ -1127,6 +1180,13 @@ async def _transition_trigger_status(
             "next_run_at": item.next_run_at.isoformat() if item.next_run_at else None,
         }
         item.status = target_status
+        transition_fields = [
+            "status",
+            "next_run_at",
+            "consecutive_failures",
+            "last_error",
+            "updated_at",
+        ]
         if target_status == BotTriggerStatus.ACTIVE:
             policy = await get_bot_trigger_policy()
             if not policy.enabled:
@@ -1142,6 +1202,11 @@ async def _transition_trigger_status(
                 )
             item.consecutive_failures = 0
             item.last_error = None
+            resumed_state = dict(item.state or {})
+            resumed_state.pop(_WARNED_STATE_KEY, None)
+            resumed_state[INACTIVE_RESUMED_AT_KEY] = now_utc().isoformat()
+            item.state = resumed_state
+            transition_fields.append("state")
             item.next_run_at = _compute_next_run_at(
                 schedule_mode=item.schedule_mode,
                 interval_seconds=item.interval_seconds,
@@ -1151,15 +1216,15 @@ async def _transition_trigger_status(
             )
         else:
             item.next_run_at = None
+            if target_status == BotTriggerStatus.CANCELLED:
+                await (
+                    BotTriggerDelivery.filter(trigger_id=item.id)
+                    .using_db(conn)
+                    .delete()
+                )
         await item.save(
             using_db=conn,
-            update_fields=[
-                "status",
-                "next_run_at",
-                "consecutive_failures",
-                "last_error",
-                "updated_at",
-            ],
+            update_fields=transition_fields,
         )
 
     assert before is not None
@@ -1252,7 +1317,16 @@ async def _deliver_trigger_outbox_row(
     ).update(retry_at=lease_until)
     if claimed != 1:
         return 0
+    trigger_row = (
+        await BotTrigger.filter(id=delivery.trigger_id)
+        .only("id", "user_id", "bot_conversation_id", "status")
+        .first()
+    )
+    if trigger_row is None or trigger_row.status == BotTriggerStatus.CANCELLED:
+        await BotTriggerDelivery.filter(id=delivery.id).delete()
+        return 0
     event = BotEvent.from_dict(dict(delivery.event))
+    err_prefix = f"Event enqueue failed ({event.event_id}):"
     try:
         await emit_bot_event(event, inline_fallback=False)
     except Exception as exc:
@@ -1267,11 +1341,33 @@ async def _deliver_trigger_outbox_row(
         )
         await BotTrigger.filter(id=delivery.trigger_id).update(
             last_status="emit_failed",
-            last_error=f"Event enqueue failed: {str(exc)[:300]}",
+            last_error=f"{err_prefix} {str(exc)[:260]}",
             updated_at=now_utc(),
         )
         return 0
     await BotTriggerDelivery.filter(id=delivery.id).delete()
+    recovered_status = (
+        "error"
+        if str(event.payload.get("kind") or "") == "trigger_failed"
+        else "triggered"
+    )
+    reconciled = await BotTrigger.filter(
+        id=delivery.trigger_id,
+        last_status="emit_failed",
+        last_error__startswith=err_prefix,
+    ).update(
+        last_status=recovered_status,
+        last_error=None,
+        updated_at=now_utc(),
+    )
+    if reconciled == 1:
+        await notify_scheduled_tasks_updated(
+            trigger_row.user_id,
+            trigger_row.bot_conversation_id,
+            source="trigger",
+            action=recovered_status,
+            item_id=trigger_row.id,
+        )
     return 1
 
 
@@ -1545,8 +1641,10 @@ async def _evaluate_and_emit_claimed_trigger(
         fresh_row = await BotTrigger.filter(id=row.id).only("state").first()
         fresh_state = fresh_row.state if fresh_row is not None else None
         merged_next_state = dict(evaluation.next_state)
-        if isinstance(fresh_state, dict) and _WARNED_STATE_KEY in fresh_state:
-            merged_next_state[_WARNED_STATE_KEY] = fresh_state[_WARNED_STATE_KEY]
+        if isinstance(fresh_state, dict):
+            for marker in (_WARNED_STATE_KEY, INACTIVE_RESUMED_AT_KEY):
+                if marker in fresh_state:
+                    merged_next_state[marker] = fresh_state[marker]
         update_fields = {
             "state": merged_next_state,
             "last_run_at": current,
@@ -1751,6 +1849,16 @@ async def pause_user_recurring_bot_rules_if_inactive(
         if (
             resumed_at := _parse_iso_dt(
                 (row.get("payload") or {}).get(INACTIVE_RESUMED_AT_KEY)
+            )
+        )
+        is not None
+    )
+    created_dates.extend(
+        resumed_at
+        for row in trigger_rows
+        if (
+            resumed_at := _parse_iso_dt(
+                (row.get("state") or {}).get(INACTIVE_RESUMED_AT_KEY)
             )
         )
         is not None

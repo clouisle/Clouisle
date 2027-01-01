@@ -304,7 +304,12 @@ describe('ScheduledTasksSection', () => {
         await flush()
       })
     }
+    expect(renderer!.root.findByProps({ 'aria-label': 'Cancel: Schedule 0' })).toBeTruthy()
+    expect(renderer!.root.findByProps({ 'aria-label': 'Cancel: Schedule 50' })).toBeTruthy()
     expect(renderer!.root.findByProps({ 'aria-label': 'Cancel: Schedule 149' })).toBeTruthy()
+    expect(
+      renderer!.root.findAllByProps({ 'data-testid': 'bot-scheduled-dialog-item' }),
+    ).toHaveLength(150)
 
     schedules[149] = { ...schedules[149]!, title: 'Updated schedule' }
     await act(async () => {
