@@ -6,6 +6,7 @@ import type {
   SecuritySettings,
   StorageSettings,
   AutoNotificationConfig,
+  BotSiteSettings,
   MemorySiteSettings,
   KnowledgeBaseImageSettings,
   WatermarkSettings,
@@ -21,6 +22,7 @@ export type {
   SecuritySettings,
   StorageSettings,
   AutoNotificationConfig,
+  BotSiteSettings,
   MemorySiteSettings,
   KnowledgeBaseImageSettings,
   WatermarkSettings,
@@ -240,6 +242,28 @@ export const siteSettingsApi = {
   },
 
   async updateMemory(data: Partial<MemorySiteSettings>): Promise<Record<string, unknown>> {
+    return this.bulkUpdate(data, { silent: true })
+  },
+
+  async getBot(): Promise<BotSiteSettings> {
+    const settings = await this.getAll('bot')
+    return {
+      bot_triggers_enabled: (settings.bot_triggers_enabled as boolean) ?? true,
+      bot_trigger_max_active_per_user: (settings.bot_trigger_max_active_per_user as number) ?? 10,
+      bot_trigger_min_interval_seconds: (settings.bot_trigger_min_interval_seconds as number) ?? 900,
+      bot_trigger_default_interval_seconds: (settings.bot_trigger_default_interval_seconds as number) ?? 1800,
+      bot_trigger_sweep_batch_size: (settings.bot_trigger_sweep_batch_size as number) ?? 50,
+      bot_trigger_sweep_concurrency: (settings.bot_trigger_sweep_concurrency as number) ?? 5,
+      bot_trigger_inactive_pause_days: (settings.bot_trigger_inactive_pause_days as number) ?? 30,
+      bot_trigger_inactive_grace_hours: (settings.bot_trigger_inactive_grace_hours as number) ?? 24,
+      bot_trigger_scripts_enabled: (settings.bot_trigger_scripts_enabled as boolean) ?? true,
+      bot_trigger_script_timeout_seconds: (settings.bot_trigger_script_timeout_seconds as number) ?? 10,
+      bot_trigger_script_allow_network: (settings.bot_trigger_script_allow_network as boolean) ?? false,
+      bot_trigger_script_max_code_chars: (settings.bot_trigger_script_max_code_chars as number) ?? 10000,
+    }
+  },
+
+  async updateBot(data: Partial<BotSiteSettings>): Promise<Record<string, unknown>> {
     return this.bulkUpdate(data, { silent: true })
   },
 

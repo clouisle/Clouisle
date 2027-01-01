@@ -211,6 +211,21 @@ export interface MemorySiteSettings {
   memory_extraction_max_pending_turns: number
 }
 
+export interface BotSiteSettings {
+  bot_triggers_enabled: boolean
+  bot_trigger_max_active_per_user: number
+  bot_trigger_min_interval_seconds: number
+  bot_trigger_default_interval_seconds: number
+  bot_trigger_sweep_batch_size: number
+  bot_trigger_sweep_concurrency: number
+  bot_trigger_inactive_pause_days: number
+  bot_trigger_inactive_grace_hours: number
+  bot_trigger_scripts_enabled: boolean
+  bot_trigger_script_timeout_seconds: number
+  bot_trigger_script_allow_network: boolean
+  bot_trigger_script_max_code_chars: number
+}
+
 export interface KnowledgeBaseImageSettings {
   kb_image_understanding_enabled: boolean
   kb_image_understanding_model_id: string

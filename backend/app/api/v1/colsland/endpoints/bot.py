@@ -27,6 +27,11 @@ from app.schemas.colsland import (
     BotScheduledEventCreateIn,
     BotScheduledEventListOut,
     BotScheduledEventOut,
+    BotTriggerCreateIn,
+    BotTriggerDryRunIn,
+    BotTriggerDryRunOut,
+    BotTriggerListOut,
+    BotTriggerOut,
     ColslandBotOut,
     ColslandBotUpdate,
 )
@@ -434,3 +439,121 @@ async def cancel_my_bot_scheduled_event(
     return success(
         data=BotScheduledEventOut.model_validate(serialize_scheduled_event(item))
     )
+
+
+@router.get("/triggers", response_model=Response[BotTriggerListOut])
+async def list_my_bot_triggers(
+    conversation_id: UUID | None = None,
+    include_inactive: bool = False,
+    current_user: User = Depends(deps.get_current_active_user),
+) -> Any:
+    """List deterministic watch rule triggers owned by the current user."""
+    from app.services.bot_triggers import list_bot_triggers, serialize_bot_trigger
+
+    items = await list_bot_triggers(
+        user_id=current_user.id,
+        bot_conversation_id=conversation_id,
+        include_inactive=include_inactive,
+    )
+    return success(
+        data=BotTriggerListOut(
+            items=[
+                BotTriggerOut.model_validate(serialize_bot_trigger(item))
+                for item in items
+            ]
+        )
+    )
+
+
+@router.post("/triggers/dry-run", response_model=Response[BotTriggerDryRunOut])
+async def dry_run_my_bot_trigger(
+    body: BotTriggerDryRunIn,
+    current_user: User = Depends(deps.get_current_active_user),
+) -> Any:
+    """Validate and preview a watch rule without persisting or emitting."""
+    _ = current_user
+    from app.services.bot_triggers import dry_run_bot_trigger_rule
+
+    preview = await dry_run_bot_trigger_rule(
+        title=body.title,
+        kind=body.kind,
+        rule_config=body.rule_config,
+        prev_state=body.prev_state,
+    )
+    return success(data=BotTriggerDryRunOut.model_validate(preview))
+
+
+@router.post("/triggers", response_model=Response[BotTriggerOut])
+async def create_my_bot_trigger(
+    body: BotTriggerCreateIn,
+    current_user: User = Depends(deps.get_current_active_user),
+) -> Any:
+    """Create a deterministic watch rule trigger."""
+    from app.services.bot_triggers import create_bot_trigger, serialize_bot_trigger
+    from app.services.colsland_bot import ensure_colsland_bot
+
+    conv_id = body.conversation_id
+    if conv_id is None:
+        _bot, agent = await ensure_colsland_bot(current_user)
+        conv_id = await _latest_conversation_id(agent.id, current_user.id)
+    if conv_id is None:
+        from app.schemas.response import BusinessError, ResponseCode
+
+        raise BusinessError(
+            code=ResponseCode.CONVERSATION_NOT_FOUND,
+            msg_key="conversation_not_found",
+            status_code=404,
+        )
+    item = await create_bot_trigger(
+        user=current_user,
+        bot_conversation_id=conv_id,
+        title=body.title,
+        kind=body.kind,
+        rule_config=body.rule_config,
+        schedule_mode=body.schedule_mode,
+        interval_seconds=body.interval_seconds,
+        cron_expr=body.cron_expr,
+        timezone=body.timezone,
+        max_triggers=body.max_triggers,
+        cooldown_seconds=body.cooldown_seconds,
+        expires_at=body.expires_at,
+        idempotency_key=body.idempotency_key,
+        dry_run=body.dry_run,
+    )
+    return success(data=BotTriggerOut.model_validate(serialize_bot_trigger(item)))
+
+
+@router.post("/triggers/{trigger_id}/pause", response_model=Response[BotTriggerOut])
+async def pause_my_bot_trigger(
+    trigger_id: UUID,
+    current_user: User = Depends(deps.get_current_active_user),
+) -> Any:
+    """Pause a watch rule trigger owned by the current user."""
+    from app.services.bot_triggers import pause_bot_trigger, serialize_bot_trigger
+
+    item = await pause_bot_trigger(trigger_id=trigger_id, user=current_user)
+    return success(data=BotTriggerOut.model_validate(serialize_bot_trigger(item)))
+
+
+@router.post("/triggers/{trigger_id}/resume", response_model=Response[BotTriggerOut])
+async def resume_my_bot_trigger(
+    trigger_id: UUID,
+    current_user: User = Depends(deps.get_current_active_user),
+) -> Any:
+    """Resume a paused watch rule trigger owned by the current user."""
+    from app.services.bot_triggers import resume_bot_trigger, serialize_bot_trigger
+
+    item = await resume_bot_trigger(trigger_id=trigger_id, user=current_user)
+    return success(data=BotTriggerOut.model_validate(serialize_bot_trigger(item)))
+
+
+@router.post("/triggers/{trigger_id}/cancel", response_model=Response[BotTriggerOut])
+async def cancel_my_bot_trigger(
+    trigger_id: UUID,
+    current_user: User = Depends(deps.get_current_active_user),
+) -> Any:
+    """Cancel a watch rule trigger owned by the current user."""
+    from app.services.bot_triggers import cancel_bot_trigger, serialize_bot_trigger
+
+    item = await cancel_bot_trigger(trigger_id=trigger_id, user=current_user)
+    return success(data=BotTriggerOut.model_validate(serialize_bot_trigger(item)))

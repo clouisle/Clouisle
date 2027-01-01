@@ -167,6 +167,8 @@ async def init_bot_activity_schema() -> None:
                 """
             )
             await _ensure_scheduled_deliveries(connection, sqlite=True)
+            await _ensure_bot_triggers(connection, sqlite=True)
+            await _migrate_script_max_code_chars_setting(connection, sqlite=True)
         return
 
     # PostgreSQL: check each table individually so this helper is safe both
@@ -319,6 +321,75 @@ async def init_bot_activity_schema() -> None:
             """,
         )
         await _ensure_scheduled_deliveries(connection, sqlite=False)
+        await _ensure_bot_triggers(connection, sqlite=False)
+        await _migrate_script_max_code_chars_setting(connection, sqlite=False)
+
+
+async def _ensure_bot_triggers(connection, *, sqlite: bool) -> None:
+    id_type = "CHAR(36)" if sqlite else "UUID"
+    json_type = "TEXT" if sqlite else "JSONB"
+    json_default = "'{}'" if sqlite else "'{}'::jsonb"
+    datetime_type = "TIMESTAMP" if sqlite else "TIMESTAMPTZ"
+    now_default = "" if sqlite else " DEFAULT NOW()"
+    constraint = (
+        "UNIQUE (user_id, idempotency_key)"
+        if sqlite
+        else "CONSTRAINT uq_bot_triggers_user_idempotency UNIQUE (user_id, idempotency_key)"
+    )
+    create_table = f"""
+        CREATE TABLE IF NOT EXISTS bot_triggers (
+            id {id_type} PRIMARY KEY,
+            user_id {id_type} NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            bot_conversation_id {id_type} NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+            title VARCHAR(200) NOT NULL,
+            kind VARCHAR(16) NOT NULL DEFAULT 'rule',
+            schedule_mode VARCHAR(16) NOT NULL DEFAULT 'interval',
+            interval_seconds INTEGER,
+            cron_expr VARCHAR(120),
+            timezone VARCHAR(64) NOT NULL DEFAULT 'UTC',
+            rule_config {json_type} NOT NULL DEFAULT {json_default},
+            state {json_type} NOT NULL DEFAULT {json_default},
+            delivery_mode VARCHAR(16) NOT NULL DEFAULT 'bot',
+            status VARCHAR(16) NOT NULL DEFAULT 'active',
+            next_run_at {datetime_type},
+            last_run_at {datetime_type},
+            last_triggered_at {datetime_type},
+            last_status VARCHAR(32),
+            last_error TEXT,
+            run_count INTEGER NOT NULL DEFAULT 0,
+            trigger_count INTEGER NOT NULL DEFAULT 0,
+            max_triggers INTEGER,
+            consecutive_failures INTEGER NOT NULL DEFAULT 0,
+            cooldown_seconds INTEGER NOT NULL DEFAULT 0,
+            expires_at {datetime_type},
+            idempotency_key VARCHAR(128),
+            created_at {datetime_type} NOT NULL{now_default},
+            updated_at {datetime_type} NOT NULL{now_default},
+            {constraint}
+        )
+        """
+    if sqlite:
+        await connection.execute_query(create_table)
+        await connection.execute_query(
+            "CREATE INDEX IF NOT EXISTS idx_bot_triggers_status_next_run "
+            "ON bot_triggers (status, next_run_at)"
+        )
+        await connection.execute_query(
+            "CREATE INDEX IF NOT EXISTS idx_bot_triggers_user_conv_status "
+            "ON bot_triggers (user_id, bot_conversation_id, status)"
+        )
+    else:
+        await execute_startup_migration_query(connection, create_table)
+        await execute_startup_migration_query(
+            connection,
+            "CREATE INDEX IF NOT EXISTS idx_bot_triggers_status_next_run "
+            "ON bot_triggers (status, next_run_at)",
+        )
+        await execute_startup_migration_query(
+            connection,
+            "CREATE INDEX IF NOT EXISTS idx_bot_triggers_user_conv_status "
+            "ON bot_triggers (user_id, bot_conversation_id, status)",
+        )
 
 
 async def _ensure_scheduled_deliveries(connection, *, sqlite: bool) -> None:
@@ -337,6 +408,65 @@ async def _ensure_scheduled_deliveries(connection, *, sqlite: bool) -> None:
         await connection.execute_query(create_table)
     else:
         await execute_startup_migration_query(connection, create_table)
+
+
+async def _migrate_script_max_code_chars_setting(connection, *, sqlite: bool) -> None:
+    """Replace legacy ``bot_trigger_script_max_code_bytes`` with character limit."""
+    from uuid import uuid4
+
+    if sqlite:
+        tables = await connection.execute_query_dict(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name='site_settings'"
+        )
+    else:
+        _, tables = await connection.execute_query(
+            "SELECT 1 FROM information_schema.tables "
+            "WHERE table_schema = current_schema() AND table_name = 'site_settings'"
+        )
+    if not tables:
+        return
+
+    old_rows = await connection.execute_query_dict(
+        "SELECT value FROM site_settings WHERE key = 'bot_trigger_script_max_code_bytes'"
+    )
+    if not old_rows:
+        return
+    new_rows = await connection.execute_query_dict(
+        "SELECT id FROM site_settings WHERE key = 'bot_trigger_script_max_code_chars'"
+    )
+    if not new_rows:
+        raw_val = old_rows[0].get("value")
+        try:
+            parsed = int(str(raw_val))
+        except (TypeError, ValueError):
+            parsed = 10000
+        # Map the previous untouched default (16384 bytes) to the new 10000-char default.
+        migrated = 10000 if parsed == 16384 else max(200, min(parsed, 65536))
+        desc = "Maximum character length for a watch trigger script (200-65536)"
+        if sqlite:
+            await connection.execute_query(
+                "INSERT INTO site_settings "
+                "(id, key, value, value_type, category, description, is_public, updated_at) "
+                "VALUES (?, 'bot_trigger_script_max_code_chars', ?, 'int', 'bot', ?, 0, CURRENT_TIMESTAMP)",
+                [str(uuid4()), str(migrated), desc],
+            )
+        else:
+            await connection.execute_query(
+                "INSERT INTO site_settings "
+                "(id, key, value, value_type, category, description, is_public, updated_at) "
+                "VALUES ($1, 'bot_trigger_script_max_code_chars', $2, 'int', 'bot', $3, false, NOW()) "
+                "ON CONFLICT (key) DO NOTHING",
+                [str(uuid4()), str(migrated), desc],
+            )
+    if sqlite:
+        await connection.execute_query(
+            "DELETE FROM site_settings WHERE key = 'bot_trigger_script_max_code_bytes'"
+        )
+    else:
+        await execute_startup_migration_query(
+            connection,
+            "DELETE FROM site_settings WHERE key = 'bot_trigger_script_max_code_bytes'",
+        )
 
 
 __all__ = ["init_bot_activity_schema"]

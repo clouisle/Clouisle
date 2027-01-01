@@ -192,6 +192,20 @@ flowchart TB
 
 ---
 
-## 10. 未来扩展位（主动定时触发）
+## 10. 主动调度与确定性规则触发（双层设计）
 
-未来接入“会前提醒 / 会后跟踪”等主动触发能力时，仅需新增 `bot_goals` 与 `bot_triggers`（基于 PostgreSQL `SKIP LOCKED` + Lease 抢占），到期后直接调用统一的 `BotTimelineInjector`（写入 `Message.origin = "proactive"`）或 `dispatch_bot_activity`，无需重构本方案的任何表结构、回传协议或前端活动面板。
+已按“确定性规则优先、复杂任务再走 LLM”的双层思路落地，统一汇聚到 `bot_events` 总线：
+
+1. **纯提醒 / 复杂定时任务（`bot_scheduled_events`）**：
+   - `proactive.reminder`：纯静态文本直推 `BotTimelineInjector`（0 LLM）。
+   - `proactive.task`：每次到期派发后台 `BotActivity`（适合周报、多源调研、需要工具编排或推理的周期任务）。
+2. **确定性规则触发器（`bot_triggers`）**：
+   - 表结构保存调度配置（`interval` / `cron`，最小频率 15 分钟 / 默认 30 分钟，支持正随机抖动打散突发请求）、`rule_config`（`source` / `extract` / `condition` / `delivery` / `guard`）、持久化快照 `state`、冷却与失败保护计数。
+   - Celery Beat 每 30 秒通过 `SKIP LOCKED` + `next_run_at` Lease 抢占执行 HTTP 拉取（强制 SSRF 校验、禁用重定向、显式超时与字节上限）、提取（`json_path` / `json_list` / `regex` / `rss`）、与 `state` 比对（`changed` / 阈值 / `drop_pct` / `rise_pct` / `list_diff` 含防抖与 Decimal 归一化 / `dedup_new` 热点去重）。
+   - **平时 0 LLM 消耗**；未命中只更新 `state` 静默结束。命中后通过异步 `emit_bot_event` 发出 `BotEvent(event_type="external.trigger", source="trigger")`（不占用 HTTP 并发信号量），默认 `delivery_mode="bot"` 先交由用户的 L1 Coordinator Bot（`synthesize_coordinator_trigger_reply`）结合对话上下文自然组织回复再通知用户（超时/异常时回退确定性摘要，保证不漏报）；也可显式选择 `delivery_mode="template"`（纯 0 LLM 直推）或 `delivery_mode="agent"`（把结构化 `diff` 派发给后台 `BotActivity` 做多步工具分析）。
+   - 连续失败达到 `fail_threshold` 时自动暂停并发送告警消息，避免静默失效；敏感请求头复用 `app.core.tool_secrets` 在库内加密落盘，仅在发起 HTTP 请求前解密，序列化响应中自动脱敏为 `***`（更新时传入 `***` 保留原密文）。
+   - 长期循环监控与周期任务在到期执行前按用户懒检测助理会话最后一条消息时间：超过 `bot_trigger_inactive_pause_days`（默认 30 天）且配置了 `bot_trigger_inactive_grace_hours`（默认 24 小时，设为 `0` 直接暂停）时，先由助理发送预提醒，期间用户任意回复自动清除预警标记；缓冲期满仍无交互再批量暂停并由助理通知。
+   - **沙箱脚本模式（`kind="script"`）**：复用现有 `SandboxGateway`（`SandboxJobSource.TRIGGER`）与 `snippet.py`，同时支持 Python 与 JavaScript（标准库零冷启动）。`source` 可选，推荐默认 `network_mode="none"`（宿主代抓 HTTP 并经 SSRF 校验/敏感头解密后仅将 `json`/`text` 通过 `params.response` 传入离线沙箱，凭据绝不进入沙箱）；若管理员开启 `bot_trigger_script_allow_network`，脚本可声明 `allowed_hosts` 走 `SandboxEgressProxy` 白名单代理。单次超时时间可由助理在 `1-600` 秒内按任务设置，未指定时使用系统设置 `bot_trigger_script_timeout_seconds`（默认 `10` 秒）；脚本扫描使用独立保守并发信号量（上限 2），返回值严格校验 JSON schema 与大小上限（`next_state <= 64KB`、`diff <= 32KB`）。
+   - 系统设置「助理」（`/site-settings/bot`）统一管理总开关、单用户循环规则上限（一次性提醒/监控/单次 cron 不计入）、最小/默认间隔、单批扫描/并发上限、不活跃自动暂停天数、暂停前缓冲期小时数，以及脚本触发器开关、直连网络开关、默认脚本超时（秒，1-600）与脚本代码上限（字符，200-65536，默认 10000）。
+   - Coordinator 提供 `create_watch_rule`（默认开启 `dry_run` 建立基线，支持 `kind="rule" | "script"`）、`list_watch_rules`、`update_watch_rule`、`pause_watch_rule`、`resume_watch_rule`、`cancel_watch_rule`，REST 端点挂在 `/api/v1/colsland/bot/triggers`。
+   - 未来接入 `bot_goals` 或外部 Webhook 推模式时，继续复用同一套 `bot_events` 与 `BotTimelineInjector` / `dispatch_bot_activity` 入口。

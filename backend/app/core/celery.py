@@ -220,6 +220,12 @@ celery_app.conf.beat_schedule = {
         "schedule": 30.0,
         "options": {"queue": "bot_callback"},
     },
+    # Sweep deterministic rule-based Colsland Bot watch triggers (0 LLM polling).
+    "sweep-due-bot-triggers": {
+        "task": "app.tasks.bot_activity.sweep_due_bot_triggers",
+        "schedule": 30.0,
+        "options": {"queue": "bot_callback"},
+    },
 }
 
 

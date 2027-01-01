@@ -48,6 +48,7 @@ export const ROUTE_PERMISSION_CONFIG: RoutePermissionConfig[] = [
       { path: '/site-settings/integrations/webhook', permission: 'admin:integrations:settings:read' },
       { path: '/site-settings/integrations/feishu', permission: 'admin:integrations:settings:read' },
       { path: '/site-settings/memory', permission: 'admin:settings:read' },
+      { path: '/site-settings/bot', permission: 'admin:settings:read' },
       { path: '/site-settings/parsing', permission: 'admin:settings:read' },
       { path: '/site-settings/watermark', permission: 'admin:settings:read' },
     ],
@@ -84,6 +85,11 @@ export const SITE_SETTINGS_NAV_ITEMS: SiteSettingsNavItem[] = [
     path: '/site-settings/memory',
     translationKey: 'memory',
     descriptionKey: 'memoryDescription',
+  },
+  {
+    path: '/site-settings/bot',
+    translationKey: 'bot',
+    descriptionKey: 'botDescription',
   },
   {
     path: '/site-settings/parsing',

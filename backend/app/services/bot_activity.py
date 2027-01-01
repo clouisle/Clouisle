@@ -2168,6 +2168,158 @@ async def synthesize_coordinator_callback_reply(
         return fallback, None, None, None
 
 
+async def synthesize_coordinator_trigger_reply(
+    *,
+    user_id: UUID,
+    bot_conversation_id: UUID,
+    title: str,
+    summary: str,
+    diff: dict[str, Any] | None = None,
+    instruction: str | None = None,
+    kind: str = "trigger_matched",
+    timeout_seconds: float = 45.0,
+) -> tuple[str, str | None, dict[str, int] | None, int | None]:
+    """Hand a fired watch-trigger event to the user's L1 Coordinator Bot to notify the user.
+
+    Falls back to the deterministic ``summary`` if synthesis times out, fails,
+    or returns empty content so the user never misses a real change alert.
+    """
+    fallback = (summary or title).strip()
+    try:
+        from app.api.v1.endpoints.chat_helpers import resolve_agent_chat_model
+        from app.core.i18n import resolve_language
+        from app.llm import model_manager
+        from app.services.colsland_bot import ensure_colsland_bot
+        from app.services.colsland_bot_coordinator_tools import (
+            build_coordinator_system_instruction,
+        )
+        from app.services.system_prompt import CHAT_MODE, build_system_prompt
+
+        user = await User.get_or_none(id=user_id)
+        if user is None:
+            return fallback, None, None, None
+        _bot, bot_agent = await ensure_colsland_bot(user)
+        user_locale = await resolve_language(getattr(user, "locale", None))
+
+        system_prompt = build_system_prompt(
+            bot_agent,
+            user_locale=user_locale,
+            invocation_mode=CHAT_MODE,
+            is_bot_coordinator=True,
+        )
+        coord_rules = build_coordinator_system_instruction(user_locale)
+        system_prompt = f"{system_prompt}\n\n{coord_rules}".strip()
+
+        recent = (
+            await Message.filter(
+                conversation_id=bot_conversation_id,
+                is_active=True,
+                is_round_canonical=True,
+                role__in=(MessageRole.USER, MessageRole.ASSISTANT),
+            )
+            .order_by("-created_at")
+            .limit(8)
+        )
+        recent.reverse()
+
+        llm_messages: list[dict[str, Any]] = [
+            {"role": "system", "content": system_prompt}
+        ]
+        for msg in recent:
+            text = (msg.content or "").strip()
+            if not text:
+                continue
+            role_val = msg.role.value if hasattr(msg.role, "value") else str(msg.role)
+            llm_messages.append({"role": role_val, "content": text})
+
+        diff_block = ""
+        if diff:
+            diff_block = (
+                "\nStructured diff:\n" + json.dumps(diff, ensure_ascii=False)[:4000]
+            )
+        extra_note = ""
+        if instruction and instruction.strip():
+            extra_note = f"\nUser preference / instruction:\n{instruction.strip()}"
+
+        if kind == "trigger_failed":
+            event_header = "[Internal system event — watch rule paused after repeated failures, hidden from user]"
+            guidance = (
+                "Notify the user naturally in your own voice that this watch stopped "
+                "working and has been paused, state the error reason briefly, and offer "
+                "practical next steps (e.g. checking the endpoint or adjusting the rule)."
+            )
+        elif kind == "inactive_warning":
+            event_header = "[Internal system event — recurring rules will pause soon unless user replies, hidden from user]"
+            guidance = (
+                "Notify the user naturally and gently in your own voice that because "
+                "they haven't chatted with you for a while, their recurring watch rules "
+                "and/or recurring scheduled tasks will be paused after the grace period "
+                "stated in the summary unless they reply to you (any reply keeps them active)."
+            )
+        elif kind == "inactive_auto_paused":
+            event_header = "[Internal system event — recurring rules auto-paused due to inactivity, hidden from user]"
+            guidance = (
+                "Notify the user naturally in your own voice that because they haven't "
+                "been active for a while, their recurring watch rules and/or recurring "
+                "scheduled tasks have been paused to avoid wasted background runs. "
+                "Keep it friendly, mention what was paused, and let them know they can "
+                "resume anytime."
+            )
+        else:
+            event_header = (
+                "[Internal system event — watch rule triggered, hidden from user]"
+            )
+            guidance = (
+                "A deterministic watch rule you set up just detected a real change. "
+                "Notify the user naturally in your own voice in their language:\n"
+                "1. Preserve every concrete detail from the change (exact items, links, old/new values).\n"
+                "2. Keep it concise, clear, and immediately useful.\n"
+                "3. Never mention internal handoffs, trigger IDs, JSON payloads, or system events."
+            )
+
+        handoff_instruction = (
+            f"{event_header}\n"
+            f"Rule title: {title}\n"
+            f"Summary:\n{summary}{diff_block}{extra_note}\n\n"
+            f"{guidance}"
+        )
+        llm_messages.append({"role": "user", "content": handoff_instruction})
+
+        chat_model = await resolve_agent_chat_model(bot_agent)
+        started = time.monotonic()
+        response = await asyncio.wait_for(
+            model_manager.chat(
+                llm_messages,
+                model_id=chat_model.model_id,
+            ),
+            timeout=timeout_seconds,
+        )
+        duration_ms = int((time.monotonic() - started) * 1000)
+        reply = (getattr(response, "content", None) or "").strip()
+        if not reply:
+            return fallback, None, None, duration_ms
+
+        usage_obj = getattr(response, "usage", None)
+        token_usage: dict[str, int] | None = None
+        if usage_obj is not None:
+            prompt_tokens = getattr(usage_obj, "prompt_tokens", None)
+            completion_tokens = getattr(usage_obj, "completion_tokens", None)
+            if prompt_tokens is not None or completion_tokens is not None:
+                token_usage = {
+                    "prompt": int(prompt_tokens or 0),
+                    "completion": int(completion_tokens or 0),
+                }
+        model_used = getattr(response, "model", None) or str(chat_model.model_id)
+        return reply, model_used, token_usage, duration_ms
+    except Exception:
+        logger.warning(
+            "Coordinator trigger synthesis failed for conversation %s; using fallback",
+            bot_conversation_id,
+            exc_info=True,
+        )
+        return fallback, None, None, None
+
+
 async def _filter_still_claimed_callbacks(
     items: list[BotActivity],
 ) -> list[BotActivity]:

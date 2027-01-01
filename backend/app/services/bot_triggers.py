@@ -1,0 +1,1616 @@
+"""Persistent service and sweeper for deterministic Colsland Bot triggers."""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import random
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from typing import Any
+from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
+
+from tortoise import Tortoise
+from tortoise.exceptions import IntegrityError
+from tortoise.expressions import Q
+from tortoise.transactions import in_transaction
+
+from app.core.timezone import now_utc
+from app.models.agent import Conversation
+from app.models.bot_scheduled_event import (
+    BotScheduledEvent,
+    BotScheduledEventStatus,
+    BotScheduleKind,
+)
+from app.models.bot_trigger import BotTrigger, BotTriggerKind, BotTriggerStatus
+from app.models.site_setting import BOT_TRIGGER_SETTING_DEFAULTS, SiteSetting
+from app.models.user import User
+from app.schemas.response import BusinessError, ResponseCode
+from app.services.audit_log import AuditLogService
+from app.services.bot_events import (
+    BotEvent,
+    BotEventSource,
+    BotEventType,
+    emit_bot_event,
+)
+from app.services.bot_scheduled_events import (
+    compute_next_cron_run_at,
+    resolve_effective_timezone,
+)
+from app.services.bot_trigger_rules import (
+    _is_sensitive_header,
+    encrypt_rule_config,
+    evaluate_rule,
+    extract_value,
+    fetch_rule_source,
+    redact_rule_config,
+    validate_rule_config,
+)
+from app.services.bot_trigger_script import (
+    DEFAULT_MAX_SCRIPT_CODE_CHARS,
+    DEFAULT_SCRIPT_TIMEOUT_SECONDS,
+    execute_script_trigger,
+    validate_script_config,
+)
+
+logger = logging.getLogger(__name__)
+
+DEFAULT_SWEEP_LIMIT = 50
+MIN_INTERVAL_SECONDS = 900
+DEFAULT_INTERVAL_SECONDS = 1800
+MAX_INTERVAL_SECONDS = 86_400 * 30
+MAX_ACTIVE_PER_USER = 10
+DEFAULT_SWEEP_CONCURRENCY = 5
+DEFAULT_SCRIPT_CONCURRENCY = 2
+DEFAULT_INACTIVE_PAUSE_DAYS = 30
+DEFAULT_INACTIVE_GRACE_HOURS = 24
+MAX_FAILURE_BACKOFF_SECONDS = 3600
+MAX_INTERVAL_JITTER_SECONDS = 120
+MAX_CRON_JITTER_SECONDS = 30
+_WARNED_STATE_KEY = "inactive_warned_at"
+_WARNED_PAYLOAD_KEY = "_inactive_warned_at"
+
+
+@dataclass(frozen=True, slots=True)
+class BotTriggerPolicy:
+    """Admin-configurable runtime policy loaded from ``site_settings``."""
+
+    enabled: bool = True
+    max_active_per_user: int = MAX_ACTIVE_PER_USER
+    min_interval_seconds: int = MIN_INTERVAL_SECONDS
+    default_interval_seconds: int = DEFAULT_INTERVAL_SECONDS
+    sweep_batch_size: int = DEFAULT_SWEEP_LIMIT
+    sweep_concurrency: int = DEFAULT_SWEEP_CONCURRENCY
+    inactive_pause_days: int = DEFAULT_INACTIVE_PAUSE_DAYS
+    inactive_grace_hours: int = DEFAULT_INACTIVE_GRACE_HOURS
+    scripts_enabled: bool = True
+    script_timeout_seconds: int = DEFAULT_SCRIPT_TIMEOUT_SECONDS
+    script_allow_network: bool = False
+    script_max_code_chars: int = DEFAULT_MAX_SCRIPT_CODE_CHARS
+
+
+async def get_bot_trigger_policy() -> BotTriggerPolicy:
+    """Load Bot watch-trigger limits and concurrency settings with safe defaults."""
+    raw = await SiteSetting.get_values(BOT_TRIGGER_SETTING_DEFAULTS)
+    enabled = bool(raw.get("bot_triggers_enabled", True))
+    max_active = max(
+        1,
+        min(
+            int(
+                raw.get("bot_trigger_max_active_per_user", MAX_ACTIVE_PER_USER)
+                or MAX_ACTIVE_PER_USER
+            ),
+            200,
+        ),
+    )
+    min_interval = max(
+        60,
+        min(
+            int(
+                raw.get("bot_trigger_min_interval_seconds", MIN_INTERVAL_SECONDS)
+                or MIN_INTERVAL_SECONDS
+            ),
+            86_400,
+        ),
+    )
+    raw_default = int(
+        raw.get("bot_trigger_default_interval_seconds", DEFAULT_INTERVAL_SECONDS)
+        or DEFAULT_INTERVAL_SECONDS
+    )
+    default_interval = max(min_interval, min(raw_default, MAX_INTERVAL_SECONDS))
+    batch_size = max(
+        1,
+        min(
+            int(
+                raw.get("bot_trigger_sweep_batch_size", DEFAULT_SWEEP_LIMIT)
+                or DEFAULT_SWEEP_LIMIT
+            ),
+            500,
+        ),
+    )
+    concurrency = max(
+        1,
+        min(
+            int(
+                raw.get("bot_trigger_sweep_concurrency", DEFAULT_SWEEP_CONCURRENCY)
+                or DEFAULT_SWEEP_CONCURRENCY
+            ),
+            32,
+        ),
+    )
+    raw_inactive = raw.get("bot_trigger_inactive_pause_days")
+    inactive_pause_days = max(
+        0,
+        min(
+            DEFAULT_INACTIVE_PAUSE_DAYS if raw_inactive is None else int(raw_inactive),
+            365,
+        ),
+    )
+    raw_grace = raw.get("bot_trigger_inactive_grace_hours")
+    inactive_grace_hours = max(
+        0,
+        min(
+            DEFAULT_INACTIVE_GRACE_HOURS if raw_grace is None else int(raw_grace),
+            168,
+        ),
+    )
+    scripts_enabled = bool(raw.get("bot_trigger_scripts_enabled", True))
+    raw_script_timeout = raw.get("bot_trigger_script_timeout_seconds")
+    script_timeout_seconds = max(
+        1,
+        min(
+            DEFAULT_SCRIPT_TIMEOUT_SECONDS
+            if raw_script_timeout is None
+            else int(raw_script_timeout),
+            600,
+        ),
+    )
+    script_allow_network = bool(raw.get("bot_trigger_script_allow_network", False))
+    raw_script_chars = raw.get("bot_trigger_script_max_code_chars")
+    script_max_code_chars = max(
+        200,
+        min(
+            DEFAULT_MAX_SCRIPT_CODE_CHARS
+            if raw_script_chars is None
+            else int(raw_script_chars),
+            65_536,
+        ),
+    )
+    return BotTriggerPolicy(
+        enabled=enabled,
+        max_active_per_user=max_active,
+        min_interval_seconds=min_interval,
+        default_interval_seconds=default_interval,
+        sweep_batch_size=batch_size,
+        sweep_concurrency=concurrency,
+        inactive_pause_days=inactive_pause_days,
+        inactive_grace_hours=inactive_grace_hours,
+        scripts_enabled=scripts_enabled,
+        script_timeout_seconds=script_timeout_seconds,
+        script_allow_network=script_allow_network,
+        script_max_code_chars=script_max_code_chars,
+    )
+
+
+def _normalize_trigger_kind(kind: str | BotTriggerKind | None) -> BotTriggerKind:
+    if isinstance(kind, BotTriggerKind):
+        return kind
+    cleaned = str(kind or "rule").strip().lower()
+    if cleaned == BotTriggerKind.RULE.value:
+        return BotTriggerKind.RULE
+    if cleaned == BotTriggerKind.SCRIPT.value:
+        return BotTriggerKind.SCRIPT
+    raise BusinessError(
+        code=ResponseCode.VALIDATION_ERROR,
+        msg_key="validation_error",
+        status_code=400,
+        data={"detail": f"Unsupported trigger kind: {cleaned}"},
+    )
+
+
+def _validate_config_for_kind(
+    trigger_kind: BotTriggerKind,
+    rule_config: dict[str, Any],
+    policy: BotTriggerPolicy,
+) -> dict[str, Any]:
+    if trigger_kind == BotTriggerKind.SCRIPT:
+        if not policy.scripts_enabled:
+            raise BusinessError(
+                code=ResponseCode.VALIDATION_ERROR,
+                msg_key="validation_error",
+                status_code=403,
+                data={
+                    "detail": "Script watch triggers are disabled by system settings"
+                },
+            )
+        return validate_script_config(
+            rule_config,
+            max_code_chars=policy.script_max_code_chars,
+            default_timeout_seconds=policy.script_timeout_seconds,
+            allow_network=policy.script_allow_network,
+        )
+    return validate_rule_config(rule_config)
+
+
+def is_recurring_limit(max_count: int | None) -> bool:
+    """Return True for continuous/recurring rules (None or > 1); False for one-shot."""
+    return max_count is None or max_count > 1
+
+
+async def count_active_recurring_bot_rules(
+    user_id: UUID,
+    *,
+    conn: Any = None,
+) -> int:
+    """Count active recurring watch triggers + active recurring cron schedules.
+
+    One-shot schedules (``schedule_kind='once'`` / ``max_runs=1``) and one-shot
+    watch rules (``max_triggers=1``) are intentionally excluded.
+    """
+    trigger_q = BotTrigger.filter(
+        user_id=user_id,
+        status=BotTriggerStatus.ACTIVE,
+    ).filter(Q(max_triggers__isnull=True) | Q(max_triggers__gt=1))
+    schedule_q = BotScheduledEvent.filter(
+        user_id=user_id,
+        status=BotScheduledEventStatus.ACTIVE,
+        schedule_kind=BotScheduleKind.CRON,
+    ).filter(Q(max_runs__isnull=True) | Q(max_runs__gt=1))
+    if conn is not None:
+        trigger_q = trigger_q.using_db(conn)
+        schedule_q = schedule_q.using_db(conn)
+    return int(await trigger_q.count()) + int(await schedule_q.count())
+
+
+async def ensure_recurring_bot_rule_quota(
+    user_id: UUID,
+    *,
+    max_active: int | None = None,
+    conn: Any = None,
+) -> None:
+    """Enforce the per-user active recurring rule/schedule quota."""
+    limit = (
+        (await get_bot_trigger_policy()).max_active_per_user
+        if max_active is None
+        else max_active
+    )
+    active_count = await count_active_recurring_bot_rules(user_id, conn=conn)
+    if active_count >= limit:
+        raise BusinessError(
+            code=ResponseCode.VALIDATION_ERROR,
+            msg_key="validation_error",
+            status_code=400,
+            data={
+                "detail": (
+                    f"Active recurring watch/schedule limit reached "
+                    f"({active_count}/{limit}). One-shot reminders and one-shot "
+                    "watches do not count toward this limit."
+                )
+            },
+        )
+
+
+def _compute_next_run_at(
+    *,
+    schedule_mode: str,
+    interval_seconds: int | None,
+    cron_expr: str | None,
+    timezone: str,
+    base_time: datetime,
+    apply_jitter: bool = True,
+) -> datetime:
+    if schedule_mode == "interval":
+        interval = int(interval_seconds or MIN_INTERVAL_SECONDS)
+        next_at = base_time + timedelta(seconds=interval)
+        if apply_jitter:
+            max_jitter = min(int(interval * 0.05), MAX_INTERVAL_JITTER_SECONDS)
+            if max_jitter > 0:
+                next_at += timedelta(seconds=random.randint(0, max_jitter))
+        return next_at
+    assert cron_expr is not None
+    next_at = compute_next_cron_run_at(cron_expr, timezone, base_time=base_time)
+    if apply_jitter:
+        next_at += timedelta(seconds=random.randint(0, MAX_CRON_JITTER_SECONDS))
+    return next_at
+
+
+def _normalize_schedule(
+    *,
+    schedule_mode: str,
+    interval_seconds: int | None,
+    cron_expr: str | None,
+    timezone: str | None,
+    min_interval_seconds: int = MIN_INTERVAL_SECONDS,
+    default_interval_seconds: int = DEFAULT_INTERVAL_SECONDS,
+) -> tuple[str, int | None, str | None, str]:
+    mode = (schedule_mode or "interval").strip().lower()
+    if mode not in {"interval", "cron"}:
+        raise BusinessError(
+            code=ResponseCode.VALIDATION_ERROR,
+            msg_key="validation_error",
+            status_code=400,
+            data={"detail": f"Invalid schedule_mode: {schedule_mode}"},
+        )
+    effective_tz = resolve_effective_timezone(timezone)
+    if mode == "interval":
+        effective_interval = (
+            default_interval_seconds if interval_seconds is None else interval_seconds
+        )
+        if (
+            isinstance(effective_interval, bool)
+            or not isinstance(effective_interval, int)
+            or effective_interval < min_interval_seconds
+            or effective_interval > MAX_INTERVAL_SECONDS
+        ):
+            raise BusinessError(
+                code=ResponseCode.VALIDATION_ERROR,
+                msg_key="validation_error",
+                status_code=400,
+                data={
+                    "detail": (
+                        f"interval_seconds must be between {min_interval_seconds} "
+                        f"and {MAX_INTERVAL_SECONDS}"
+                    )
+                },
+            )
+        return mode, effective_interval, None, effective_tz
+
+    if not cron_expr or not cron_expr.strip():
+        raise BusinessError(
+            code=ResponseCode.VALIDATION_ERROR,
+            msg_key="validation_error",
+            status_code=400,
+            data={"detail": "cron_expr is required for cron mode"},
+        )
+    cleaned_cron = cron_expr.strip()
+    first_run = compute_next_cron_run_at(cleaned_cron, effective_tz)
+    second_run = compute_next_cron_run_at(
+        cleaned_cron, effective_tz, base_time=first_run
+    )
+    if (second_run - first_run).total_seconds() < min_interval_seconds:
+        raise BusinessError(
+            code=ResponseCode.VALIDATION_ERROR,
+            msg_key="validation_error",
+            status_code=400,
+            data={
+                "detail": (
+                    f"cron_expr interval must be at least {min_interval_seconds} seconds "
+                    f"({min_interval_seconds // 60} minutes)"
+                )
+            },
+        )
+    return mode, None, cleaned_cron, effective_tz
+
+
+def _normalize_optional_utc(
+    raw: datetime | str | None, tz_name: str
+) -> datetime | None:
+    if raw is None or (isinstance(raw, str) and not raw.strip()):
+        return None
+    if isinstance(raw, datetime):
+        dt = raw
+    else:
+        text = raw.strip()
+        if text.endswith("Z"):
+            text = text[:-1] + "+00:00"
+        try:
+            dt = datetime.fromisoformat(text)
+        except ValueError as exc:
+            raise BusinessError(
+                code=ResponseCode.VALIDATION_ERROR,
+                msg_key="validation_error",
+                status_code=400,
+                data={"detail": f"Invalid expires_at datetime: {raw}"},
+            ) from exc
+    if dt.tzinfo is None:
+        from zoneinfo import ZoneInfo
+
+        dt = dt.replace(tzinfo=ZoneInfo(tz_name))
+    return dt.astimezone(UTC)
+
+
+async def _ensure_bot_conversation_owned(
+    bot_conversation_id: UUID,
+    user_id: UUID,
+) -> None:
+    exists = await Conversation.filter(
+        id=bot_conversation_id,
+        user_id=user_id,
+        is_internal_worker=False,
+        agent__is_colsland_bot=True,
+    ).exists()
+    if not exists:
+        raise BusinessError(
+            code=ResponseCode.CONVERSATION_NOT_FOUND,
+            msg_key="conversation_not_found",
+            status_code=404,
+        )
+
+
+def serialize_bot_trigger(item: BotTrigger) -> dict[str, Any]:
+    """Serialize a ``BotTrigger`` with sensitive rule headers masked."""
+    return {
+        "id": str(item.id),
+        "user_id": str(item.user_id),
+        "bot_conversation_id": str(item.bot_conversation_id),
+        "title": item.title,
+        "kind": item.kind.value if hasattr(item.kind, "value") else str(item.kind),
+        "schedule_mode": item.schedule_mode,
+        "interval_seconds": item.interval_seconds,
+        "cron_expr": item.cron_expr,
+        "timezone": item.timezone,
+        "rule_config": redact_rule_config(item.rule_config or {}),
+        "delivery_mode": item.delivery_mode,
+        "status": (
+            item.status.value if hasattr(item.status, "value") else str(item.status)
+        ),
+        "next_run_at": item.next_run_at.isoformat() if item.next_run_at else None,
+        "last_run_at": item.last_run_at.isoformat() if item.last_run_at else None,
+        "last_triggered_at": (
+            item.last_triggered_at.isoformat() if item.last_triggered_at else None
+        ),
+        "last_status": item.last_status,
+        "last_error": item.last_error,
+        "run_count": int(item.run_count or 0),
+        "trigger_count": int(item.trigger_count or 0),
+        "max_triggers": item.max_triggers,
+        "consecutive_failures": int(item.consecutive_failures or 0),
+        "cooldown_seconds": int(item.cooldown_seconds or 0),
+        "expires_at": item.expires_at.isoformat() if item.expires_at else None,
+        "created_at": item.created_at.isoformat() if item.created_at else None,
+        "updated_at": item.updated_at.isoformat() if item.updated_at else None,
+    }
+
+
+async def dry_run_bot_trigger_rule(
+    *,
+    title: str,
+    rule_config: dict[str, Any],
+    prev_state: dict[str, Any] | None = None,
+    kind: str = "rule",
+) -> dict[str, Any]:
+    """Validate and execute a rule or script once without persisting or emitting."""
+    trigger_kind = _normalize_trigger_kind(kind)
+    policy = await get_bot_trigger_policy()
+    normalized = _validate_config_for_kind(trigger_kind, rule_config, policy)
+    cleaned_title = title.strip()[:200] or "Watch Rule"
+    if trigger_kind == BotTriggerKind.SCRIPT:
+        evaluation = await execute_script_trigger(
+            normalized,
+            prev_state or {},
+            title=cleaned_title,
+            allow_network=policy.script_allow_network,
+            default_timeout_seconds=policy.script_timeout_seconds,
+        )
+        preview: Any = evaluation.diff or evaluation.next_state
+    else:
+        raw_json, raw_text = await fetch_rule_source(normalized["source"])
+        extracted = extract_value(raw_json, raw_text, normalized["extract"])
+        evaluation = evaluate_rule(
+            extracted,
+            prev_state or {},
+            normalized,
+            title=cleaned_title,
+        )
+        preview = extracted[:10] if isinstance(extracted, list) else extracted
+    return {
+        "ok": True,
+        "would_emit": evaluation.should_emit,
+        "is_baseline": evaluation.is_baseline,
+        "rendered_title": evaluation.summary_title,
+        "rendered_body": evaluation.summary_body,
+        "diff": evaluation.diff,
+        "next_state": evaluation.next_state,
+        "extracted_preview": preview,
+    }
+
+
+async def create_bot_trigger(
+    *,
+    user: User,
+    bot_conversation_id: UUID,
+    title: str,
+    rule_config: dict[str, Any],
+    kind: str = "rule",
+    schedule_mode: str = "interval",
+    interval_seconds: int | None = None,
+    cron_expr: str | None = None,
+    timezone: str | None = None,
+    max_triggers: int | None = None,
+    cooldown_seconds: int = 0,
+    expires_at: datetime | str | None = None,
+    idempotency_key: str | None = None,
+    dry_run: bool = True,
+) -> BotTrigger:
+    """Create a persistent Bot watch trigger (declarative rule or sandbox script)."""
+    await _ensure_bot_conversation_owned(bot_conversation_id, user.id)
+    policy = await get_bot_trigger_policy()
+    if not policy.enabled:
+        raise BusinessError(
+            code=ResponseCode.VALIDATION_ERROR,
+            msg_key="validation_error",
+            status_code=403,
+            data={"detail": "Bot watch rules are disabled by system settings"},
+        )
+    trigger_kind = _normalize_trigger_kind(kind)
+
+    cleaned_title = title.strip()[:200]
+    if not cleaned_title:
+        raise BusinessError(
+            code=ResponseCode.VALIDATION_ERROR,
+            msg_key="validation_error",
+            status_code=400,
+            data={"detail": "title must not be empty"},
+        )
+
+    cleaned_key = (idempotency_key or "").strip() or None
+    if cleaned_key:
+        existing = await BotTrigger.get_or_none(
+            user_id=user.id,
+            idempotency_key=cleaned_key,
+        )
+        if existing is not None:
+            return existing
+
+    if max_triggers is not None and (
+        isinstance(max_triggers, bool)
+        or not isinstance(max_triggers, int)
+        or max_triggers < 1
+    ):
+        raise BusinessError(
+            code=ResponseCode.VALIDATION_ERROR,
+            msg_key="validation_error",
+            status_code=400,
+            data={"detail": "max_triggers must be a positive integer"},
+        )
+    if (
+        isinstance(cooldown_seconds, bool)
+        or not isinstance(cooldown_seconds, int)
+        or cooldown_seconds < 0
+    ):
+        raise BusinessError(
+            code=ResponseCode.VALIDATION_ERROR,
+            msg_key="validation_error",
+            status_code=400,
+            data={"detail": "cooldown_seconds must be a non-negative integer"},
+        )
+
+    if is_recurring_limit(max_triggers):
+        await ensure_recurring_bot_rule_quota(
+            user.id, max_active=policy.max_active_per_user
+        )
+
+    mode, effective_interval, effective_cron, effective_tz = _normalize_schedule(
+        schedule_mode=schedule_mode,
+        interval_seconds=interval_seconds,
+        cron_expr=cron_expr,
+        timezone=timezone,
+        min_interval_seconds=policy.min_interval_seconds,
+        default_interval_seconds=policy.default_interval_seconds,
+    )
+    expires_utc = _normalize_optional_utc(expires_at, effective_tz)
+    current = now_utc()
+    if expires_utc is not None and expires_utc <= current:
+        raise BusinessError(
+            code=ResponseCode.VALIDATION_ERROR,
+            msg_key="validation_error",
+            status_code=400,
+            data={"detail": "expires_at must be in the future"},
+        )
+
+    normalized_rule = _validate_config_for_kind(trigger_kind, rule_config, policy)
+    initial_state: dict[str, Any] = {}
+    last_status: str | None = None
+    last_run_at: datetime | None = None
+    if dry_run:
+        try:
+            if trigger_kind == BotTriggerKind.SCRIPT:
+                evaluation = await execute_script_trigger(
+                    normalized_rule,
+                    {},
+                    title=cleaned_title,
+                    allow_network=policy.script_allow_network,
+                    default_timeout_seconds=policy.script_timeout_seconds,
+                    current=current,
+                )
+            else:
+                raw_json, raw_text = await fetch_rule_source(normalized_rule["source"])
+                extracted = extract_value(
+                    raw_json, raw_text, normalized_rule["extract"]
+                )
+                evaluation = evaluate_rule(
+                    extracted,
+                    {},
+                    normalized_rule,
+                    title=cleaned_title,
+                )
+        except BusinessError:
+            raise
+        except Exception as exc:
+            raise BusinessError(
+                code=ResponseCode.VALIDATION_ERROR,
+                msg_key="validation_error",
+                status_code=400,
+                data={"detail": f"Rule dry-run failed: {exc}"},
+            ) from exc
+        if not evaluation.should_emit:
+            initial_state = evaluation.next_state
+            last_status = "baseline"
+            last_run_at = current
+
+    next_run_at = _compute_next_run_at(
+        schedule_mode=mode,
+        interval_seconds=effective_interval,
+        cron_expr=effective_cron,
+        timezone=effective_tz,
+        base_time=current,
+    )
+    delivery_mode = normalized_rule["delivery"]["mode"]
+
+    stored_rule = encrypt_rule_config(normalized_rule)
+    try:
+        item = await BotTrigger.create(
+            id=uuid4(),
+            user_id=user.id,
+            bot_conversation_id=bot_conversation_id,
+            title=cleaned_title,
+            kind=trigger_kind,
+            schedule_mode=mode,
+            interval_seconds=effective_interval,
+            cron_expr=effective_cron,
+            timezone=effective_tz,
+            rule_config=stored_rule,
+            state=initial_state,
+            delivery_mode=delivery_mode,
+            status=BotTriggerStatus.ACTIVE,
+            next_run_at=next_run_at,
+            last_run_at=last_run_at,
+            last_status=last_status,
+            max_triggers=max_triggers,
+            cooldown_seconds=cooldown_seconds,
+            expires_at=expires_utc,
+            idempotency_key=cleaned_key,
+        )
+    except IntegrityError:
+        if cleaned_key:
+            existing = await BotTrigger.get_or_none(
+                user_id=user.id,
+                idempotency_key=cleaned_key,
+            )
+            if existing is not None:
+                return existing
+        raise
+
+    await AuditLogService.log(
+        user=user,
+        action="create_bot_trigger",
+        resource_type="bot_trigger",
+        resource_id=item.id,
+        resource_name=item.title,
+        operation="create",
+        status="success",
+        changes=AuditLogService.build_changes(
+            {},
+            {
+                "kind": trigger_kind.value,
+                "status": item.status.value,
+                "schedule_mode": mode,
+                "delivery_mode": delivery_mode,
+                "condition_type": (
+                    normalized_rule["script"]["language"]
+                    if trigger_kind == BotTriggerKind.SCRIPT
+                    else normalized_rule["condition"]["type"]
+                ),
+                "next_run_at": next_run_at.isoformat(),
+            },
+        ),
+    )
+    return item
+
+
+async def list_bot_triggers(
+    *,
+    user_id: UUID,
+    bot_conversation_id: UUID | None = None,
+    include_inactive: bool = False,
+    limit: int = 50,
+) -> list[BotTrigger]:
+    """List deterministic watch triggers owned by ``user_id``."""
+    query = BotTrigger.filter(user_id=user_id)
+    if bot_conversation_id is not None:
+        query = query.filter(bot_conversation_id=bot_conversation_id)
+    if not include_inactive:
+        query = query.filter(
+            status__in=(BotTriggerStatus.ACTIVE, BotTriggerStatus.PAUSED)
+        )
+    return list(
+        await query.order_by("next_run_at", "-created_at").limit(
+            max(1, min(limit, 100))
+        )
+    )
+
+
+def _merge_masked_headers(
+    new_rule: dict[str, Any],
+    existing_rule: dict[str, Any],
+) -> dict[str, Any]:
+    """Preserve existing encrypted sensitive headers when caller passes ``***``."""
+    old_headers = (existing_rule.get("source") or {}).get("headers") or {}
+    new_headers = (new_rule.get("source") or {}).get("headers")
+    if isinstance(new_headers, dict) and isinstance(old_headers, dict):
+        merged: dict[str, str] = {}
+        for k, v in new_headers.items():
+            if _is_sensitive_header(str(k)) and v == "***" and k in old_headers:
+                merged[k] = str(old_headers[k])
+            else:
+                merged[k] = str(v)
+        new_rule["source"]["headers"] = merged
+    return new_rule
+
+
+async def update_bot_trigger(
+    *,
+    trigger_id: UUID,
+    user: User,
+    title: str | None = None,
+    rule_config: dict[str, Any] | None = None,
+    schedule_mode: str | None = None,
+    interval_seconds: int | None = None,
+    cron_expr: str | None = None,
+    timezone: str | None = None,
+    max_triggers: int | None = None,
+    cooldown_seconds: int | None = None,
+    expires_at: datetime | str | None = None,
+    clear_max_triggers: bool = False,
+    clear_expires_at: bool = False,
+) -> BotTrigger:
+    """Update an existing watch trigger owned by ``user`` with validation & audit."""
+    item = await BotTrigger.filter(id=trigger_id, user_id=user.id).first()
+    if item is None:
+        raise BusinessError(
+            code=ResponseCode.NOT_FOUND,
+            msg_key="not_found",
+            status_code=404,
+        )
+    if item.status in (BotTriggerStatus.CANCELLED, BotTriggerStatus.COMPLETED):
+        raise BusinessError(
+            code=ResponseCode.VALIDATION_ERROR,
+            msg_key="validation_error",
+            status_code=400,
+            data={"detail": f"Cannot update trigger in status {item.status.value}"},
+        )
+
+    policy = await get_bot_trigger_policy()
+    before = {
+        "title": item.title,
+        "schedule_mode": item.schedule_mode,
+        "interval_seconds": item.interval_seconds,
+        "cron_expr": item.cron_expr,
+        "delivery_mode": item.delivery_mode,
+        "max_triggers": item.max_triggers,
+        "cooldown_seconds": item.cooldown_seconds,
+    }
+    update_fields: list[str] = ["updated_at"]
+
+    if title is not None:
+        cleaned = title.strip()[:200]
+        if not cleaned:
+            raise BusinessError(
+                code=ResponseCode.VALIDATION_ERROR,
+                msg_key="validation_error",
+                status_code=400,
+                data={"detail": "title must not be empty"},
+            )
+        item.title = cleaned
+        update_fields.append("title")
+
+    if rule_config is not None:
+        item_kind = _normalize_trigger_kind(item.kind)
+        normalized = _validate_config_for_kind(item_kind, rule_config, policy)
+        normalized = _merge_masked_headers(normalized, item.rule_config or {})
+        item.rule_config = encrypt_rule_config(normalized)
+        item.delivery_mode = normalized["delivery"]["mode"]
+        update_fields.extend(["rule_config", "delivery_mode"])
+
+    new_max = item.max_triggers
+    if clear_max_triggers:
+        new_max = None
+    elif max_triggers is not None:
+        if (
+            isinstance(max_triggers, bool)
+            or not isinstance(max_triggers, int)
+            or max_triggers < 1
+        ):
+            raise BusinessError(
+                code=ResponseCode.VALIDATION_ERROR,
+                msg_key="validation_error",
+                status_code=400,
+                data={"detail": "max_triggers must be a positive integer"},
+            )
+        new_max = max_triggers
+    if new_max != item.max_triggers:
+        if (
+            item.status == BotTriggerStatus.ACTIVE
+            and not is_recurring_limit(item.max_triggers)
+            and is_recurring_limit(new_max)
+        ):
+            await ensure_recurring_bot_rule_quota(
+                user.id, max_active=policy.max_active_per_user
+            )
+        item.max_triggers = new_max
+        update_fields.append("max_triggers")
+
+    if cooldown_seconds is not None:
+        if (
+            isinstance(cooldown_seconds, bool)
+            or not isinstance(cooldown_seconds, int)
+            or cooldown_seconds < 0
+        ):
+            raise BusinessError(
+                code=ResponseCode.VALIDATION_ERROR,
+                msg_key="validation_error",
+                status_code=400,
+                data={"detail": "cooldown_seconds must be a non-negative integer"},
+            )
+        item.cooldown_seconds = cooldown_seconds
+        update_fields.append("cooldown_seconds")
+
+    schedule_changed = any(
+        val is not None
+        for val in (schedule_mode, interval_seconds, cron_expr, timezone)
+    )
+    if schedule_changed:
+        target_mode = schedule_mode if schedule_mode is not None else item.schedule_mode
+        target_interval = (
+            interval_seconds
+            if interval_seconds is not None
+            else (item.interval_seconds if target_mode == "interval" else None)
+        )
+        target_cron = (
+            cron_expr
+            if cron_expr is not None
+            else (item.cron_expr if target_mode == "cron" else None)
+        )
+        target_tz = timezone if timezone is not None else item.timezone
+        mode, eff_interval, eff_cron, eff_tz = _normalize_schedule(
+            schedule_mode=target_mode,
+            interval_seconds=target_interval,
+            cron_expr=target_cron,
+            timezone=target_tz,
+            min_interval_seconds=policy.min_interval_seconds,
+            default_interval_seconds=policy.default_interval_seconds,
+        )
+        item.schedule_mode = mode
+        item.interval_seconds = eff_interval
+        item.cron_expr = eff_cron
+        item.timezone = eff_tz
+        update_fields.extend(
+            ["schedule_mode", "interval_seconds", "cron_expr", "timezone"]
+        )
+        if item.status == BotTriggerStatus.ACTIVE:
+            item.next_run_at = _compute_next_run_at(
+                schedule_mode=mode,
+                interval_seconds=eff_interval,
+                cron_expr=eff_cron,
+                timezone=eff_tz,
+                base_time=now_utc(),
+            )
+            update_fields.append("next_run_at")
+
+    if clear_expires_at:
+        item.expires_at = None
+        update_fields.append("expires_at")
+    elif expires_at is not None:
+        exp_utc = _normalize_optional_utc(expires_at, item.timezone)
+        if exp_utc is not None and exp_utc <= now_utc():
+            raise BusinessError(
+                code=ResponseCode.VALIDATION_ERROR,
+                msg_key="validation_error",
+                status_code=400,
+                data={"detail": "expires_at must be in the future"},
+            )
+        item.expires_at = exp_utc
+        update_fields.append("expires_at")
+
+    await item.save(update_fields=sorted(set(update_fields)))
+    after = {
+        "title": item.title,
+        "schedule_mode": item.schedule_mode,
+        "interval_seconds": item.interval_seconds,
+        "cron_expr": item.cron_expr,
+        "delivery_mode": item.delivery_mode,
+        "max_triggers": item.max_triggers,
+        "cooldown_seconds": item.cooldown_seconds,
+    }
+    await AuditLogService.log(
+        user=user,
+        action="update_bot_trigger",
+        resource_type="bot_trigger",
+        resource_id=item.id,
+        resource_name=item.title,
+        operation="update",
+        status="success",
+        changes=AuditLogService.build_changes(before, after),
+    )
+    return item
+
+
+async def _transition_trigger_status(
+    *,
+    trigger_id: UUID,
+    user: User,
+    target_status: BotTriggerStatus,
+    action: str,
+) -> BotTrigger:
+    dialect = Tortoise.get_connection("default").capabilities.dialect
+    before: dict[str, Any] | None = None
+    async with in_transaction() as conn:
+        query = BotTrigger.filter(id=trigger_id, user_id=user.id).using_db(conn)
+        if dialect != "sqlite":
+            query = query.select_for_update()
+        item = await query.first()
+        if item is None:
+            raise BusinessError(
+                code=ResponseCode.NOT_FOUND,
+                msg_key="not_found",
+                status_code=404,
+            )
+        if item.status == target_status:
+            return item
+        if item.status in (BotTriggerStatus.CANCELLED, BotTriggerStatus.COMPLETED):
+            raise BusinessError(
+                code=ResponseCode.VALIDATION_ERROR,
+                msg_key="validation_error",
+                status_code=400,
+                data={"detail": f"Cannot transition trigger from {item.status.value}"},
+            )
+        before = {
+            "status": item.status.value,
+            "next_run_at": item.next_run_at.isoformat() if item.next_run_at else None,
+        }
+        item.status = target_status
+        if target_status == BotTriggerStatus.ACTIVE:
+            policy = await get_bot_trigger_policy()
+            if not policy.enabled:
+                raise BusinessError(
+                    code=ResponseCode.VALIDATION_ERROR,
+                    msg_key="validation_error",
+                    status_code=403,
+                    data={"detail": "Bot watch rules are disabled by system settings"},
+                )
+            if is_recurring_limit(item.max_triggers):
+                await ensure_recurring_bot_rule_quota(
+                    user.id, max_active=policy.max_active_per_user, conn=conn
+                )
+            item.consecutive_failures = 0
+            item.last_error = None
+            item.next_run_at = _compute_next_run_at(
+                schedule_mode=item.schedule_mode,
+                interval_seconds=item.interval_seconds,
+                cron_expr=item.cron_expr,
+                timezone=item.timezone,
+                base_time=now_utc(),
+            )
+        else:
+            item.next_run_at = None
+        await item.save(
+            using_db=conn,
+            update_fields=[
+                "status",
+                "next_run_at",
+                "consecutive_failures",
+                "last_error",
+                "updated_at",
+            ],
+        )
+
+    assert before is not None
+    after = {
+        "status": item.status.value,
+        "next_run_at": item.next_run_at.isoformat() if item.next_run_at else None,
+    }
+    await AuditLogService.log(
+        user=user,
+        action=action,
+        resource_type="bot_trigger",
+        resource_id=item.id,
+        resource_name=item.title,
+        operation="update",
+        status="success",
+        changes=AuditLogService.build_changes(before, after),
+    )
+    return item
+
+
+async def pause_bot_trigger(*, trigger_id: UUID, user: User) -> BotTrigger:
+    """Pause an active watch trigger owned by ``user``."""
+    return await _transition_trigger_status(
+        trigger_id=trigger_id,
+        user=user,
+        target_status=BotTriggerStatus.PAUSED,
+        action="pause_bot_trigger",
+    )
+
+
+async def resume_bot_trigger(*, trigger_id: UUID, user: User) -> BotTrigger:
+    """Resume a paused watch trigger owned by ``user``."""
+    return await _transition_trigger_status(
+        trigger_id=trigger_id,
+        user=user,
+        target_status=BotTriggerStatus.ACTIVE,
+        action="resume_bot_trigger",
+    )
+
+
+async def cancel_bot_trigger(*, trigger_id: UUID, user: User) -> BotTrigger:
+    """Cancel a watch trigger owned by ``user``."""
+    return await _transition_trigger_status(
+        trigger_id=trigger_id,
+        user=user,
+        target_status=BotTriggerStatus.CANCELLED,
+        action="cancel_bot_trigger",
+    )
+
+
+def _deterministic_event_id(trigger_id: UUID, tag: str) -> str:
+    return str(uuid5(NAMESPACE_URL, f"clouisle:bot_trigger:{trigger_id}:{tag}"))
+
+
+async def sweep_due_bot_triggers(
+    *,
+    limit: int | None = None,
+    concurrency: int | None = None,
+    now: datetime | None = None,
+) -> int:
+    """Claim due watch triggers, evaluate concurrently with bounded semaphore, and emit matched events."""
+    policy = await get_bot_trigger_policy()
+    if not policy.enabled:
+        return 0
+    effective_limit = policy.sweep_batch_size if limit is None else max(1, int(limit))
+    effective_concurrency = (
+        policy.sweep_concurrency if concurrency is None else max(1, int(concurrency))
+    )
+    current = (now or now_utc()).astimezone(UTC)
+    lease_until = current + timedelta(minutes=2)
+    dialect = Tortoise.get_connection("default").capabilities.dialect
+
+    claimed: list[BotTrigger] = []
+    async with in_transaction() as conn:
+        query = (
+            BotTrigger.filter(
+                status=BotTriggerStatus.ACTIVE,
+                next_run_at__lte=current,
+            )
+            .using_db(conn)
+            .order_by("next_run_at")
+            .limit(effective_limit)
+        )
+        if dialect != "sqlite":
+            query = query.select_for_update(skip_locked=True)
+        due_rows = list(await query)
+
+        for row in due_rows:
+            if row.expires_at is not None and row.expires_at <= current:
+                row.status = BotTriggerStatus.COMPLETED
+                row.next_run_at = None
+                row.last_status = "expired"
+                await row.save(
+                    using_db=conn,
+                    update_fields=[
+                        "status",
+                        "next_run_at",
+                        "last_status",
+                        "updated_at",
+                    ],
+                )
+                continue
+            updated = (
+                await BotTrigger.filter(
+                    id=row.id,
+                    status=BotTriggerStatus.ACTIVE,
+                    next_run_at=row.next_run_at,
+                )
+                .using_db(conn)
+                .update(next_run_at=lease_until)
+            )
+            if updated == 1:
+                claimed.append(row)
+
+    semaphore = asyncio.Semaphore(effective_concurrency)
+    script_semaphore = asyncio.Semaphore(
+        max(1, min(DEFAULT_SCRIPT_CONCURRENCY, effective_concurrency))
+    )
+
+    async def _process_one(row: BotTrigger) -> int:
+        is_script = _normalize_trigger_kind(row.kind) == BotTriggerKind.SCRIPT
+        async with semaphore:
+            if is_script:
+                async with script_semaphore:
+                    return await _evaluate_and_emit_claimed_trigger(
+                        row=row,
+                        current=current,
+                        lease_until=lease_until,
+                        policy=policy,
+                    )
+            return await _evaluate_and_emit_claimed_trigger(
+                row=row,
+                current=current,
+                lease_until=lease_until,
+                policy=policy,
+            )
+
+    if not claimed:
+        return 0
+    results = await asyncio.gather(*(_process_one(row) for row in claimed))
+    return sum(results)
+
+
+async def _evaluate_and_emit_claimed_trigger(
+    *,
+    row: BotTrigger,
+    current: datetime,
+    lease_until: datetime,
+    policy: BotTriggerPolicy | None = None,
+) -> int:
+    effective_policy = policy or await get_bot_trigger_policy()
+    if (
+        is_recurring_limit(row.max_triggers)
+        and effective_policy.inactive_pause_days > 0
+    ):
+        paused = await pause_user_recurring_bot_rules_if_inactive(
+            row.user_id,
+            current=current,
+            policy=effective_policy,
+        )
+        if paused:
+            return 0
+
+    pending_event: BotEvent | None = None
+    next_run_at = _compute_next_run_at(
+        schedule_mode=row.schedule_mode,
+        interval_seconds=row.interval_seconds,
+        cron_expr=row.cron_expr,
+        timezone=row.timezone,
+        base_time=current,
+    )
+    try:
+        if _normalize_trigger_kind(row.kind) == BotTriggerKind.SCRIPT:
+            if not effective_policy.scripts_enabled:
+                raise RuntimeError(
+                    "Script watch triggers are disabled by system settings"
+                )
+            evaluation = await execute_script_trigger(
+                row.rule_config or {},
+                row.state or {},
+                title=row.title,
+                trigger_id=row.id,
+                run_count=int(row.run_count or 0),
+                allow_network=effective_policy.script_allow_network,
+                default_timeout_seconds=effective_policy.script_timeout_seconds,
+                current=current,
+            )
+        else:
+            raw_json, raw_text = await fetch_rule_source(row.rule_config["source"])
+            extracted = extract_value(raw_json, raw_text, row.rule_config["extract"])
+            evaluation = evaluate_rule(
+                extracted,
+                row.state or {},
+                row.rule_config,
+                title=row.title,
+            )
+    except Exception as exc:
+        failures = int(row.consecutive_failures or 0) + 1
+        fail_threshold = int(
+            (row.rule_config.get("guard") or {}).get("fail_threshold", 3)
+        )
+        update_fields: dict[str, Any] = {
+            "last_run_at": current,
+            "last_status": "error",
+            "last_error": str(exc)[:500],
+            "run_count": int(row.run_count or 0) + 1,
+            "consecutive_failures": failures,
+            "updated_at": now_utc(),
+        }
+        if failures >= fail_threshold:
+            update_fields["status"] = BotTriggerStatus.PAUSED
+            update_fields["next_run_at"] = None
+            pending_event = BotEvent(
+                event_id=_deterministic_event_id(
+                    row.id, f"failed:{int(row.run_count or 0) + 1}"
+                ),
+                event_type=BotEventType.EXTERNAL_TRIGGER.value,
+                source=BotEventSource.TRIGGER.value,
+                user_id=row.user_id,
+                bot_conversation_id=row.bot_conversation_id,
+                idempotency_key=f"trigger:{row.id}:failed:{failures}",
+                payload={
+                    "kind": "trigger_failed",
+                    "trigger_id": str(row.id),
+                    "delivery_mode": "bot",
+                    "title": f"Watch paused: {row.title}",
+                    "content": (
+                        f"Rule '{row.title}' failed {failures} times in a row "
+                        f"and has been paused.\nLast error: {str(exc)[:300]}"
+                    ),
+                },
+            )
+        else:
+            backoff = min(300 * (2 ** (failures - 1)), MAX_FAILURE_BACKOFF_SECONDS)
+            update_fields["next_run_at"] = max(
+                next_run_at, current + timedelta(seconds=backoff)
+            )
+        updated = await BotTrigger.filter(
+            id=row.id,
+            status=BotTriggerStatus.ACTIVE,
+            next_run_at=lease_until,
+        ).update(**update_fields)
+        if updated != 1:
+            return 0
+    else:
+        next_run_count = int(row.run_count or 0) + 1
+        next_trigger_count = int(row.trigger_count or 0)
+        in_cooldown = (
+            evaluation.should_emit
+            and int(row.cooldown_seconds or 0) > 0
+            and row.last_triggered_at is not None
+            and (current - row.last_triggered_at).total_seconds()
+            < int(row.cooldown_seconds)
+        )
+        update_fields = {
+            "state": evaluation.next_state,
+            "last_run_at": current,
+            "last_error": None,
+            "run_count": next_run_count,
+            "consecutive_failures": 0,
+            "next_run_at": next_run_at,
+            "updated_at": now_utc(),
+        }
+        if evaluation.should_emit and not in_cooldown:
+            next_trigger_count += 1
+            update_fields["trigger_count"] = next_trigger_count
+            update_fields["last_triggered_at"] = current
+            update_fields["last_status"] = "triggered"
+            if row.max_triggers is not None and next_trigger_count >= int(
+                row.max_triggers
+            ):
+                update_fields["status"] = BotTriggerStatus.COMPLETED
+                update_fields["next_run_at"] = None
+            pending_event = BotEvent(
+                event_id=_deterministic_event_id(
+                    row.id, f"matched:{next_trigger_count}"
+                ),
+                event_type=BotEventType.EXTERNAL_TRIGGER.value,
+                source=BotEventSource.TRIGGER.value,
+                user_id=row.user_id,
+                bot_conversation_id=row.bot_conversation_id,
+                idempotency_key=f"trigger:{row.id}:{next_trigger_count}",
+                payload={
+                    "kind": "trigger_matched",
+                    "trigger_id": str(row.id),
+                    "delivery_mode": row.delivery_mode,
+                    "title": evaluation.summary_title,
+                    "content": evaluation.summary_body,
+                    "instruction": (row.rule_config.get("delivery") or {}).get(
+                        "instruction"
+                    ),
+                    "diff": evaluation.diff,
+                },
+            )
+        elif in_cooldown:
+            update_fields["last_status"] = "cooldown"
+        elif evaluation.is_baseline:
+            update_fields["last_status"] = "baseline"
+        else:
+            update_fields["last_status"] = "unchanged"
+
+        updated = await BotTrigger.filter(
+            id=row.id,
+            status=BotTriggerStatus.ACTIVE,
+            next_run_at=lease_until,
+        ).update(**update_fields)
+        if updated != 1:
+            return 0
+
+    if pending_event is not None:
+        try:
+            await emit_bot_event(pending_event)
+        except Exception:
+            logger.warning(
+                "Failed enqueueing BotTrigger event %s",
+                pending_event.event_id,
+                exc_info=True,
+            )
+            return 0
+        return 1
+    return 0
+
+
+async def is_user_active_since(
+    user_id: UUID,
+    cutoff: datetime,
+    *,
+    latest_rule_created_at: datetime | None = None,
+) -> bool:
+    """Return True if the user sent a Bot message (or created a rule) since ``cutoff``.
+
+    Uses a single targeted lookup on the user's personal Bot conversation so
+    offline inactivity sweeps stay minimal and cheap.
+    """
+    from app.models.agent import Message, MessageRole
+
+    if latest_rule_created_at is not None and latest_rule_created_at >= cutoff:
+        return True
+
+    return await Message.filter(
+        conversation__user_id=user_id,
+        conversation__agent__is_colsland_bot=True,
+        conversation__is_internal_worker=False,
+        role=MessageRole.USER,
+        created_at__gte=cutoff,
+    ).exists()
+
+
+def _parse_iso_dt(raw: Any) -> datetime | None:
+    if not isinstance(raw, str) or not raw.strip():
+        return None
+    try:
+        dt = datetime.fromisoformat(raw.strip())
+    except ValueError:
+        return None
+    return dt if dt.tzinfo is not None else dt.replace(tzinfo=UTC)
+
+
+async def _clear_inactive_warning_markers(
+    trigger_rows: list[dict[str, Any]],
+    schedule_rows: list[dict[str, Any]],
+) -> None:
+    for row in trigger_rows:
+        st = dict(row.get("state") or {})
+        if _WARNED_STATE_KEY in st:
+            st.pop(_WARNED_STATE_KEY, None)
+            await BotTrigger.filter(id=row["id"]).update(state=st)
+    for row in schedule_rows:
+        pl = dict(row.get("payload") or {})
+        if _WARNED_PAYLOAD_KEY in pl:
+            pl.pop(_WARNED_PAYLOAD_KEY, None)
+            await BotScheduledEvent.filter(id=row["id"]).update(payload=pl)
+
+
+async def pause_user_recurring_bot_rules_if_inactive(
+    user_id: UUID,
+    *,
+    current: datetime | None = None,
+    policy: BotTriggerPolicy | None = None,
+) -> bool:
+    """Lazily check one user's Bot activity with optional pre-pause grace period.
+
+    Returns ``True`` only when the user's active recurring watch rules & cron
+    schedules have actually been paused. When ``inactive_grace_hours > 0``, the
+    first inactive hit sends a warning via ``emit_bot_event`` and waits for the
+    grace window; any Bot message from the user clears the warning automatically.
+    """
+    from app.models.bot_scheduled_event import BotScheduledDelivery
+
+    effective_policy = policy or await get_bot_trigger_policy()
+    if not effective_policy.enabled or effective_policy.inactive_pause_days <= 0:
+        return False
+
+    now_ts = (current or now_utc()).astimezone(UTC)
+    cutoff = now_ts - timedelta(days=effective_policy.inactive_pause_days)
+
+    trigger_rows = list(
+        await BotTrigger.filter(user_id=user_id, status=BotTriggerStatus.ACTIVE)
+        .filter(Q(max_triggers__isnull=True) | Q(max_triggers__gt=1))
+        .values("id", "bot_conversation_id", "title", "created_at", "state")
+    )
+    schedule_rows = list(
+        await BotScheduledEvent.filter(
+            user_id=user_id,
+            status=BotScheduledEventStatus.ACTIVE,
+            schedule_kind=BotScheduleKind.CRON,
+        )
+        .filter(Q(max_runs__isnull=True) | Q(max_runs__gt=1))
+        .values("id", "bot_conversation_id", "title", "created_at", "payload")
+    )
+    if not trigger_rows and not schedule_rows:
+        return False
+
+    created_dates = [
+        r["created_at"]
+        for r in (*trigger_rows, *schedule_rows)
+        if r.get("created_at") is not None
+    ]
+    latest_created = max(created_dates) if created_dates else None
+    if await is_user_active_since(
+        user_id, cutoff, latest_rule_created_at=latest_created
+    ):
+        await _clear_inactive_warning_markers(trigger_rows, schedule_rows)
+        return False
+
+    t_ids = [r["id"] for r in trigger_rows]
+    s_ids = [r["id"] for r in schedule_rows]
+    t_titles = [str(r["title"]) for r in trigger_rows]
+    s_titles = [str(r["title"]) for r in schedule_rows]
+    target_conv_id = (
+        trigger_rows[0]["bot_conversation_id"]
+        if trigger_rows
+        else schedule_rows[0]["bot_conversation_id"]
+    )
+
+    grace_hours = int(effective_policy.inactive_grace_hours or 0)
+    if grace_hours > 0:
+        warned_times = [
+            dt
+            for r in trigger_rows
+            if (dt := _parse_iso_dt((r.get("state") or {}).get(_WARNED_STATE_KEY)))
+            is not None
+        ] + [
+            dt
+            for r in schedule_rows
+            if (dt := _parse_iso_dt((r.get("payload") or {}).get(_WARNED_PAYLOAD_KEY)))
+            is not None
+        ]
+        if not warned_times:
+            warn_iso = now_ts.isoformat()
+            for r in trigger_rows:
+                st = dict(r.get("state") or {})
+                st[_WARNED_STATE_KEY] = warn_iso
+                await BotTrigger.filter(id=r["id"]).update(state=st)
+            for r in schedule_rows:
+                pl = dict(r.get("payload") or {})
+                pl[_WARNED_PAYLOAD_KEY] = warn_iso
+                await BotScheduledEvent.filter(id=r["id"]).update(payload=pl)
+            warn_lines = [
+                f"No assistant messages for {effective_policy.inactive_pause_days}+ days. "
+                f"These recurring rules will be paused in {grace_hours} hour(s) unless you reply:"
+            ]
+            if t_titles:
+                warn_lines.append("Watch rules: " + ", ".join(t_titles))
+            if s_titles:
+                warn_lines.append("Recurring tasks: " + ", ".join(s_titles))
+            warn_event = BotEvent(
+                event_id=_deterministic_event_id(
+                    user_id, f"inactive_warn:{now_ts.date().isoformat()}"
+                ),
+                event_type=BotEventType.EXTERNAL_TRIGGER.value,
+                source=BotEventSource.TRIGGER.value,
+                user_id=user_id,
+                bot_conversation_id=target_conv_id,
+                idempotency_key=f"inactive_warn:{user_id}:{now_ts.date().isoformat()}",
+                payload={
+                    "kind": "inactive_warning",
+                    "delivery_mode": "bot",
+                    "title": "Recurring rules will pause soon",
+                    "content": "\n".join(warn_lines),
+                },
+            )
+            try:
+                await emit_bot_event(warn_event)
+            except Exception:
+                logger.warning(
+                    "Failed enqueueing inactive warning for user %s",
+                    user_id,
+                    exc_info=True,
+                )
+            return False
+
+        earliest_warn = min(warned_times)
+        if (now_ts - earliest_warn) < timedelta(hours=grace_hours):
+            return False
+
+    async with in_transaction() as conn:
+        t_updated = 0
+        s_updated = 0
+        if t_ids:
+            t_updated = (
+                await BotTrigger.filter(id__in=t_ids, status=BotTriggerStatus.ACTIVE)
+                .using_db(conn)
+                .update(
+                    status=BotTriggerStatus.PAUSED,
+                    next_run_at=None,
+                    last_status="inactive_paused",
+                    updated_at=now_ts,
+                )
+            )
+        if s_ids:
+            s_updated = (
+                await BotScheduledEvent.filter(
+                    id__in=s_ids, status=BotScheduledEventStatus.ACTIVE
+                )
+                .using_db(conn)
+                .update(
+                    status=BotScheduledEventStatus.PAUSED,
+                    next_run_at=None,
+                    updated_at=now_ts,
+                )
+            )
+            await (
+                BotScheduledDelivery.filter(schedule_id__in=s_ids)
+                .using_db(conn)
+                .delete()
+            )
+
+    if t_updated == 0 and s_updated == 0:
+        return True
+
+    await _clear_inactive_warning_markers(trigger_rows, schedule_rows)
+
+    summary_lines = [
+        f"Inactive for {effective_policy.inactive_pause_days}+ days; paused to avoid idle background runs."
+    ]
+    if t_titles:
+        summary_lines.append("Paused watch rules: " + ", ".join(t_titles))
+    if s_titles:
+        summary_lines.append("Paused recurring tasks: " + ", ".join(s_titles))
+    summary = "\n".join(summary_lines)
+
+    owner = await User.get_or_none(id=user_id)
+    if owner is not None:
+        await AuditLogService.log(
+            user=owner,
+            action="auto_pause_inactive_bot_rules",
+            resource_type="bot_trigger",
+            resource_id=user_id,
+            resource_name="inactive_cleanup",
+            operation="update",
+            status="success",
+            metadata={
+                "inactive_pause_days": effective_policy.inactive_pause_days,
+                "inactive_grace_hours": grace_hours,
+                "triggers_paused": t_updated,
+                "schedules_paused": s_updated,
+            },
+        )
+
+    event = BotEvent(
+        event_id=_deterministic_event_id(
+            user_id, f"inactive:{now_ts.date().isoformat()}:{t_updated}:{s_updated}"
+        ),
+        event_type=BotEventType.EXTERNAL_TRIGGER.value,
+        source=BotEventSource.TRIGGER.value,
+        user_id=user_id,
+        bot_conversation_id=target_conv_id,
+        idempotency_key=f"inactive:{user_id}:{now_ts.date().isoformat()}",
+        payload={
+            "kind": "inactive_auto_paused",
+            "delivery_mode": "bot",
+            "title": "Recurring rules paused due to inactivity",
+            "content": summary,
+        },
+    )
+    try:
+        await emit_bot_event(event)
+    except Exception:
+        logger.warning(
+            "Failed enqueueing inactive auto-pause notice for user %s",
+            user_id,
+            exc_info=True,
+        )
+    return True
+
+
+__all__ = [
+    "BotTriggerPolicy",
+    "DEFAULT_INACTIVE_GRACE_HOURS",
+    "DEFAULT_INACTIVE_PAUSE_DAYS",
+    "DEFAULT_INTERVAL_SECONDS",
+    "DEFAULT_SWEEP_CONCURRENCY",
+    "MAX_ACTIVE_PER_USER",
+    "MAX_INTERVAL_SECONDS",
+    "MIN_INTERVAL_SECONDS",
+    "cancel_bot_trigger",
+    "count_active_recurring_bot_rules",
+    "create_bot_trigger",
+    "dry_run_bot_trigger_rule",
+    "ensure_recurring_bot_rule_quota",
+    "get_bot_trigger_policy",
+    "is_recurring_limit",
+    "is_user_active_since",
+    "list_bot_triggers",
+    "pause_bot_trigger",
+    "pause_user_recurring_bot_rules_if_inactive",
+    "resume_bot_trigger",
+    "serialize_bot_trigger",
+    "sweep_due_bot_triggers",
+    "update_bot_trigger",
+]

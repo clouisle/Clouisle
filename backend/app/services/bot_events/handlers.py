@@ -131,11 +131,100 @@ async def _handle_proactive_task(event: BotEvent) -> dict[str, Any]:
 
 
 async def _handle_external_trigger(event: BotEvent) -> dict[str, Any]:
-    """Default extension hook for future MCP, calendar, or webhook triggers."""
+    """Handle deterministic rule triggers or leave custom sources as extension hooks."""
+    if event.source != BotEventSource.TRIGGER.value:
+        return {
+            "outcome": "ignored",
+            "reason": "no_custom_trigger_handler",
+            "source": event.source,
+        }
+
+    from app.models.user import User
+
+    if event.user_id is None or event.bot_conversation_id is None:
+        return {"outcome": "skipped", "reason": "incomplete_trigger_payload"}
+    user = await User.get_or_none(id=event.user_id)
+    if user is None or not user.is_active:
+        return {"outcome": "skipped", "reason": "user_unavailable"}
+
+    delivery_mode = str(event.payload.get("delivery_mode") or "bot")
+    title = str(event.payload.get("title") or "Watch update").strip()[:200]
+    content = str(event.payload.get("content") or "").strip()
+    kind = str(event.payload.get("kind") or "trigger_matched")
+
+    if delivery_mode == "agent" and kind not in {
+        "trigger_failed",
+        "inactive_warning",
+        "inactive_auto_paused",
+    }:
+        import json
+
+        from app.services.bot_activity import dispatch_bot_activity
+
+        instruction_head = str(event.payload.get("instruction") or "").strip()
+        diff_json = json.dumps(event.payload.get("diff") or {}, ensure_ascii=False)
+        full_instruction = (
+            f"{instruction_head}\n\n"
+            f"Rule: {title}\n"
+            f"Summary:\n{content}\n\n"
+            f"Structured diff:\n{diff_json}"
+        ).strip()
+        activity = await dispatch_bot_activity(
+            user=user,
+            bot_conversation_id=event.bot_conversation_id,
+            title=title,
+            instruction=full_instruction[:8000],
+            target_type="default_worker",
+            idempotency_key=event.idempotency_key,
+        )
+        return {"outcome": "dispatched", "activity_id": str(activity.id)}
+
+    if not content:
+        return {"outcome": "skipped", "reason": "empty_trigger_content"}
+
+    from app.services.bot_activity import (
+        BotTimelineInjector,
+        synthesize_coordinator_trigger_reply,
+    )
+
+    model_used: str | None = None
+    token_usage: dict[str, int] | None = None
+    duration_ms: int | None = None
+    final_content = content
+
+    if delivery_mode == "bot":
+        raw_diff = event.payload.get("diff")
+        (
+            final_content,
+            model_used,
+            token_usage,
+            duration_ms,
+        ) = await synthesize_coordinator_trigger_reply(
+            user_id=event.user_id,
+            bot_conversation_id=event.bot_conversation_id,
+            title=title,
+            summary=content,
+            diff=raw_diff if isinstance(raw_diff, dict) else None,
+            instruction=(str(event.payload.get("instruction") or "").strip() or None),
+            kind=kind,
+        )
+
+    msg = await BotTimelineInjector.inject_message(
+        bot_conversation_id=event.bot_conversation_id,
+        user_id=event.user_id,
+        content=final_content,
+        origin="proactive",
+        message_id=UUID(event.event_id),
+        model_used=model_used,
+        token_usage=token_usage,
+        duration_ms=duration_ms,
+        notify_title=title,
+        notify_content=final_content[:200],
+    )
     return {
-        "outcome": "ignored",
-        "reason": "no_custom_trigger_handler",
-        "source": event.source,
+        "outcome": "delivered",
+        "message_id": str(msg.id),
+        "delivery_mode": delivery_mode,
     }
 
 

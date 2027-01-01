@@ -31,6 +31,7 @@ class BotEventSource(str, Enum):
 
     ACTIVITY = "activity"
     SCHEDULER = "scheduler"
+    TRIGGER = "trigger"
     EXTERNAL = "external"
     SYSTEM = "system"
 

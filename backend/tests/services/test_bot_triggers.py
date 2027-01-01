@@ -1,0 +1,1753 @@
+"""Unit and integration tests for durable Colsland Bot watch triggers."""
+
+from __future__ import annotations
+
+import json
+from datetime import UTC, datetime, timedelta
+from unittest.mock import AsyncMock, patch
+from uuid import uuid4
+
+import pytest
+from tortoise import Tortoise
+
+from app.core.bot_activity_migration import init_bot_activity_schema
+from app.models.agent import Agent, AgentStatus, Conversation, Message
+from app.models.bot_trigger import BotTrigger, BotTriggerStatus
+from app.models.user import User
+from app.schemas.response import BusinessError
+from app.services import bot_triggers as svc
+from app.services.bot_events import (
+    BotEvent,
+    BotEventSource,
+    BotEventType,
+    dispatch_bot_event,
+)
+from app.services.colsland_bot_coordinator_tools import (
+    COORDINATOR_CANCEL_TRIGGER_TOOL,
+    COORDINATOR_CREATE_TRIGGER_TOOL,
+    COORDINATOR_LIST_TRIGGERS_TOOL,
+    execute_coordinator_tool,
+    get_coordinator_tool_display_names,
+    is_colsland_bot_coordinator_tool,
+)
+
+
+async def _init_db() -> None:
+    await Tortoise.init(
+        db_url="sqlite://:memory:",
+        modules={"models": ["app.models"]},
+    )
+    await Tortoise.generate_schemas()
+
+
+async def _create_fixture():
+    user = await User.create(
+        id=uuid4(),
+        username=f"user-{uuid4().hex[:8]}",
+        email=f"{uuid4().hex[:8]}@example.com",
+        hashed_password="x",
+        is_active=True,
+    )
+    agent = await Agent.create(
+        id=uuid4(),
+        name="Personal Bot",
+        status=AgentStatus.PUBLISHED,
+        is_colsland_bot=True,
+    )
+    conv = await Conversation.create(
+        id=uuid4(),
+        agent=agent,
+        user=user,
+        title="Bot Chat",
+        is_internal_worker=False,
+    )
+    return user, agent, conv
+
+
+def _price_rule(*, delivery_mode: str = "template", instruction: str | None = None):
+    delivery: dict = {"mode": delivery_mode}
+    if instruction:
+        delivery["instruction"] = instruction
+    return {
+        "source": {
+            "url": "https://api.example.com/item",
+            "headers": {"Authorization": "Bearer top-secret"},
+        },
+        "extract": {"mode": "json_path", "path": "price"},
+        "condition": {"type": "changed"},
+        "delivery": delivery,
+    }
+
+
+@pytest.mark.anyio
+async def test_migration_creates_bot_triggers_table_idempotently():
+    await _init_db()
+    try:
+        conn = Tortoise.get_connection("default")
+        await conn.execute_query("DROP TABLE IF EXISTS bot_triggers")
+        await init_bot_activity_schema()
+        await init_bot_activity_schema()
+        _, rows = await conn.execute_query(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name='bot_triggers'"
+        )
+        assert len(rows) == 1
+    finally:
+        await Tortoise.close_connections()
+
+
+@pytest.mark.anyio
+async def test_create_dry_run_list_pause_resume_cancel_and_validation():
+    await _init_db()
+    try:
+        user, _agent, conv = await _create_fixture()
+        other_user, _, _ = await _create_fixture()
+
+        with patch(
+            "app.services.bot_triggers.fetch_rule_source",
+            new=AsyncMock(return_value=({"price": 199}, '{"price":199}')),
+        ):
+            preview = await svc.dry_run_bot_trigger_rule(
+                title="GPU Price",
+                rule_config=_price_rule(),
+            )
+            assert preview["ok"] is True
+            assert preview["is_baseline"] is True
+            assert preview["would_emit"] is False
+            assert preview["extracted_preview"] == 199
+
+            trigger = await svc.create_bot_trigger(
+                user=user,
+                bot_conversation_id=conv.id,
+                title="GPU Price",
+                rule_config=_price_rule(),
+                interval_seconds=900,
+                cooldown_seconds=60,
+                max_triggers=2,
+                idempotency_key="gpu-watch",
+                dry_run=True,
+            )
+            assert trigger.last_status == "baseline"
+            assert trigger.state == {"initialized": True, "value": 199}
+
+            # Idempotent create returns existing row
+            same = await svc.create_bot_trigger(
+                user=user,
+                bot_conversation_id=conv.id,
+                title="GPU Price Duplicate",
+                rule_config=_price_rule(),
+                idempotency_key="gpu-watch",
+                dry_run=False,
+            )
+            assert same.id == trigger.id
+
+        # Serialized output masks sensitive headers
+        serialized = svc.serialize_bot_trigger(trigger)
+        assert serialized["rule_config"]["source"]["headers"]["Authorization"] == "***"
+
+        # Cron mode create without dry-run
+        cron_trigger = await svc.create_bot_trigger(
+            user=user,
+            bot_conversation_id=conv.id,
+            title="Daily Hot",
+            rule_config=_price_rule(),
+            schedule_mode="cron",
+            cron_expr="0 9 * * *",
+            timezone="UTC",
+            dry_run=False,
+        )
+        assert cron_trigger.schedule_mode == "cron"
+        assert cron_trigger.interval_seconds is None
+
+        # Multi-tenant isolation
+        assert await svc.list_bot_triggers(user_id=other_user.id) == []
+        assert (
+            len(
+                await svc.list_bot_triggers(
+                    user_id=user.id, bot_conversation_id=conv.id
+                )
+            )
+            == 2
+        )
+
+        with pytest.raises(BusinessError):
+            await svc.pause_bot_trigger(trigger_id=trigger.id, user=other_user)
+
+        paused = await svc.pause_bot_trigger(trigger_id=trigger.id, user=user)
+        assert paused.status == BotTriggerStatus.PAUSED
+        assert paused.next_run_at is None
+        # Idempotent pause
+        assert (
+            await svc.pause_bot_trigger(trigger_id=trigger.id, user=user)
+        ).status == BotTriggerStatus.PAUSED
+
+        resumed = await svc.resume_bot_trigger(trigger_id=trigger.id, user=user)
+        assert resumed.status == BotTriggerStatus.ACTIVE
+        assert resumed.next_run_at is not None
+
+        cancelled = await svc.cancel_bot_trigger(trigger_id=trigger.id, user=user)
+        assert cancelled.status == BotTriggerStatus.CANCELLED
+        assert cancelled.next_run_at is None
+
+        # Cannot resume after cancel
+        with pytest.raises(BusinessError):
+            await svc.resume_bot_trigger(trigger_id=trigger.id, user=user)
+
+        # Inactive excluded by default, included when requested
+        assert len(await svc.list_bot_triggers(user_id=user.id)) == 1
+        assert (
+            len(await svc.list_bot_triggers(user_id=user.id, include_inactive=True))
+            == 2
+        )
+
+        # Validation errors
+        for kwargs in [
+            {"title": "   ", "rule_config": _price_rule()},
+            {"title": "T", "rule_config": _price_rule(), "schedule_mode": "weekly"},
+            {"title": "T", "rule_config": _price_rule(), "interval_seconds": 300},
+            {
+                "title": "T",
+                "rule_config": _price_rule(),
+                "schedule_mode": "cron",
+                "cron_expr": "* * * * *",
+            },
+            {
+                "title": "T",
+                "rule_config": _price_rule(),
+                "schedule_mode": "cron",
+                "cron_expr": "*/5 * * * *",
+            },
+            {
+                "title": "T",
+                "rule_config": _price_rule(),
+                "schedule_mode": "cron",
+                "cron_expr": "",
+            },
+            {"title": "T", "rule_config": _price_rule(), "max_triggers": 0},
+            {"title": "T", "rule_config": _price_rule(), "cooldown_seconds": -1},
+            {
+                "title": "T",
+                "rule_config": _price_rule(),
+                "expires_at": (datetime.now(UTC) - timedelta(hours=1)).isoformat(),
+            },
+            {
+                "title": "T",
+                "rule_config": _price_rule(),
+                "expires_at": "not-a-date",
+            },
+        ]:
+            with pytest.raises(BusinessError):
+                await svc.create_bot_trigger(
+                    user=user, bot_conversation_id=conv.id, dry_run=False, **kwargs
+                )
+
+        # Dry-run failure surfaces as BusinessError
+        with (
+            patch(
+                "app.services.bot_triggers.fetch_rule_source",
+                new=AsyncMock(side_effect=RuntimeError("boom")),
+            ),
+            pytest.raises(BusinessError),
+        ):
+            await svc.create_bot_trigger(
+                user=user,
+                bot_conversation_id=conv.id,
+                title="Fail",
+                rule_config=_price_rule(),
+                dry_run=True,
+            )
+
+        # Non-owned conversation rejected
+        with pytest.raises(BusinessError):
+            await svc.create_bot_trigger(
+                user=other_user,
+                bot_conversation_id=conv.id,
+                title="IDOR",
+                rule_config=_price_rule(),
+                dry_run=False,
+            )
+    finally:
+        await Tortoise.close_connections()
+
+
+@pytest.mark.anyio
+async def test_sweep_zero_llm_unchanged_triggered_cooldown_max_and_expiry():
+    await _init_db()
+    try:
+        user, _agent, conv = await _create_fixture()
+        now = datetime.now(UTC)
+
+        with patch(
+            "app.services.bot_triggers.fetch_rule_source",
+            new=AsyncMock(return_value=({"price": 100}, "")),
+        ):
+            trigger = await svc.create_bot_trigger(
+                user=user,
+                bot_conversation_id=conv.id,
+                title="Item Price",
+                rule_config=_price_rule(),
+                interval_seconds=900,
+                cooldown_seconds=120,
+                max_triggers=2,
+                dry_run=True,
+            )
+
+        # Make due: unchanged value emits nothing (0 messages)
+        await BotTrigger.filter(id=trigger.id).update(
+            next_run_at=now - timedelta(seconds=1)
+        )
+        with patch(
+            "app.services.bot_triggers.fetch_rule_source",
+            new=AsyncMock(return_value=({"price": 100}, "")),
+        ):
+            assert await svc.sweep_due_bot_triggers(now=now) == 0
+        t = await BotTrigger.get(id=trigger.id)
+        assert t.last_status == "unchanged"
+        assert await Message.filter(conversation_id=conv.id).count() == 0
+
+        # Price drops to 90 -> emits proactive message directly (0 LLM)
+        await BotTrigger.filter(id=trigger.id).update(next_run_at=now)
+        with patch(
+            "app.services.bot_triggers.fetch_rule_source",
+            new=AsyncMock(return_value=({"price": 90}, "")),
+        ):
+            assert await svc.sweep_due_bot_triggers(now=now + timedelta(seconds=5)) == 1
+        msgs = await Message.filter(conversation_id=conv.id).all()
+        assert len(msgs) == 1
+        assert msgs[0].origin == "proactive"
+        assert "100 -> 90" in msgs[0].content
+
+        # Change again inside cooldown -> suppressed
+        await BotTrigger.filter(id=trigger.id).update(next_run_at=now)
+        with patch(
+            "app.services.bot_triggers.fetch_rule_source",
+            new=AsyncMock(return_value=({"price": 80}, "")),
+        ):
+            assert (
+                await svc.sweep_due_bot_triggers(now=now + timedelta(seconds=30)) == 0
+            )
+        assert (await BotTrigger.get(id=trigger.id)).last_status == "cooldown"
+
+        # Change after cooldown -> 2nd trigger hits max_triggers and completes
+        await BotTrigger.filter(id=trigger.id).update(next_run_at=now)
+        with patch(
+            "app.services.bot_triggers.fetch_rule_source",
+            new=AsyncMock(return_value=({"price": 70}, "")),
+        ):
+            assert (
+                await svc.sweep_due_bot_triggers(now=now + timedelta(seconds=200)) == 1
+            )
+        t = await BotTrigger.get(id=trigger.id)
+        assert t.status == BotTriggerStatus.COMPLETED
+        assert t.next_run_at is None
+        assert t.trigger_count == 2
+
+        # Expired trigger completes without fetching
+        expired = await svc.create_bot_trigger(
+            user=user,
+            bot_conversation_id=conv.id,
+            title="Expired Watch",
+            rule_config=_price_rule(),
+            expires_at=now + timedelta(hours=1),
+            dry_run=False,
+        )
+        await BotTrigger.filter(id=expired.id).update(next_run_at=now)
+        assert await svc.sweep_due_bot_triggers(now=now + timedelta(hours=2)) == 0
+        exp_after = await BotTrigger.get(id=expired.id)
+        assert exp_after.status == BotTriggerStatus.COMPLETED
+        assert exp_after.last_status == "expired"
+    finally:
+        await Tortoise.close_connections()
+
+
+@pytest.mark.anyio
+async def test_sweep_consecutive_failures_auto_pauses_and_alerts():
+    await _init_db()
+    try:
+        user, _agent, conv = await _create_fixture()
+        now = datetime.now(UTC)
+        cfg = _price_rule()
+        cfg["guard"] = {"fail_threshold": 2}
+        trigger = await svc.create_bot_trigger(
+            user=user,
+            bot_conversation_id=conv.id,
+            title="Broken API",
+            rule_config=cfg,
+            interval_seconds=900,
+            dry_run=False,
+        )
+
+        # First failure backs off and stays active
+        await BotTrigger.filter(id=trigger.id).update(next_run_at=now)
+        with patch(
+            "app.services.bot_triggers.fetch_rule_source",
+            new=AsyncMock(side_effect=RuntimeError("HTTP 500")),
+        ):
+            assert await svc.sweep_due_bot_triggers(now=now) == 0
+        t1 = await BotTrigger.get(id=trigger.id)
+        assert t1.status == BotTriggerStatus.ACTIVE
+        assert t1.consecutive_failures == 1
+
+        # Failure alert routes through bot mode (with fallback content when LLM unavailable)
+        await BotTrigger.filter(id=trigger.id).update(next_run_at=now)
+        with (
+            patch(
+                "app.services.bot_triggers.fetch_rule_source",
+                new=AsyncMock(side_effect=RuntimeError("HTTP 500")),
+            ),
+            patch(
+                "app.services.bot_activity.synthesize_coordinator_trigger_reply",
+                new=AsyncMock(
+                    return_value=(
+                        "你的监控规则「Broken API」连续失败 2 次，我已经先帮你暂停了。",
+                        "test-model",
+                        {"prompt": 50, "completion": 20},
+                        120,
+                    )
+                ),
+            ) as mock_synth,
+        ):
+            assert await svc.sweep_due_bot_triggers(now=now + timedelta(minutes=1)) == 1
+        t2 = await BotTrigger.get(id=trigger.id)
+        assert t2.status == BotTriggerStatus.PAUSED
+        assert t2.next_run_at is None
+        msgs = await Message.filter(conversation_id=conv.id).all()
+        assert len(msgs) == 1
+        assert "我已经先帮你暂停了" in msgs[0].content
+        assert mock_synth.await_args.kwargs["kind"] == "trigger_failed"
+    finally:
+        await Tortoise.close_connections()
+
+
+@pytest.mark.anyio
+async def test_external_trigger_handler_agent_mode_and_guard_cases():
+    await _init_db()
+    try:
+        user, _agent, conv = await _create_fixture()
+
+        # Non-trigger source keeps default ignored behavior
+        ignored = await dispatch_bot_event(
+            BotEvent(
+                event_type=BotEventType.EXTERNAL_TRIGGER, source=BotEventSource.EXTERNAL
+            )
+        )
+        assert ignored.outcome == "ignored"
+
+        # Incomplete payload skipped
+        skipped = await dispatch_bot_event(
+            BotEvent(
+                event_type=BotEventType.EXTERNAL_TRIGGER, source=BotEventSource.TRIGGER
+            )
+        )
+        assert skipped.outcome == "skipped"
+
+        # Empty template content skipped
+        empty = await dispatch_bot_event(
+            BotEvent(
+                event_type=BotEventType.EXTERNAL_TRIGGER,
+                source=BotEventSource.TRIGGER,
+                user_id=user.id,
+                bot_conversation_id=conv.id,
+                payload={"delivery_mode": "template", "content": ""},
+            )
+        )
+        assert empty.outcome == "skipped"
+
+        # Agent delivery mode dispatches BotActivity with structured diff
+        fake_activity = type("Act", (), {"id": uuid4()})()
+        with patch(
+            "app.services.bot_activity.dispatch_bot_activity",
+            new=AsyncMock(return_value=fake_activity),
+        ) as mock_dispatch:
+            res = await dispatch_bot_event(
+                BotEvent(
+                    event_type=BotEventType.EXTERNAL_TRIGGER,
+                    source=BotEventSource.TRIGGER,
+                    user_id=user.id,
+                    bot_conversation_id=conv.id,
+                    idempotency_key="trigger:1:1",
+                    payload={
+                        "kind": "trigger_matched",
+                        "delivery_mode": "agent",
+                        "title": "Model Change",
+                        "content": "Added (1): acme/x",
+                        "instruction": "Compare against my config",
+                        "diff": {"added": ["acme/x"]},
+                    },
+                )
+            )
+        assert res.outcome == "dispatched"
+        assert res.detail["activity_id"] == str(fake_activity.id)
+        assert "acme/x" in mock_dispatch.await_args.kwargs["instruction"]
+
+        # Bot delivery mode hands fired event to coordinator Bot synthesis
+        with patch(
+            "app.services.bot_activity.synthesize_coordinator_trigger_reply",
+            new=AsyncMock(
+                return_value=(
+                    "检测到新模型 acme/x 上线了。",
+                    "gpt-test",
+                    {"prompt": 40, "completion": 15},
+                    95,
+                )
+            ),
+        ) as mock_synth:
+            bot_res = await dispatch_bot_event(
+                BotEvent(
+                    event_type=BotEventType.EXTERNAL_TRIGGER,
+                    source=BotEventSource.TRIGGER,
+                    user_id=user.id,
+                    bot_conversation_id=conv.id,
+                    payload={
+                        "kind": "trigger_matched",
+                        "delivery_mode": "bot",
+                        "title": "Model Change",
+                        "content": "Added (1): acme/x",
+                        "diff": {"added": ["acme/x"]},
+                    },
+                )
+            )
+        assert bot_res.outcome == "delivered"
+        assert bot_res.detail["delivery_mode"] == "bot"
+        assert mock_synth.await_args.kwargs["title"] == "Model Change"
+        bot_msg = await Message.get(id=bot_res.detail["message_id"])
+        assert bot_msg.origin == "proactive"
+        assert bot_msg.content == "检测到新模型 acme/x 上线了。"
+        assert bot_msg.model_used == "gpt-test"
+    finally:
+        await Tortoise.close_connections()
+
+
+@pytest.mark.anyio
+async def test_coordinator_watch_rule_tools():
+    await _init_db()
+    try:
+        user, _agent, conv = await _create_fixture()
+        assert is_colsland_bot_coordinator_tool(COORDINATOR_CREATE_TRIGGER_TOOL)
+        assert COORDINATOR_CREATE_TRIGGER_TOOL in get_coordinator_tool_display_names(
+            "zh"
+        )
+        assert COORDINATOR_CREATE_TRIGGER_TOOL in get_coordinator_tool_display_names(
+            "en"
+        )
+
+        created_raw = await execute_coordinator_tool(
+            tool_name=COORDINATOR_CREATE_TRIGGER_TOOL,
+            arguments={
+                "title": "API Watch",
+                "rule_config": _price_rule(),
+                "dry_run": False,
+            },
+            user=user,
+            bot_conversation_id=conv.id,
+        )
+        created = json.loads(created_raw)
+        assert created["title"] == "API Watch"
+        assert created["interval_seconds"] == 1800
+        assert created["rule_config"]["source"]["headers"]["Authorization"] == "***"
+
+        listed_raw = await execute_coordinator_tool(
+            tool_name=COORDINATOR_LIST_TRIGGERS_TOOL,
+            arguments={},
+            user=user,
+            bot_conversation_id=conv.id,
+        )
+        listed = json.loads(listed_raw)
+        assert len(listed["items"]) == 1
+
+        cancelled_raw = await execute_coordinator_tool(
+            tool_name=COORDINATOR_CANCEL_TRIGGER_TOOL,
+            arguments={"trigger_id": created["id"]},
+            user=user,
+            bot_conversation_id=conv.id,
+        )
+        assert json.loads(cancelled_raw)["status"] == "cancelled"
+
+        # Guard cases
+        assert "error" in json.loads(
+            await execute_coordinator_tool(
+                tool_name=COORDINATOR_CREATE_TRIGGER_TOOL,
+                arguments={"title": "X", "rule_config": _price_rule()},
+                user=user,
+                bot_conversation_id=None,
+            )
+        )
+        assert "error" in json.loads(
+            await execute_coordinator_tool(
+                tool_name=COORDINATOR_CREATE_TRIGGER_TOOL,
+                arguments={"title": "X", "rule_config": "bad"},
+                user=user,
+                bot_conversation_id=conv.id,
+            )
+        )
+        assert "error" in json.loads(
+            await execute_coordinator_tool(
+                tool_name=COORDINATOR_CANCEL_TRIGGER_TOOL,
+                arguments={},
+                user=user,
+                bot_conversation_id=conv.id,
+            )
+        )
+    finally:
+        await Tortoise.close_connections()
+
+
+@pytest.mark.anyio
+async def test_trigger_edge_cases_for_high_coverage():
+    await _init_db()
+    try:
+        user, _agent, conv = await _create_fixture()
+        now = datetime.now(UTC)
+
+        # expires_at parsing with Z suffix and naive timestamp
+        assert svc._normalize_optional_utc(None, "UTC") is None
+        assert svc._normalize_optional_utc("2099-01-01T00:00:00Z", "UTC") is not None
+        assert svc._normalize_optional_utc("2099-01-01T00:00:00", "UTC") is not None
+
+        # dry_run propagates BusinessError directly (e.g., SSRF block)
+        with (
+            patch(
+                "app.services.bot_triggers.fetch_rule_source",
+                new=AsyncMock(
+                    side_effect=BusinessError(msg_key="http_tool_url_host_not_allowed")
+                ),
+            ),
+            pytest.raises(BusinessError),
+        ):
+            await svc.create_bot_trigger(
+                user=user,
+                bot_conversation_id=conv.id,
+                title="SSRF Blocked",
+                rule_config=_price_rule(),
+                dry_run=True,
+            )
+
+        # dry_run for dedup_new (emit_on_first_run=True) leaves state empty so first run delivers
+        dedup_cfg = {
+            "source": {"url": "https://news.example.com/hot"},
+            "extract": {"mode": "json_list", "path": "items", "id_field": "id"},
+            "condition": {"type": "dedup_new"},
+        }
+        with patch(
+            "app.services.bot_triggers.fetch_rule_source",
+            new=AsyncMock(return_value=({"items": [{"id": "1", "title": "Hot"}]}, "")),
+        ):
+            hot = await svc.create_bot_trigger(
+                user=user,
+                bot_conversation_id=conv.id,
+                title="Hot Feed",
+                rule_config=dedup_cfg,
+                dry_run=True,
+            )
+        assert hot.state == {}
+
+        # Sweep baseline branch when created with dry_run=False
+        base_trigger = await svc.create_bot_trigger(
+            user=user,
+            bot_conversation_id=conv.id,
+            title="Baseline On Sweep",
+            rule_config=_price_rule(),
+            dry_run=False,
+        )
+        await BotTrigger.filter(id=base_trigger.id).update(next_run_at=now)
+        with patch(
+            "app.services.bot_triggers.fetch_rule_source",
+            new=AsyncMock(return_value=({"price": 50}, "")),
+        ):
+            assert await svc.sweep_due_bot_triggers(now=now) == 0
+        assert (await BotTrigger.get(id=base_trigger.id)).last_status == "baseline"
+
+        # Dispatch error is logged without crashing sweep
+        await BotTrigger.filter(id=base_trigger.id).update(next_run_at=now)
+        with (
+            patch(
+                "app.services.bot_triggers.fetch_rule_source",
+                new=AsyncMock(return_value=({"price": 45}, "")),
+            ),
+            patch(
+                "app.services.bot_triggers.emit_bot_event",
+                new=AsyncMock(side_effect=RuntimeError("bus error")),
+            ),
+        ):
+            assert (
+                await svc.sweep_due_bot_triggers(now=now + timedelta(seconds=10)) == 0
+            )
+    finally:
+        await Tortoise.close_connections()
+
+
+@pytest.mark.anyio
+async def test_create_integrity_race_and_sweep_cancel_races():
+    from tortoise.exceptions import IntegrityError
+
+    await _init_db()
+    try:
+        user, _agent, conv = await _create_fixture()
+        now = datetime.now(UTC)
+
+        # IntegrityError race with idempotency_key returns existing row
+        existing = await svc.create_bot_trigger(
+            user=user,
+            bot_conversation_id=conv.id,
+            title="Existing",
+            rule_config=_price_rule(),
+            idempotency_key="race-key",
+            dry_run=False,
+        )
+        assert "BotTrigger" in str(existing)
+        with (
+            patch.object(
+                BotTrigger, "get_or_none", new=AsyncMock(side_effect=[None, existing])
+            ),
+            patch.object(
+                BotTrigger, "create", new=AsyncMock(side_effect=IntegrityError("dup"))
+            ),
+        ):
+            raced = await svc.create_bot_trigger(
+                user=user,
+                bot_conversation_id=conv.id,
+                title="Raced",
+                rule_config=_price_rule(),
+                idempotency_key="race-key",
+                dry_run=False,
+            )
+        assert raced.id == existing.id
+
+        # IntegrityError without idempotency_key re-raises
+        with (
+            patch.object(
+                BotTrigger, "create", new=AsyncMock(side_effect=IntegrityError("dup"))
+            ),
+            pytest.raises(IntegrityError),
+        ):
+            await svc.create_bot_trigger(
+                user=user,
+                bot_conversation_id=conv.id,
+                title="No Key",
+                rule_config=_price_rule(),
+                dry_run=False,
+            )
+
+        # Concurrent cancel during sweep (success path) skips update and emits nothing
+        t_ok = await svc.create_bot_trigger(
+            user=user,
+            bot_conversation_id=conv.id,
+            title="Cancel During Ok",
+            rule_config=_price_rule(),
+            dry_run=False,
+        )
+        await BotTrigger.filter(id=t_ok.id).update(next_run_at=now)
+
+        async def _fetch_then_cancel(_source):
+            await BotTrigger.filter(id=t_ok.id).update(
+                status=BotTriggerStatus.CANCELLED, next_run_at=None
+            )
+            return {"price": 123}, ""
+
+        with (
+            patch(
+                "app.services.bot_triggers.fetch_rule_source",
+                new=_fetch_then_cancel,
+            ),
+            patch(
+                "app.services.bot_triggers.emit_bot_event",
+                new=AsyncMock(),
+            ) as mock_dispatch,
+        ):
+            assert await svc.sweep_due_bot_triggers(now=now) == 0
+        mock_dispatch.assert_not_awaited()
+
+        # Concurrent cancel during sweep (error path) skips failure update
+        t_err = await svc.create_bot_trigger(
+            user=user,
+            bot_conversation_id=conv.id,
+            title="Cancel During Err",
+            rule_config=_price_rule(),
+            dry_run=False,
+        )
+        await BotTrigger.filter(id=t_err.id).update(next_run_at=now)
+
+        async def _fail_then_cancel(_source):
+            await BotTrigger.filter(id=t_err.id).update(
+                status=BotTriggerStatus.CANCELLED, next_run_at=None
+            )
+            raise RuntimeError("boom")
+
+        with patch(
+            "app.services.bot_triggers.fetch_rule_source",
+            new=_fail_then_cancel,
+        ):
+            assert await svc.sweep_due_bot_triggers(now=now) == 0
+        assert (await BotTrigger.get(id=t_err.id)).consecutive_failures == 0
+
+        # Concurrent lease claim contention (updated == 0) skips evaluation
+        t_claim = await svc.create_bot_trigger(
+            user=user,
+            bot_conversation_id=conv.id,
+            title="Lease Contended",
+            rule_config=_price_rule(),
+            dry_run=False,
+        )
+        await BotTrigger.filter(id=t_claim.id).update(next_run_at=now)
+
+        class _ContendedQuery:
+            def using_db(self, _conn):
+                return self
+
+            async def update(self, **_kwargs):
+                return 0
+
+        orig_filter = BotTrigger.filter
+
+        def _fake_filter(*args, **kwargs):
+            if kwargs.get("id") == t_claim.id and "next_run_at" in kwargs:
+                return _ContendedQuery()
+            return orig_filter(*args, **kwargs)
+
+        with (
+            patch.object(BotTrigger, "filter", side_effect=_fake_filter),
+            patch(
+                "app.services.bot_triggers.fetch_rule_source",
+                new=AsyncMock(),
+            ) as mock_fetch,
+        ):
+            assert await svc.sweep_due_bot_triggers(now=now) == 0
+        mock_fetch.assert_not_awaited()
+    finally:
+        await Tortoise.close_connections()
+
+
+@pytest.mark.anyio
+async def test_postgres_select_for_update_branches():
+    from contextlib import asynccontextmanager
+    from unittest.mock import MagicMock
+
+    await _init_db()
+    try:
+        user, _agent, conv = await _create_fixture()
+        trigger = await svc.create_bot_trigger(
+            user=user,
+            bot_conversation_id=conv.id,
+            title="PG Branch",
+            rule_config=_price_rule(),
+            dry_run=False,
+        )
+
+        fake_conn = MagicMock()
+        fake_conn.capabilities.dialect = "postgres"
+        orig_get_conn = Tortoise.get_connection
+
+        def _get_conn(name="default"):
+            return fake_conn if name == "default" else orig_get_conn(name)
+
+        class _DummyQuery:
+            def __init__(self, result=None):
+                self.select_for_update_calls: list[dict] = []
+                self._result = result
+
+            def using_db(self, _conn):
+                return self
+
+            def order_by(self, *_args):
+                return self
+
+            def limit(self, *_args):
+                return self
+
+            def select_for_update(self, **kwargs):
+                self.select_for_update_calls.append(kwargs)
+                return self
+
+            async def first(self):
+                return self._result
+
+            def __await__(self):
+                async def _empty():
+                    return []
+
+                return _empty().__await__()
+
+        transition_q = _DummyQuery(result=None)
+        sweep_q = _DummyQuery()
+
+        @asynccontextmanager
+        async def _fake_tx():
+            yield None
+
+        with (
+            patch.object(svc.Tortoise, "get_connection", side_effect=_get_conn),
+            patch.object(svc, "in_transaction", _fake_tx),
+            patch.object(BotTrigger, "filter", return_value=transition_q),
+            pytest.raises(BusinessError),
+        ):
+            await svc.pause_bot_trigger(trigger_id=trigger.id, user=user)
+        assert transition_q.select_for_update_calls == [{}]
+
+        with (
+            patch.object(svc.Tortoise, "get_connection", side_effect=_get_conn),
+            patch.object(svc, "in_transaction", _fake_tx),
+            patch.object(BotTrigger, "filter", return_value=sweep_q),
+        ):
+            assert await svc.sweep_due_bot_triggers() == 0
+        assert sweep_q.select_for_update_calls == [{"skip_locked": True}]
+    finally:
+        await Tortoise.close_connections()
+
+
+@pytest.mark.anyio
+async def test_celery_task_and_bot_trigger_api_endpoints():
+    from app.api.v1.colsland.endpoints import bot as bot_ep
+    from app.schemas.colsland import BotTriggerCreateIn, BotTriggerDryRunIn
+    from app.tasks.bot_activity import sweep_due_bot_triggers_task
+
+    await _init_db()
+    try:
+        user, agent, conv = await _create_fixture()
+
+        # Celery task delegates to sweep_due_bot_triggers
+        with (
+            patch(
+                "app.services.bot_triggers.sweep_due_bot_triggers",
+                new=AsyncMock(return_value=3),
+            ),
+            patch(
+                "app.tasks.bot_activity._run_async",
+                side_effect=lambda coro: (coro.close(), 3)[1],
+            ),
+        ):
+            assert sweep_due_bot_triggers_task.run() == {"emitted": 3}
+
+        # Idempotency key normalization in schema
+        assert (
+            BotTriggerCreateIn(
+                title="K", rule_config=_price_rule(), idempotency_key="   "
+            ).idempotency_key
+            is None
+        )
+
+        # Dry-run endpoint
+        with patch(
+            "app.services.bot_triggers.fetch_rule_source",
+            new=AsyncMock(return_value=({"price": 88}, "")),
+        ):
+            dry = await bot_ep.dry_run_my_bot_trigger(
+                body=BotTriggerDryRunIn(title="API Price", rule_config=_price_rule()),
+                current_user=user,
+            )
+            assert dry["data"].ok is True
+            assert dry["data"].extracted_preview == 88
+
+            # Create via explicit conversation_id
+            created = await bot_ep.create_my_bot_trigger(
+                body=BotTriggerCreateIn(
+                    conversation_id=conv.id,
+                    title="API Price",
+                    rule_config=_price_rule(),
+                    interval_seconds=900,
+                    dry_run=True,
+                ),
+                current_user=user,
+            )
+            trigger_id = created["data"].id
+            assert (
+                created["data"].rule_config["source"]["headers"]["Authorization"]
+                == "***"
+            )
+
+        # List, pause, resume, cancel
+        listed = await bot_ep.list_my_bot_triggers(
+            conversation_id=conv.id, include_inactive=False, current_user=user
+        )
+        assert len(listed["data"].items) == 1
+
+        paused = await bot_ep.pause_my_bot_trigger(
+            trigger_id=trigger_id, current_user=user
+        )
+        assert paused["data"].status == "paused"
+
+        resumed = await bot_ep.resume_my_bot_trigger(
+            trigger_id=trigger_id, current_user=user
+        )
+        assert resumed["data"].status == "active"
+
+        cancelled = await bot_ep.cancel_my_bot_trigger(
+            trigger_id=trigger_id, current_user=user
+        )
+        assert cancelled["data"].status == "cancelled"
+
+        # Create without conversation_id resolves latest conversation or raises 404
+        with (
+            patch(
+                "app.services.colsland_bot.ensure_colsland_bot",
+                new=AsyncMock(return_value=(None, agent)),
+            ),
+            patch.object(
+                bot_ep, "_latest_conversation_id", new=AsyncMock(return_value=None)
+            ),
+            pytest.raises(BusinessError),
+        ):
+            await bot_ep.create_my_bot_trigger(
+                body=BotTriggerCreateIn(
+                    title="Missing Conv",
+                    rule_config=_price_rule(),
+                    dry_run=False,
+                ),
+                current_user=user,
+            )
+    finally:
+        await Tortoise.close_connections()
+
+
+@pytest.mark.anyio
+async def test_bot_trigger_admin_site_settings_policy_and_quota():
+    from app.api.v1.admin.endpoints.site_settings import _validate_setting_value
+    from app.models.site_setting import SiteSetting
+
+    await _init_db()
+    try:
+        user, _agent, conv = await _create_fixture()
+
+        # Admin validator enforces types, bounds, and default >= min cross-field rule
+        await _validate_setting_value("bot_triggers_enabled", False)
+        await _validate_setting_value("bot_trigger_max_active_per_user", 5)
+        await _validate_setting_value(
+            "bot_trigger_default_interval_seconds",
+            1800,
+            {"bot_trigger_min_interval_seconds": 900},
+        )
+        for bad_key, bad_val, pending in [
+            ("bot_triggers_enabled", "yes", None),
+            ("bot_trigger_max_active_per_user", 0, None),
+            ("bot_trigger_max_active_per_user", True, None),
+            ("bot_trigger_min_interval_seconds", 30, None),
+            (
+                "bot_trigger_default_interval_seconds",
+                600,
+                {"bot_trigger_min_interval_seconds": 900},
+            ),
+            (
+                "bot_trigger_min_interval_seconds",
+                3600,
+                {"bot_trigger_default_interval_seconds": 1800},
+            ),
+            ("bot_trigger_sweep_concurrency", 99, None),
+        ]:
+            with pytest.raises(BusinessError):
+                await _validate_setting_value(bad_key, bad_val, pending)
+
+        # Configure tight quota + custom lower min interval (admin choice!) + concurrency
+        await SiteSetting.set_value(
+            "bot_trigger_max_active_per_user", 1, value_type="int", category="bot"
+        )
+        await SiteSetting.set_value(
+            "bot_trigger_min_interval_seconds", 60, value_type="int", category="bot"
+        )
+        await SiteSetting.set_value(
+            "bot_trigger_default_interval_seconds",
+            120,
+            value_type="int",
+            category="bot",
+        )
+        await SiteSetting.set_value(
+            "bot_trigger_sweep_batch_size", 10, value_type="int", category="bot"
+        )
+        await SiteSetting.set_value(
+            "bot_trigger_sweep_concurrency", 2, value_type="int", category="bot"
+        )
+
+        policy = await svc.get_bot_trigger_policy()
+        assert policy.max_active_per_user == 1
+        assert policy.min_interval_seconds == 60
+        assert policy.default_interval_seconds == 120
+        assert policy.sweep_batch_size == 10
+        assert policy.sweep_concurrency == 2
+
+        # First rule uses admin default (120s)
+        first = await svc.create_bot_trigger(
+            user=user,
+            bot_conversation_id=conv.id,
+            title="Rule 1",
+            rule_config=_price_rule(),
+            dry_run=False,
+        )
+        assert first.interval_seconds == 120
+
+        # Second rule blocked by per-user active quota (1/1)
+        with pytest.raises(BusinessError) as exc_info:
+            await svc.create_bot_trigger(
+                user=user,
+                bot_conversation_id=conv.id,
+                title="Rule 2",
+                rule_config=_price_rule(),
+                interval_seconds=60,
+                dry_run=False,
+            )
+        assert "limit reached" in exc_info.value.data["detail"]
+
+        # One-shot watch (max_triggers=1) and one-shot scheduled reminder do NOT count toward quota!
+        from app.services.bot_scheduled_events import create_scheduled_event
+
+        one_shot_watch = await svc.create_bot_trigger(
+            user=user,
+            bot_conversation_id=conv.id,
+            title="One-shot Price Watch",
+            rule_config=_price_rule(),
+            interval_seconds=60,
+            max_triggers=1,
+            dry_run=False,
+        )
+        assert one_shot_watch.max_triggers == 1
+
+        one_shot_reminder = await create_scheduled_event(
+            user=user,
+            bot_conversation_id=conv.id,
+            title="One-shot Reminder",
+            schedule_kind="once",
+            run_at=datetime.now(UTC) + timedelta(hours=2),
+            content="Ping once",
+        )
+        assert one_shot_reminder.schedule_kind.value == "once"
+
+        one_shot_cron = await create_scheduled_event(
+            user=user,
+            bot_conversation_id=conv.id,
+            title="Single-run Cron",
+            schedule_kind="cron",
+            cron_expr="0 9 * * *",
+            max_runs=1,
+            content="Run once",
+        )
+        assert one_shot_cron.max_runs == 1
+
+        # Recurring cron schedule shares the exact same 1/1 quota and is blocked
+        with pytest.raises(BusinessError) as cron_exc:
+            await create_scheduled_event(
+                user=user,
+                bot_conversation_id=conv.id,
+                title="Recurring Daily Cron",
+                schedule_kind="cron",
+                cron_expr="0 9 * * *",
+                content="Daily ping",
+            )
+        assert "limit reached" in cron_exc.value.data["detail"]
+
+        # Pausing Rule 1 frees quota so Rule 2 can be created; resuming Rule 1 is blocked
+        await svc.pause_bot_trigger(trigger_id=first.id, user=user)
+        second = await svc.create_bot_trigger(
+            user=user,
+            bot_conversation_id=conv.id,
+            title="Rule 2",
+            rule_config=_price_rule(),
+            interval_seconds=60,
+            dry_run=False,
+        )
+        assert second.interval_seconds == 60
+        with pytest.raises(BusinessError):
+            await svc.resume_bot_trigger(trigger_id=first.id, user=user)
+
+        # Global disable switch blocks create, resume, and sweep
+        await SiteSetting.set_value(
+            "bot_triggers_enabled", False, value_type="bool", category="bot"
+        )
+        with pytest.raises(BusinessError):
+            await svc.create_bot_trigger(
+                user=user,
+                bot_conversation_id=conv.id,
+                title="Blocked",
+                rule_config=_price_rule(),
+                dry_run=False,
+            )
+        with pytest.raises(BusinessError):
+            await svc.resume_bot_trigger(trigger_id=first.id, user=user)
+        assert await svc.sweep_due_bot_triggers() == 0
+    finally:
+        await Tortoise.close_connections()
+
+
+@pytest.mark.anyio
+async def test_lazy_inactive_pause_on_trigger_and_schedule_fire():
+    from app.models.agent import MessageRole
+    from app.models.bot_scheduled_event import (
+        BotScheduledDelivery,
+        BotScheduledEvent,
+        BotScheduledEventStatus,
+    )
+    from app.models.site_setting import SiteSetting
+    from app.services.bot_scheduled_events import (
+        create_scheduled_event,
+        sweep_due_bot_scheduled_events,
+    )
+
+    await _init_db()
+    try:
+        now = datetime.now(UTC)
+        old_ts = now - timedelta(days=45)
+
+        # Disabled when inactive_pause_days == 0
+        await SiteSetting.set_value(
+            "bot_trigger_inactive_pause_days", 0, value_type="int", category="bot"
+        )
+        u_disabled, _agent, _conv_dis = await _create_fixture()
+        assert (
+            await svc.pause_user_recurring_bot_rules_if_inactive(
+                u_disabled.id, current=now
+            )
+            is False
+        )
+        await SiteSetting.set_value(
+            "bot_trigger_inactive_pause_days", 30, value_type="int", category="bot"
+        )
+        await SiteSetting.set_value(
+            "bot_trigger_inactive_grace_hours", 0, value_type="int", category="bot"
+        )
+
+        # User A: inactive (last Bot message 45d ago) -> lazy pause on sweep_due_bot_triggers
+        # skips HTTP fetch, pauses ALL recurring rules & cron schedules, preserves one-shot!
+        u_idle, _, conv_a = await _create_fixture()
+        await User.filter(id=u_idle.id).update(last_login=now)
+        rec_trigger = await svc.create_bot_trigger(
+            user=u_idle,
+            bot_conversation_id=conv_a.id,
+            title="Idle Watch",
+            rule_config=_price_rule(),
+            dry_run=False,
+        )
+        await BotTrigger.filter(id=rec_trigger.id).update(
+            created_at=old_ts, next_run_at=now
+        )
+        oneshot_trigger = await svc.create_bot_trigger(
+            user=u_idle,
+            bot_conversation_id=conv_a.id,
+            title="Oneshot Watch",
+            rule_config=_price_rule(),
+            max_triggers=1,
+            dry_run=False,
+        )
+        await BotTrigger.filter(id=oneshot_trigger.id).update(created_at=old_ts)
+        rec_sched = await create_scheduled_event(
+            user=u_idle,
+            bot_conversation_id=conv_a.id,
+            title="Idle Cron",
+            schedule_kind="cron",
+            cron_expr="0 9 * * *",
+            content="Daily check",
+        )
+        await BotScheduledEvent.filter(id=rec_sched.id).update(created_at=old_ts)
+        await BotScheduledDelivery.create(
+            id=uuid4(), schedule=rec_sched, event={"x": 1}, retry_at=now
+        )
+        oneshot_sched = await create_scheduled_event(
+            user=u_idle,
+            bot_conversation_id=conv_a.id,
+            title="Oneshot Reminder",
+            schedule_kind="once",
+            run_at=now + timedelta(days=2),
+            content="Ping once",
+        )
+        await BotScheduledEvent.filter(id=oneshot_sched.id).update(created_at=old_ts)
+        old_msg = await Message.create(
+            id=uuid4(),
+            conversation=conv_a,
+            role=MessageRole.USER,
+            content="long ago",
+        )
+        await Message.filter(id=old_msg.id).update(created_at=old_ts)
+
+        # User B: recent Bot message -> NOT paused and fetch proceeds normally
+        u_active, _, conv_b = await _create_fixture()
+        tb = await svc.create_bot_trigger(
+            user=u_active,
+            bot_conversation_id=conv_b.id,
+            title="Bot Active",
+            rule_config=_price_rule(),
+            dry_run=False,
+        )
+        await BotTrigger.filter(id=tb.id).update(created_at=old_ts, next_run_at=now)
+        await Message.create(
+            id=uuid4(),
+            conversation=conv_b,
+            role=MessageRole.USER,
+            content="still chatting with bot",
+        )
+
+        # User C: non-Bot conversation activity does NOT keep Bot rules alive
+        u_nonbot, _, conv_c = await _create_fixture()
+        other_agent = await Agent.create(
+            id=uuid4(),
+            name="Other Agent",
+            status=AgentStatus.PUBLISHED,
+            is_colsland_bot=False,
+        )
+        other_conv = await Conversation.create(
+            id=uuid4(),
+            agent=other_agent,
+            user=u_nonbot,
+            title="Other",
+            is_internal_worker=False,
+        )
+        tc = await svc.create_bot_trigger(
+            user=u_nonbot,
+            bot_conversation_id=conv_c.id,
+            title="Only Other Agent",
+            rule_config=_price_rule(),
+            dry_run=False,
+        )
+        await BotTrigger.filter(id=tc.id).update(created_at=old_ts, next_run_at=now)
+        await Message.create(
+            id=uuid4(),
+            conversation=other_conv,
+            role=MessageRole.USER,
+            content="chatting elsewhere",
+        )
+
+        with (
+            patch(
+                "app.services.bot_triggers.fetch_rule_source",
+                new=AsyncMock(return_value=({"price": 10}, "")),
+            ) as mock_fetch,
+            patch(
+                "app.services.bot_activity.synthesize_coordinator_trigger_reply",
+                new=AsyncMock(
+                    return_value=(
+                        "检测到你超过 30 天未和助理对话，已帮你暂停长期监控和定时任务。",
+                        "test-model",
+                        {"prompt": 30, "completion": 20},
+                        80,
+                    )
+                ),
+            ) as mock_synth,
+        ):
+            await svc.sweep_due_bot_triggers(now=now)
+
+        # Only active user's trigger performed HTTP fetch!
+        assert mock_fetch.await_count == 1
+        assert mock_synth.await_args.kwargs["kind"] == "inactive_auto_paused"
+        assert (
+            await BotTrigger.get(id=rec_trigger.id)
+        ).status == BotTriggerStatus.PAUSED
+        assert (
+            await BotTrigger.get(id=rec_trigger.id)
+        ).last_status == "inactive_paused"
+        assert (await BotTrigger.get(id=tc.id)).status == BotTriggerStatus.PAUSED
+        assert (
+            await BotTrigger.get(id=oneshot_trigger.id)
+        ).status == BotTriggerStatus.ACTIVE
+        assert (
+            await BotScheduledEvent.get(id=rec_sched.id)
+        ).status == BotScheduledEventStatus.PAUSED
+        assert await BotScheduledDelivery.filter(schedule_id=rec_sched.id).count() == 0
+        assert (
+            await BotScheduledEvent.get(id=oneshot_sched.id)
+        ).status == BotScheduledEventStatus.ACTIVE
+        assert (await BotTrigger.get(id=tb.id)).status == BotTriggerStatus.ACTIVE
+        msgs_a = await Message.filter(
+            conversation_id=conv_a.id, origin="proactive"
+        ).all()
+        assert len(msgs_a) == 1
+        assert "已帮你暂停" in msgs_a[0].content
+
+        # User D: lazy pause also fires via sweep_due_bot_scheduled_events on due cron
+        u_cron, _, conv_d = await _create_fixture()
+        old_cron = await create_scheduled_event(
+            user=u_cron,
+            bot_conversation_id=conv_d.id,
+            title="Idle Cron Only",
+            schedule_kind="cron",
+            cron_expr="0 9 * * *",
+            content="Daily",
+        )
+        await BotScheduledEvent.filter(id=old_cron.id).update(
+            created_at=old_ts, next_run_at=now
+        )
+        with patch(
+            "app.services.bot_activity.synthesize_coordinator_trigger_reply",
+            new=AsyncMock(return_value=("已自动暂停。", "m", None, 10)),
+        ):
+            assert await sweep_due_bot_scheduled_events(now=now) == 0
+        assert (
+            await BotScheduledEvent.get(id=old_cron.id)
+        ).status == BotScheduledEventStatus.PAUSED
+        assert (
+            await Message.filter(conversation_id=conv_d.id, origin="proactive").count()
+            == 1
+        )
+    finally:
+        await Tortoise.close_connections()
+
+
+@pytest.mark.anyio
+async def test_inactive_grace_period_encrypt_headers_jitter_and_lifecycle_tools():
+    from app.core.tool_secrets import is_envelope
+    from app.models.agent import MessageRole
+    from app.models.site_setting import SiteSetting
+    from app.services.bot_trigger_rules import decrypt_rule_config_headers
+    from app.services.colsland_bot_coordinator_tools import (
+        COORDINATOR_PAUSE_TRIGGER_TOOL,
+        COORDINATOR_RESUME_TRIGGER_TOOL,
+        COORDINATOR_UPDATE_TRIGGER_TOOL,
+    )
+
+    await _init_db()
+    try:
+        user, _agent, conv = await _create_fixture()
+        now = datetime.now(UTC)
+        old_ts = now - timedelta(days=45)
+
+        # 1. Sensitive header is encrypted at rest, decrypted on fetch, masked on serialize
+        created_raw = await execute_coordinator_tool(
+            tool_name=COORDINATOR_CREATE_TRIGGER_TOOL,
+            arguments={
+                "title": "Encrypted Header Watch",
+                "rule_config": _price_rule(),
+                "dry_run": False,
+            },
+            user=user,
+            bot_conversation_id=conv.id,
+        )
+        created_json = json.loads(created_raw)
+        assert (
+            created_json["rule_config"]["source"]["headers"]["Authorization"] == "***"
+        )
+        tid = created_json["id"]
+        db_row = await BotTrigger.get(id=tid)
+        stored_auth = db_row.rule_config["source"]["headers"]["Authorization"]
+        assert is_envelope(stored_auth)
+        assert stored_auth != "Bearer top-secret"
+        decrypted = decrypt_rule_config_headers(db_row.rule_config["source"]["headers"])
+        assert decrypted["Authorization"] == "Bearer top-secret"
+
+        # 2. update_watch_rule preserves masked encrypted header when passing '***'
+        updated_raw = await execute_coordinator_tool(
+            tool_name=COORDINATOR_UPDATE_TRIGGER_TOOL,
+            arguments={
+                "trigger_id": tid,
+                "title": "Updated Watch",
+                "rule_config": _price_rule()
+                | {
+                    "source": {
+                        "url": "https://api.example.com/item-v2",
+                        "headers": {"Authorization": "***"},
+                    }
+                },
+                "interval_seconds": 1800,
+                "cooldown_seconds": 120,
+            },
+            user=user,
+            bot_conversation_id=conv.id,
+        )
+        assert json.loads(updated_raw)["title"] == "Updated Watch"
+        db_row = await BotTrigger.get(id=tid)
+        assert db_row.rule_config["source"]["headers"]["Authorization"] == stored_auth
+
+        # 3. pause_watch_rule & resume_watch_rule coordinator tools
+        paused_raw = await execute_coordinator_tool(
+            tool_name=COORDINATOR_PAUSE_TRIGGER_TOOL,
+            arguments={"trigger_id": tid},
+            user=user,
+            bot_conversation_id=conv.id,
+        )
+        assert json.loads(paused_raw)["status"] == "paused"
+        resumed_raw = await execute_coordinator_tool(
+            tool_name=COORDINATOR_RESUME_TRIGGER_TOOL,
+            arguments={"trigger_id": tid},
+            user=user,
+            bot_conversation_id=conv.id,
+        )
+        assert json.loads(resumed_raw)["status"] == "active"
+
+        # 4. Schedule jitter stays within expected bounded window
+        jittered_interval = svc._compute_next_run_at(
+            schedule_mode="interval",
+            interval_seconds=1800,
+            cron_expr=None,
+            timezone="UTC",
+            base_time=now,
+        )
+        delta_s = (jittered_interval - now).total_seconds()
+        assert 1800 <= delta_s <= 1890
+
+        jittered_cron = svc._compute_next_run_at(
+            schedule_mode="cron",
+            interval_seconds=None,
+            cron_expr="0 9 * * *",
+            timezone="UTC",
+            base_time=now,
+        )
+        base_cron = svc._compute_next_run_at(
+            schedule_mode="cron",
+            interval_seconds=None,
+            cron_expr="0 9 * * *",
+            timezone="UTC",
+            base_time=now,
+            apply_jitter=False,
+        )
+        assert 0 <= (jittered_cron - base_cron).total_seconds() <= 30
+
+        # 5. Pre-pause warning + grace period state machine
+        await SiteSetting.set_value(
+            "bot_trigger_inactive_pause_days", 30, value_type="int", category="bot"
+        )
+        await SiteSetting.set_value(
+            "bot_trigger_inactive_grace_hours", 24, value_type="int", category="bot"
+        )
+        await BotTrigger.filter(id=tid).update(created_at=old_ts)
+        emitted_events: list = []
+
+        async def _capture_emit(event):
+            emitted_events.append(event)
+
+        with patch("app.services.bot_triggers.emit_bot_event", new=_capture_emit):
+            # First inactive hit: warns only, does NOT pause
+            assert (
+                await svc.pause_user_recurring_bot_rules_if_inactive(
+                    user.id, current=now
+                )
+                is False
+            )
+            assert (await BotTrigger.get(id=tid)).status == BotTriggerStatus.ACTIVE
+            assert len(emitted_events) == 1
+            assert emitted_events[0].payload["kind"] == "inactive_warning"
+
+            # Inside grace window (10h later): still NOT paused, no duplicate warning
+            assert (
+                await svc.pause_user_recurring_bot_rules_if_inactive(
+                    user.id, current=now + timedelta(hours=10)
+                )
+                is False
+            )
+            assert (await BotTrigger.get(id=tid)).status == BotTriggerStatus.ACTIVE
+            assert len(emitted_events) == 1
+
+            # User replies -> clears warning marker and keeps rule active
+            msg = await Message.create(
+                id=uuid4(), conversation=conv, role=MessageRole.USER, content="keep it"
+            )
+            assert (
+                await svc.pause_user_recurring_bot_rules_if_inactive(
+                    user.id, current=now + timedelta(hours=12)
+                )
+                is False
+            )
+            assert "inactive_warned_at" not in (await BotTrigger.get(id=tid)).state
+
+            # Remove reply and expire full grace window -> warns, then after 24h pauses!
+            await Message.filter(id=msg.id).delete()
+            assert (
+                await svc.pause_user_recurring_bot_rules_if_inactive(
+                    user.id, current=now + timedelta(hours=13)
+                )
+                is False
+            )
+            assert (
+                await svc.pause_user_recurring_bot_rules_if_inactive(
+                    user.id, current=now + timedelta(hours=38)
+                )
+                is True
+            )
+            assert (await BotTrigger.get(id=tid)).status == BotTriggerStatus.PAUSED
+            assert emitted_events[-1].payload["kind"] == "inactive_auto_paused"
+    finally:
+        await Tortoise.close_connections()
+
+
+@pytest.mark.anyio
+async def test_update_trigger_validation_grace_schedule_and_error_branches():
+    from app.models.bot_scheduled_event import (
+        BotScheduledEvent,
+        BotScheduledEventStatus,
+        BotScheduleKind,
+    )
+    from app.models.site_setting import SiteSetting
+    from app.services.bot_trigger_rules import decrypt_rule_config_headers
+
+    await _init_db()
+    try:
+        user, _agent, conv = await _create_fixture()
+        now = datetime.now(UTC)
+        old_ts = now - timedelta(days=45)
+
+        # _parse_iso_dt edge cases
+        assert svc._parse_iso_dt(None) is None
+        assert svc._parse_iso_dt("   ") is None
+        assert svc._parse_iso_dt("not-a-date") is None
+        assert svc._parse_iso_dt("2026-01-01T00:00:00") is not None
+
+        # _compute_next_run_at non-jitter and zero-max-jitter interval branches
+        base_int = svc._compute_next_run_at(
+            schedule_mode="interval",
+            interval_seconds=1800,
+            cron_expr=None,
+            timezone="UTC",
+            base_time=now,
+            apply_jitter=False,
+        )
+        assert base_int == now + timedelta(seconds=1800)
+        tiny_int = svc._compute_next_run_at(
+            schedule_mode="interval",
+            interval_seconds=10,
+            cron_expr=None,
+            timezone="UTC",
+            base_time=now,
+            apply_jitter=True,
+        )
+        assert tiny_int == now + timedelta(seconds=10)
+
+        # _merge_masked_headers: no headers in new_rule, and rotating to a new secret
+        no_hdr = {"source": {"url": "https://a.example"}}
+        assert svc._merge_masked_headers(no_hdr, {"source": {}}) == no_hdr
+
+        # Missing trigger -> 404
+        with pytest.raises(BusinessError) as exc_nf:
+            await svc.update_bot_trigger(trigger_id=uuid4(), user=user, title="Nope")
+        assert exc_nf.value.status_code == 404
+
+        # Create active one-shot trigger (max_triggers=1)
+        trigger = await svc.create_bot_trigger(
+            user=user,
+            bot_conversation_id=conv.id,
+            title="One Shot",
+            rule_config=_price_rule(),
+            max_triggers=1,
+            dry_run=False,
+        )
+
+        # Empty title
+        with pytest.raises(BusinessError):
+            await svc.update_bot_trigger(trigger_id=trigger.id, user=user, title="   ")
+
+        # Invalid max_triggers
+        for bad_max in (0, True, "bad"):
+            with pytest.raises(BusinessError):
+                await svc.update_bot_trigger(
+                    trigger_id=trigger.id,
+                    user=user,
+                    max_triggers=bad_max,  # type: ignore[arg-type]
+                )
+
+        # Invalid cooldown_seconds
+        for bad_cd in (-1, True, "bad"):
+            with pytest.raises(BusinessError):
+                await svc.update_bot_trigger(
+                    trigger_id=trigger.id,
+                    user=user,
+                    cooldown_seconds=bad_cd,  # type: ignore[arg-type]
+                )
+
+        # Past expires_at
+        with pytest.raises(BusinessError):
+            await svc.update_bot_trigger(
+                trigger_id=trigger.id,
+                user=user,
+                expires_at=now - timedelta(hours=1),
+            )
+
+        # Update replacing sensitive header + valid future expires_at + upgrade to recurring via max_triggers
+        updated = await svc.update_bot_trigger(
+            trigger_id=trigger.id,
+            user=user,
+            rule_config=_price_rule()
+            | {
+                "source": {
+                    "url": "https://api.example.com/item-v3",
+                    "headers": {"Authorization": "Bearer rotated-secret"},
+                }
+            },
+            max_triggers=3,
+            expires_at=now + timedelta(days=7),
+        )
+        assert updated.max_triggers == 3
+        assert updated.expires_at is not None
+        assert (
+            decrypt_rule_config_headers(updated.rule_config["source"]["headers"])[
+                "Authorization"
+            ]
+            == "Bearer rotated-secret"
+        )
+
+        # Clear max_triggers & expires_at, and switch schedule to cron while paused
+        await svc.pause_bot_trigger(trigger_id=trigger.id, user=user)
+        cleared = await svc.update_bot_trigger(
+            trigger_id=trigger.id,
+            user=user,
+            clear_max_triggers=True,
+            clear_expires_at=True,
+            schedule_mode="cron",
+            cron_expr="0 10 * * *",
+            timezone="UTC",
+        )
+        assert cleared.max_triggers is None
+        assert cleared.expires_at is None
+        assert cleared.schedule_mode == "cron"
+        assert cleared.next_run_at is None
+
+        # Cancel trigger -> further updates rejected
+        await svc.cancel_bot_trigger(trigger_id=trigger.id, user=user)
+        with pytest.raises(BusinessError):
+            await svc.update_bot_trigger(trigger_id=trigger.id, user=user, title="X")
+
+        # Inactivity check with zero recurring rules -> False
+        await SiteSetting.set_value(
+            "bot_trigger_inactive_pause_days", 30, value_type="int", category="bot"
+        )
+        await SiteSetting.set_value(
+            "bot_trigger_inactive_grace_hours", 24, value_type="int", category="bot"
+        )
+        assert (
+            await svc.pause_user_recurring_bot_rules_if_inactive(user.id, current=now)
+            is False
+        )
+
+        # Recurring BotScheduledEvent grace warning + emit failure logging + clear + pause
+        sched = await BotScheduledEvent.create(
+            id=uuid4(),
+            user=user,
+            bot_conversation=conv,
+            title="Daily Digest",
+            schedule_kind=BotScheduleKind.CRON,
+            cron_expr="0 9 * * *",
+            timezone="UTC",
+            status=BotScheduledEventStatus.ACTIVE,
+            next_run_at=now + timedelta(hours=1),
+            payload={"prompt": "Digest"},
+        )
+        await BotScheduledEvent.filter(id=sched.id).update(created_at=old_ts)
+
+        with patch(
+            "app.services.bot_triggers.emit_bot_event",
+            new=AsyncMock(side_effect=RuntimeError("warn bus down")),
+        ):
+            assert (
+                await svc.pause_user_recurring_bot_rules_if_inactive(
+                    user.id, current=now
+                )
+                is False
+            )
+        sched_warned = await BotScheduledEvent.get(id=sched.id)
+        assert "_inactive_warned_at" in (sched_warned.payload or {})
+
+        # Clear warning marker when user is active again
+        await svc._clear_inactive_warning_markers(
+            [], [{"id": sched.id, "payload": dict(sched_warned.payload or {})}]
+        )
+        assert "_inactive_warned_at" not in (
+            (await BotScheduledEvent.get(id=sched.id)).payload or {}
+        )
+
+        # Re-warn then expire grace window with failing emit_bot_event on auto-pause
+        await BotScheduledEvent.filter(id=sched.id).update(
+            payload={"prompt": "Digest", "_inactive_warned_at": old_ts.isoformat()}
+        )
+        with patch(
+            "app.services.bot_triggers.emit_bot_event",
+            new=AsyncMock(side_effect=RuntimeError("pause bus down")),
+        ):
+            assert (
+                await svc.pause_user_recurring_bot_rules_if_inactive(
+                    user.id, current=now
+                )
+                is True
+            )
+        assert (
+            await BotScheduledEvent.get(id=sched.id)
+        ).status == BotScheduledEventStatus.PAUSED
+    finally:
+        await Tortoise.close_connections()

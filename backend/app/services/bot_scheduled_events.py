@@ -240,7 +240,11 @@ def serialize_scheduled_event(item: BotScheduledEvent) -> dict[str, Any]:
         "timezone": item.timezone,
         "event_type": item.event_type,
         "title": item.title,
-        "payload": dict(item.payload or {}),
+        "payload": {
+            k: v
+            for k, v in dict(item.payload or {}).items()
+            if not str(k).startswith("_inactive_")
+        },
         "status": (
             item.status.value if hasattr(item.status, "value") else str(item.status)
         ),
@@ -376,6 +380,10 @@ async def create_scheduled_event(
             )
         cleaned_cron = cron_expr.strip()
         next_run_at = compute_next_cron_run_at(cleaned_cron, effective_tz)
+        if effective_max_runs is None or effective_max_runs > 1:
+            from app.services.bot_triggers import ensure_recurring_bot_rule_quota
+
+            await ensure_recurring_bot_rule_quota(user.id)
 
     merged_payload: dict[str, Any] = dict(payload or {})
     merged_payload.setdefault("title", cleaned_title)
@@ -541,6 +549,34 @@ async def sweep_due_bot_scheduled_events(
     """Record due occurrences durably, then attempt pending deliveries."""
     current = (now or now_utc()).astimezone(UTC)
     dialect = Tortoise.get_connection("default").capabilities.dialect
+
+    # Lazily pause long-inactive owners of due recurring cron schedules outside
+    # the row-locking transaction so LLM synthesis never holds DB locks.
+    from tortoise.expressions import Q
+
+    from app.services.bot_triggers import (
+        get_bot_trigger_policy,
+        pause_user_recurring_bot_rules_if_inactive,
+    )
+
+    policy = await get_bot_trigger_policy()
+    if policy.inactive_pause_days > 0:
+        due_cron_user_ids = list(
+            await BotScheduledEvent.filter(
+                status=BotScheduledEventStatus.ACTIVE,
+                schedule_kind=BotScheduleKind.CRON,
+                next_run_at__lte=current,
+            )
+            .filter(Q(max_runs__isnull=True) | Q(max_runs__gt=1))
+            .distinct()
+            .values_list("user_id", flat=True)
+        )
+        for uid in due_cron_user_ids:
+            await pause_user_recurring_bot_rules_if_inactive(
+                uid,
+                current=current,
+                policy=policy,
+            )
 
     async with in_transaction() as conn:
         query = (

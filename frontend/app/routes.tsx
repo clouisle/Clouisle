@@ -91,6 +91,7 @@ const SiteSettingsFeishuIntegrationPage = React.lazy(() => import('@/app/(dashbo
 const SiteSettingsWatermarkPage = React.lazy(() => import('@/app/(dashboard)/site-settings/watermark/page'))
 const SiteSettingsNotificationsPage = React.lazy(() => import('@/app/(dashboard)/site-settings/notifications/page'))
 const SiteSettingsMemoryPage = React.lazy(() => import('@/app/(dashboard)/site-settings/memory/page'))
+const SiteSettingsBotPage = React.lazy(() => import('@/app/(dashboard)/site-settings/bot/page'))
 
 const PublicChatPage = React.lazy(() => import('@/app/(chat)/chat/[id]/page'))
 const UnifiedRunPage = React.lazy(() => import('@/app/(chat)/run/[id]/page'))
@@ -228,6 +229,7 @@ const routeConfig = [
               { path: 'watermark', element: <SiteSettingsWatermarkPage /> },
               { path: 'notifications', element: <SiteSettingsNotificationsPage /> },
               { path: 'memory', element: <SiteSettingsMemoryPage /> },
+              { path: 'bot', element: <SiteSettingsBotPage /> },
             ],
           },
         ],
