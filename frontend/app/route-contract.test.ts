@@ -76,6 +76,7 @@ const LEGACY_ROUTE_PATTERNS = [
   '/site-settings/watermark',
   '/site-settings/notifications',
   '/site-settings/memory',
+  '/site-settings/bot',
   '/chat/:id',
   '/run/:id',
   '/embed/agent/:id',

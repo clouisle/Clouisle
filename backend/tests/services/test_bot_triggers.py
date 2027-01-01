@@ -2019,3 +2019,321 @@ async def test_review_fix_regressions_sse_grace_lease_headers_and_dry_run():
             )
     finally:
         await Tortoise.close_connections()
+
+
+@pytest.mark.anyio
+async def test_ci_coverage_rotation_migration_orphan_and_json_marker():
+    from app.core.bot_activity_migration import _migrate_script_max_code_chars_setting
+    from app.core.tool_secret_rotation import (
+        _rotate_bot_trigger_headers,
+    )
+    from app.core.tool_secrets import ToolSecretError
+    from app.models.bot_activity import BotActivity, BotActivityStatus
+    from app.models.site_setting import SiteSetting
+
+    await _init_db()
+    try:
+        user, _agent, conv = await _create_fixture()
+
+        # 1. _rotate_bot_trigger_headers: cover every branch with batch_size=1
+        await BotTrigger.create(
+            user=user,
+            bot_conversation=conv,
+            title="no-headers",
+            rule_config={"source": {"url": "https://a.com"}},
+        )
+        await BotTrigger.create(
+            user=user,
+            bot_conversation=conv,
+            title="public-headers",
+            rule_config={
+                "source": {"url": "https://a.com", "headers": {"Accept": "*/*"}}
+            },
+        )
+        t_unchanged = await BotTrigger.create(
+            user=user,
+            bot_conversation=conv,
+            title="unchanged",
+            rule_config={
+                "source": {
+                    "url": "https://a.com",
+                    "headers": {"Authorization": "enc:same"},
+                }
+            },
+        )
+        t_rotate = await BotTrigger.create(
+            user=user,
+            bot_conversation=conv,
+            title="rotate",
+            rule_config={
+                "source": {
+                    "url": "https://a.com",
+                    "headers": {"Authorization": "enc:old", "X-Other": "1"},
+                }
+            },
+        )
+        t_fail = await BotTrigger.create(
+            user=user,
+            bot_conversation=conv,
+            title="fail",
+            rule_config={
+                "source": {
+                    "url": "https://a.com",
+                    "headers": {"X-Api-Key": "enc:bad"},
+                }
+            },
+        )
+
+        def _fake_reencrypt(val: str) -> tuple[str, bool]:
+            if val == "enc:bad":
+                raise ToolSecretError("bad key")
+            if val == "enc:old":
+                return "enc:new", True
+            return val, False
+
+        with patch(
+            "app.core.tool_secret_rotation.reencrypt_tool_secret",
+            side_effect=_fake_reencrypt,
+        ):
+            dry_stats = await _rotate_bot_trigger_headers(dry_run=True, batch_size=1)
+        assert (
+            dry_stats.scanned,
+            dry_stats.rotated,
+            dry_stats.unchanged,
+            dry_stats.failed,
+        ) == (
+            3,
+            1,
+            1,
+            1,
+        )
+        assert dry_stats.failures == [str(t_fail.id)]
+
+        with patch(
+            "app.core.tool_secret_rotation.reencrypt_tool_secret",
+            side_effect=_fake_reencrypt,
+        ):
+            live_stats = await _rotate_bot_trigger_headers(dry_run=False, batch_size=1)
+        assert (live_stats.rotated, live_stats.conflicts) == (1, 0)
+        refreshed = await BotTrigger.get(id=t_rotate.id)
+        assert refreshed.rule_config["source"]["headers"]["Authorization"] == "enc:new"
+
+        # CAS conflict branch (updated == 0)
+        class _ZeroQuery:
+            async def update(self, **_kw):
+                return 0
+
+        real_filter = BotTrigger.filter
+
+        def _conflict_filter(*args, **kwargs):
+            if "rule_config" in kwargs:
+                return _ZeroQuery()
+            return real_filter(*args, **kwargs)
+
+        with (
+            patch(
+                "app.core.tool_secret_rotation.reencrypt_tool_secret",
+                return_value=("enc:newer", True),
+            ),
+            patch.object(BotTrigger, "filter", side_effect=_conflict_filter),
+        ):
+            conflict_stats = await _rotate_bot_trigger_headers(
+                dry_run=False, batch_size=10
+            )
+        assert conflict_stats.conflicts >= 1
+
+        # 2. _migrate_script_max_code_chars_setting (SQLite + Postgres branches)
+        conn = Tortoise.get_connection("default")
+        await SiteSetting.filter(
+            key__in=(
+                "bot_trigger_script_max_code_bytes",
+                "bot_trigger_script_max_code_chars",
+            )
+        ).delete()
+        await SiteSetting.create(
+            key="bot_trigger_script_max_code_bytes",
+            value="16384",
+            value_type="int",
+            category="bot",
+            description="legacy",
+        )
+        await _migrate_script_max_code_chars_setting(conn, sqlite=True)
+        assert await SiteSetting.get_value("bot_trigger_script_max_code_chars") == 10000
+        assert (
+            await SiteSetting.filter(key="bot_trigger_script_max_code_bytes").count()
+            == 0
+        )
+
+        # Invalid value + existing target key
+        await SiteSetting.filter(key="bot_trigger_script_max_code_chars").delete()
+        await SiteSetting.create(
+            key="bot_trigger_script_max_code_bytes",
+            value="invalid",
+            value_type="int",
+            category="bot",
+            description="legacy",
+        )
+        await _migrate_script_max_code_chars_setting(conn, sqlite=True)
+        assert await SiteSetting.get_value("bot_trigger_script_max_code_chars") == 10000
+
+        # Existing new key skips insert and removes old key
+        await SiteSetting.create(
+            key="bot_trigger_script_max_code_bytes",
+            value="8192",
+            value_type="int",
+            category="bot",
+            description="legacy",
+        )
+        await _migrate_script_max_code_chars_setting(conn, sqlite=True)
+        assert (
+            await SiteSetting.filter(key="bot_trigger_script_max_code_bytes").count()
+            == 0
+        )
+
+        # Postgres branch
+        pg_queries: list[str] = []
+
+        async def _pg_exec(sql: str, *_args):
+            pg_queries.append(sql)
+            if "information_schema.tables" in sql:
+                return (1, [(1,)])
+            return (0, [])
+
+        async def _pg_dict(sql: str):
+            if "max_code_bytes" in sql:
+                return [{"value": "8192"}]
+            return []
+
+        fake_pg = type(
+            "PG",
+            (),
+            {
+                "execute_query": AsyncMock(side_effect=_pg_exec),
+                "execute_query_dict": AsyncMock(side_effect=_pg_dict),
+            },
+        )()
+        with patch(
+            "app.core.bot_activity_migration.execute_startup_migration_query",
+            new=AsyncMock(),
+        ) as mock_pg_mig:
+            await _migrate_script_max_code_chars_setting(fake_pg, sqlite=False)
+        assert any("ON CONFLICT (key) DO NOTHING" in q for q in pg_queries)
+        mock_pg_mig.assert_awaited_once()
+
+        # 3. _handle_external_trigger removes orphan FAILED placeholder before retry
+        orphan = await BotActivity.create(
+            user_id=user.id,
+            bot_conversation_id=conv.id,
+            title="Orphan",
+            status=BotActivityStatus.FAILED,
+            idempotency_key="trigger:orphan:1",
+            underlying_run_id=None,
+        )
+        fake_act = type("Act", (), {"id": uuid4()})()
+        with (
+            patch(
+                "app.services.bot_activity.dispatch_bot_activity",
+                new=AsyncMock(return_value=fake_act),
+            ),
+            patch(
+                "app.services.bot_activity.dispatch_prepared_bot_activity",
+                new=AsyncMock(),
+            ),
+        ):
+            res = await dispatch_bot_event(
+                BotEvent(
+                    event_type=BotEventType.EXTERNAL_TRIGGER,
+                    source=BotEventSource.TRIGGER,
+                    user_id=user.id,
+                    bot_conversation_id=conv.id,
+                    idempotency_key="trigger:orphan:1",
+                    payload={
+                        "kind": "trigger_matched",
+                        "delivery_mode": "agent",
+                        "title": "Orphan",
+                        "content": "summary",
+                        "instruction": "do work",
+                    },
+                )
+            )
+        assert res.outcome == "dispatched"
+        assert await BotActivity.get_or_none(id=orphan.id) is None
+
+        # 4. _patch_json_marker missing row, absent clear, same value, set & clear
+        await svc._patch_json_marker(BotTrigger, uuid4(), "state", "k", "v")
+        await svc._patch_json_marker(BotTrigger, t_unchanged.id, "state", "k", None)
+        await svc._patch_json_marker(BotTrigger, t_unchanged.id, "state", "k", "1")
+        await svc._patch_json_marker(BotTrigger, t_unchanged.id, "state", "k", "1")
+        await svc._patch_json_marker(BotTrigger, t_unchanged.id, "state", "k", None)
+        assert "k" not in ((await BotTrigger.get(id=t_unchanged.id)).state or {})
+
+        # 5. Extra branch coverage across touched helpers (SSE log sanitization,
+        # list/count filters, agent mode without idempotency key, rules helpers,
+        # and rotate_tool_secrets batch_size guard).
+        with patch(
+            "app.services.bot_activity.publish_bot_activity_event",
+            new=AsyncMock(side_effect=RuntimeError("redis offline")),
+        ):
+            await svc.notify_scheduled_tasks_updated(
+                user.id,
+                conv.id,
+                source="trigger",
+                action="updated",
+                item_id=t_rotate.id,
+            )
+        assert await svc.count_bot_triggers(user_id=user.id, include_inactive=True) >= 1
+        assert (
+            len(await svc.list_bot_triggers(user_id=user.id, include_inactive=True))
+            >= 1
+        )
+        with (
+            patch(
+                "app.services.bot_activity.dispatch_bot_activity",
+                new=AsyncMock(return_value=fake_act),
+            ),
+            patch(
+                "app.services.bot_activity.dispatch_prepared_bot_activity",
+                new=AsyncMock(),
+            ),
+        ):
+            res_no_key = await dispatch_bot_event(
+                BotEvent(
+                    event_type=BotEventType.EXTERNAL_TRIGGER,
+                    source=BotEventSource.TRIGGER,
+                    user_id=user.id,
+                    bot_conversation_id=conv.id,
+                    payload={
+                        "kind": "trigger_matched",
+                        "delivery_mode": "agent",
+                        "title": "NoKey",
+                        "content": "summary",
+                        "instruction": "do work",
+                    },
+                )
+            )
+        assert res_no_key.outcome == "dispatched"
+
+        from app.core.tool_secret_rotation import rotate_tool_secrets
+        from app.services import bot_trigger_rules as rules_svc
+
+        with pytest.raises(ValueError, match="batch_size"):
+            await rotate_tool_secrets(batch_size=0)
+        assert rules_svc._values_equal("1", 1, normalize_numbers=False) is False
+        assert rules_svc.extract_value(
+            ["not-a-dict", {"id": "a"}],
+            "",
+            {"mode": "json_list", "id_field": "id"},
+        ) == [{"id": "a", "_id": "a"}]
+        # Trigger notify_scheduled_tasks_updated inside sweep_due_bot_triggers expiration
+        exp_t = await BotTrigger.create(
+            user=user,
+            bot_conversation=conv,
+            title="exp-now",
+            rule_config={"source": {"url": "https://a.com"}},
+            next_run_at=datetime.now(UTC) - timedelta(seconds=10),
+            expires_at=datetime.now(UTC) - timedelta(seconds=5),
+        )
+        assert await svc.sweep_due_bot_triggers(limit=1) == 0
+        assert (await BotTrigger.get(id=exp_t.id)).last_status == "expired"
+    finally:
+        await Tortoise.close_connections()
