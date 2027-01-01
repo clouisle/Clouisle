@@ -541,9 +541,10 @@ async def test_coordinator_watch_rule_tools():
             bot_conversation_id=conv.id,
         )
         created = json.loads(created_raw)
+        assert created["ok"] is True
         assert created["title"] == "API Watch"
-        assert created["interval_seconds"] == 1800
-        assert created["rule_config"]["source"]["headers"]["Authorization"] == "***"
+        assert created["action"] == "created"
+        assert "rule_config" not in created
 
         listed_raw = await execute_coordinator_tool(
             tool_name=COORDINATOR_LIST_TRIGGERS_TOOL,
@@ -553,6 +554,11 @@ async def test_coordinator_watch_rule_tools():
         )
         listed = json.loads(listed_raw)
         assert len(listed["items"]) == 1
+        assert listed["items"][0]["interval_seconds"] == 1800
+        assert (
+            listed["items"][0]["rule_config"]["source"]["headers"]["Authorization"]
+            == "***"
+        )
 
         cancelled_raw = await execute_coordinator_tool(
             tool_name=COORDINATOR_CANCEL_TRIGGER_TOOL,
@@ -1404,10 +1410,21 @@ async def test_inactive_grace_period_encrypt_headers_jitter_and_lifecycle_tools(
             bot_conversation_id=conv.id,
         )
         created_json = json.loads(created_raw)
-        assert (
-            created_json["rule_config"]["source"]["headers"]["Authorization"] == "***"
-        )
+        assert created_json["ok"] is True
+        assert "rule_config" not in created_json
         tid = created_json["id"]
+        listed_json = json.loads(
+            await execute_coordinator_tool(
+                tool_name=COORDINATOR_LIST_TRIGGERS_TOOL,
+                arguments={},
+                user=user,
+                bot_conversation_id=conv.id,
+            )
+        )
+        assert (
+            listed_json["items"][0]["rule_config"]["source"]["headers"]["Authorization"]
+            == "***"
+        )
         db_row = await BotTrigger.get(id=tid)
         stored_auth = db_row.rule_config["source"]["headers"]["Authorization"]
         assert is_envelope(stored_auth)

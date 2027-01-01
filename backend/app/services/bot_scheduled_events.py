@@ -460,6 +460,15 @@ async def create_scheduled_event(
             "next_run_at": next_run_at.isoformat() if next_run_at else None,
         },
     )
+    from app.services.bot_triggers import notify_scheduled_tasks_updated
+
+    await notify_scheduled_tasks_updated(
+        user.id,
+        bot_conversation_id,
+        source="schedule",
+        action="created",
+        item_id=item.id,
+    )
     return item
 
 
@@ -537,6 +546,15 @@ async def cancel_scheduled_event(
         operation="update",
         status="success",
         changes=AuditLogService.build_changes(before, after),
+    )
+    from app.services.bot_triggers import notify_scheduled_tasks_updated
+
+    await notify_scheduled_tasks_updated(
+        user.id,
+        item.bot_conversation_id,
+        source="schedule",
+        action="cancelled",
+        item_id=item.id,
     )
     return item
 

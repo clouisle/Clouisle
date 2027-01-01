@@ -237,6 +237,36 @@ def is_recurring_limit(max_count: int | None) -> bool:
     return max_count is None or max_count > 1
 
 
+async def notify_scheduled_tasks_updated(
+    user_id: UUID,
+    bot_conversation_id: UUID,
+    *,
+    source: str = "trigger",
+    action: str = "updated",
+    item_id: UUID | None = None,
+) -> None:
+    """Best-effort Redis SSE signal so the Activity panel refreshes live."""
+    try:
+        from app.services.bot_activity import publish_bot_activity_event
+
+        payload: dict[str, Any] = {"source": source, "action": action}
+        if item_id is not None:
+            payload["id"] = str(item_id)
+        await publish_bot_activity_event(
+            user_id=user_id,
+            bot_conversation_id=bot_conversation_id,
+            event="scheduled_tasks_updated",
+            data=payload,
+        )
+    except Exception:
+        logger.debug(
+            "Failed publishing scheduled_tasks_updated for user=%s conv=%s",
+            user_id,
+            bot_conversation_id,
+            exc_info=True,
+        )
+
+
 async def count_active_recurring_bot_rules(
     user_id: UUID,
     *,
@@ -705,6 +735,13 @@ async def create_bot_trigger(
             },
         ),
     )
+    await notify_scheduled_tasks_updated(
+        user.id,
+        bot_conversation_id,
+        source="trigger",
+        action="created",
+        item_id=item.id,
+    )
     return item
 
 
@@ -932,6 +969,13 @@ async def update_bot_trigger(
         status="success",
         changes=AuditLogService.build_changes(before, after),
     )
+    await notify_scheduled_tasks_updated(
+        user.id,
+        item.bot_conversation_id,
+        source="trigger",
+        action="updated",
+        item_id=item.id,
+    )
     return item
 
 
@@ -1018,6 +1062,13 @@ async def _transition_trigger_status(
         operation="update",
         status="success",
         changes=AuditLogService.build_changes(before, after),
+    )
+    await notify_scheduled_tasks_updated(
+        user.id,
+        item.bot_conversation_id,
+        source="trigger",
+        action=target_status.value,
+        item_id=item.id,
     )
     return item
 
@@ -1312,6 +1363,13 @@ async def _evaluate_and_emit_claimed_trigger(
             return 0
 
     if pending_event is not None:
+        await notify_scheduled_tasks_updated(
+            row.user_id,
+            row.bot_conversation_id,
+            source="trigger",
+            action="status_changed",
+            item_id=row.id,
+        )
         try:
             await emit_bot_event(pending_event)
         except Exception:
@@ -1586,6 +1644,12 @@ async def pause_user_recurring_bot_rules_if_inactive(
             user_id,
             exc_info=True,
         )
+    await notify_scheduled_tasks_updated(
+        user_id,
+        target_conv_id,
+        source="trigger",
+        action="inactive_paused",
+    )
     return True
 
 

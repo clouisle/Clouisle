@@ -18,6 +18,7 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import { BotPortrait } from './bot-portrait'
+import { ScheduledTasksSection } from './scheduled-tasks-section'
 import { SummaryIcon } from './summary-icon'
 import { toast } from 'sonner'
 import { colslandApi, type BotActivity, type ColslandBot } from '@/lib/api'
@@ -69,6 +70,8 @@ export interface BotRightPanelProps {
   updatingAvatar: boolean
   onAvatarChange: (file: File | null) => Promise<void>
   orbState: ColslandOrbState
+  conversationId?: string
+  scheduledTasksVersion?: number
   messages: ChatMessage[]
   activities?: BotActivity[]
   activitiesLoading?: boolean
@@ -108,6 +111,8 @@ export function BotRightPanel({
   updatingAvatar,
   onAvatarChange,
   orbState,
+  conversationId,
+  scheduledTasksVersion = 0,
   messages,
   activities: persistedActivities,
   activitiesLoading = false,
@@ -128,6 +133,7 @@ export function BotRightPanel({
   const [saving, setSaving] = React.useState(false)
   const [selectedActivityId, setSelectedActivityId] = React.useState<string | null>(null)
   const [cancellingId, setCancellingId] = React.useState<string | null>(null)
+  const [hasScheduledTasks, setHasScheduledTasks] = React.useState(false)
   const avatarInput = React.useRef<HTMLInputElement>(null)
   const instructionsHelpId = React.useId()
 
@@ -346,6 +352,11 @@ export function BotRightPanel({
           data-testid="bot-tabpanel-activity"
           className="min-h-0 flex-1 overflow-y-auto px-5 pb-6 pt-2"
         >
+          <ScheduledTasksSection
+            conversationId={conversationId}
+            refreshToken={`${scheduledTasksVersion}:${messages.length}:${(persistedActivities ?? []).length}`}
+            onVisibilityChange={setHasScheduledTasks}
+          />
           {usePersistedActivities && activitiesLoading ? (
             <div className="space-y-4" data-testid="bot-activity-skeleton">
               {Array.from({ length: 3 }).map((_, index) => (
@@ -360,12 +371,14 @@ export function BotRightPanel({
             </div>
           ) : usePersistedActivities ? (
             persistedActivityGroups.length === 0 ? (
-              <div className="flex flex-col items-center justify-center py-14 text-center">
-                <p className="text-sm font-medium text-foreground">{t('activityEmpty')}</p>
-                <p className="mt-1.5 max-w-[240px] text-xs leading-relaxed text-muted-foreground">
-                  {t('activityEmptyHint')}
-                </p>
-              </div>
+              hasScheduledTasks ? null : (
+                <div className="flex flex-col items-center justify-center py-14 text-center">
+                  <p className="text-sm font-medium text-foreground">{t('activityEmpty')}</p>
+                  <p className="mt-1.5 max-w-[240px] text-xs leading-relaxed text-muted-foreground">
+                    {t('activityEmptyHint')}
+                  </p>
+                </div>
+              )
             ) : (
               <div className="space-y-6">
                 {persistedActivityGroups.map((group) => (

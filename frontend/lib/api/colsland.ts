@@ -186,6 +186,41 @@ export interface BotScheduledEventListResponse {
   items: BotScheduledEvent[]
 }
 
+export type BotTriggerKind = 'rule' | 'script'
+export type BotTriggerStatus = 'active' | 'paused' | 'completed' | 'cancelled'
+
+export interface BotTrigger {
+  id: string
+  user_id: string
+  bot_conversation_id: string
+  title: string
+  kind: BotTriggerKind
+  schedule_mode: 'interval' | 'cron'
+  interval_seconds?: number | null
+  cron_expr?: string | null
+  timezone: string
+  rule_config: Record<string, unknown>
+  delivery_mode: string
+  status: BotTriggerStatus
+  next_run_at?: string | null
+  last_run_at?: string | null
+  last_triggered_at?: string | null
+  last_status?: string | null
+  last_error?: string | null
+  run_count: number
+  trigger_count: number
+  max_triggers?: number | null
+  consecutive_failures: number
+  cooldown_seconds: number
+  expires_at?: string | null
+  created_at?: string | null
+  updated_at?: string | null
+}
+
+export interface BotTriggerListResponse {
+  items: BotTrigger[]
+}
+
 export interface Project {
   id: string
   team: TeamBrief
@@ -1187,5 +1222,24 @@ export const colslandApi = {
 
   cancelScheduledEvent(eventId: string) {
     return api.post<BotScheduledEvent>(`/colsland/bot/schedules/${eventId}/cancel`)
+  },
+
+  listTriggers(conversationId?: string, includeInactive = false) {
+    const params: Record<string, string | boolean> = {}
+    if (conversationId) params.conversation_id = conversationId
+    if (includeInactive) params.include_inactive = true
+    return api.get<BotTriggerListResponse>('/colsland/bot/triggers', { params })
+  },
+
+  pauseTrigger(triggerId: string) {
+    return api.post<BotTrigger>(`/colsland/bot/triggers/${triggerId}/pause`)
+  },
+
+  resumeTrigger(triggerId: string) {
+    return api.post<BotTrigger>(`/colsland/bot/triggers/${triggerId}/resume`)
+  },
+
+  cancelTrigger(triggerId: string) {
+    return api.post<BotTrigger>(`/colsland/bot/triggers/${triggerId}/cancel`)
   },
 }

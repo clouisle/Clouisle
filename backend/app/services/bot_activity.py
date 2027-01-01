@@ -2244,37 +2244,34 @@ async def synthesize_coordinator_trigger_reply(
         if kind == "trigger_failed":
             event_header = "[Internal system event — watch rule paused after repeated failures, hidden from user]"
             guidance = (
-                "Notify the user naturally in your own voice that this watch stopped "
-                "working and has been paused, state the error reason briefly, and offer "
-                "practical next steps (e.g. checking the endpoint or adjusting the rule)."
+                "Tell the user briefly and naturally (1–2 short sentences) that you had to "
+                "pause watching this because checking it kept failing, mention the plain "
+                "reason, and ask if they want you to adjust or retry. No internal status words or jargon."
             )
         elif kind == "inactive_warning":
             event_header = "[Internal system event — recurring rules will pause soon unless user replies, hidden from user]"
             guidance = (
-                "Notify the user naturally and gently in your own voice that because "
-                "they haven't chatted with you for a while, their recurring watch rules "
-                "and/or recurring scheduled tasks will be paused after the grace period "
-                "stated in the summary unless they reply to you (any reply keeps them active)."
+                "Give the user a brief, friendly heads-up (1–2 sentences) that since they "
+                "haven't checked in for a while, you'll pause these ongoing items soon unless "
+                "they reply (any reply keeps them running)."
             )
         elif kind == "inactive_auto_paused":
             event_header = "[Internal system event — recurring rules auto-paused due to inactivity, hidden from user]"
             guidance = (
-                "Notify the user naturally in your own voice that because they haven't "
-                "been active for a while, their recurring watch rules and/or recurring "
-                "scheduled tasks have been paused to avoid wasted background runs. "
-                "Keep it friendly, mention what was paused, and let them know they can "
-                "resume anytime."
+                "Tell the user briefly and warmly (1–2 sentences) that you paused these "
+                "ongoing items since they hadn't checked in for a while, and they can ask "
+                "you to resume anytime."
             )
         else:
             event_header = (
                 "[Internal system event — watch rule triggered, hidden from user]"
             )
             guidance = (
-                "A deterministic watch rule you set up just detected a real change. "
-                "Notify the user naturally in your own voice in their language:\n"
-                "1. Preserve every concrete detail from the change (exact items, links, old/new values).\n"
-                "2. Keep it concise, clear, and immediately useful.\n"
-                "3. Never mention internal handoffs, trigger IDs, JSON payloads, or system events."
+                "You noticed a real change in something you were keeping an eye on for the user. "
+                "Tell them directly in their language like a real person:\n"
+                "1. Lead with the actual change (concrete items, links, or old/new values).\n"
+                "2. Keep it crisp and natural — no fluff or filler.\n"
+                "3. Never mention watch rules, scripts, triggers, IDs, status words, JSON, or system events."
             )
 
         handoff_instruction = (
