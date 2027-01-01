@@ -2335,5 +2335,44 @@ async def test_ci_coverage_rotation_migration_orphan_and_json_marker():
         )
         assert await svc.sweep_due_bot_triggers(limit=1) == 0
         assert (await BotTrigger.get(id=exp_t.id)).last_status == "expired"
+
+        # 6. Extra branch margin across rules, schedules, handlers, and triggers
+        from app.services import bot_scheduled_events as sched_svc
+
+        assert (
+            await sched_svc.count_scheduled_events(
+                user_id=user.id, include_inactive=True
+            )
+            == 0
+        )
+        assert (
+            await sched_svc.count_scheduled_events(
+                user_id=user.id, bot_conversation_id=conv.id, include_inactive=False
+            )
+            == 0
+        )
+        assert rules_svc._to_decimal("NaN") is None
+        with pytest.raises(BusinessError, match="not_found"):
+            await svc.update_bot_trigger(trigger_id=uuid4(), user=user, title="missing")
+        ignored = await dispatch_bot_event(
+            BotEvent(
+                event_type=BotEventType.EXTERNAL_TRIGGER,
+                source=BotEventSource.SCHEDULER,
+                user_id=user.id,
+                bot_conversation_id=conv.id,
+            )
+        )
+        assert ignored.outcome == "ignored"
+        assert (
+            rules_svc.validate_rule_config(
+                {
+                    "source": {"url": "https://a.com"},
+                    "extract": {"mode": "regex", "pattern": r"price=(\d+)", "group": 1},
+                    "condition": {"type": "changed"},
+                }
+            )["extract"]["group"]
+            == 1
+        )
+        assert svc._parse_iso_dt("not-a-date") is None
     finally:
         await Tortoise.close_connections()
