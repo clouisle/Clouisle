@@ -1006,23 +1006,21 @@ async def test_create_integrity_race_and_sweep_cancel_races():
         user, _agent, conv = await _create_fixture()
         now = datetime.now(UTC)
 
-        # IntegrityError race with idempotency_key returns existing row
+        # IntegrityError race with idempotency_key returns the concurrent winner
         existing = await svc.create_bot_trigger(
             user=user,
             bot_conversation_id=conv.id,
             title="Existing",
             rule_config=_price_rule(),
-            idempotency_key="race-key",
+            idempotency_key="seed-race-key",
             dry_run=False,
         )
         assert "BotTrigger" in str(existing)
+        create_mock = AsyncMock(side_effect=IntegrityError("dup"))
+        get_mock = AsyncMock(side_effect=[None, existing])
         with (
-            patch.object(
-                BotTrigger, "get_or_none", new=AsyncMock(side_effect=[None, existing])
-            ),
-            patch.object(
-                BotTrigger, "create", new=AsyncMock(side_effect=IntegrityError("dup"))
-            ),
+            patch.object(BotTrigger, "get_or_none", new=get_mock),
+            patch.object(BotTrigger, "create", new=create_mock),
         ):
             raced = await svc.create_bot_trigger(
                 user=user,
@@ -1033,6 +1031,8 @@ async def test_create_integrity_race_and_sweep_cancel_races():
                 dry_run=False,
             )
         assert raced.id == existing.id
+        create_mock.assert_awaited_once()
+        assert get_mock.await_count == 2
 
         # IntegrityError without idempotency_key re-raises
         with (
@@ -1169,6 +1169,9 @@ async def test_postgres_select_for_update_branches():
             def using_db(self, _conn):
                 return self
 
+            def only(self, *_args):
+                return self
+
             def order_by(self, *_args):
                 return self
 
@@ -1214,6 +1217,31 @@ async def test_postgres_select_for_update_branches():
         assert all(
             call == {"skip_locked": True} for call in sweep_q.select_for_update_calls
         )
+
+        update_q = _DummyQuery(result=trigger)
+        with (
+            patch.object(svc.Tortoise, "get_connection", side_effect=_get_conn),
+            patch.object(svc, "in_transaction", _fake_tx),
+            patch.object(BotTrigger, "filter", return_value=update_q),
+            patch.object(trigger, "save", new=AsyncMock()),
+            patch.object(svc.AuditLogService, "log", new=AsyncMock()),
+            patch.object(svc, "notify_scheduled_tasks_updated", new=AsyncMock()),
+        ):
+            updated = await svc.update_bot_trigger(
+                trigger_id=trigger.id, user=user, title="PG Updated"
+            )
+        assert updated.title == "PG Updated"
+        assert update_q.select_for_update_calls == [{}]
+
+        marker_q = _DummyQuery(result=trigger)
+        with (
+            patch.object(svc.Tortoise, "get_connection", side_effect=_get_conn),
+            patch.object(svc, "in_transaction", _fake_tx),
+            patch.object(BotTrigger, "filter", return_value=marker_q),
+            patch.object(trigger, "save", new=AsyncMock()),
+        ):
+            await svc._patch_json_marker(BotTrigger, trigger.id, "state", "k", "v")
+        assert marker_q.select_for_update_calls == [{}]
     finally:
         await Tortoise.close_connections()
 
@@ -2549,7 +2577,9 @@ async def test_ci_coverage_rotation_migration_orphan_and_json_marker():
         await svc._patch_json_marker(BotTrigger, uuid4(), "state", "k", "v")
         await svc._patch_json_marker(BotTrigger, t_unchanged.id, "state", "k", None)
         await svc._patch_json_marker(BotTrigger, t_unchanged.id, "state", "k", "1")
+        assert (await BotTrigger.get(id=t_unchanged.id)).state["k"] == "1"
         await svc._patch_json_marker(BotTrigger, t_unchanged.id, "state", "k", "1")
+        assert (await BotTrigger.get(id=t_unchanged.id)).state["k"] == "1"
         await svc._patch_json_marker(BotTrigger, t_unchanged.id, "state", "k", None)
         assert "k" not in ((await BotTrigger.get(id=t_unchanged.id)).state or {})
 
@@ -2813,11 +2843,8 @@ async def test_ci_branch_gate_extra_coverage():
         assert svc._parse_iso_dt("  ") is None
         # _rotate_target empty/conflict branches (tool_secret_rotation.py)
         from app.core import tool_secret_rotation as rot
-        from app.models.tool_connection import ToolConnection
 
-        assert rot._source_key_id("plain") in {"legacy", "unknown", "secret_key"}
-        # Ensure we hit at least one dry_run=False skipped_ids branch in sweep_due_bot_triggers
-        assert ToolConnection is not None
+        assert rot._source_key_id("plain") == "legacy"
     finally:
         await Tortoise.close_connections()
 
@@ -2851,8 +2878,10 @@ async def test_round2_triage_regressions():
             idempotency_key="idem-t-1",
             dry_run=False,
         )
-        with patch.object(
-            svc, "count_active_recurring_bot_rules", new=AsyncMock(return_value=999)
+        quota_count = AsyncMock(return_value=999)
+        with (
+            patch.object(BotTrigger, "get_or_none", new=AsyncMock(return_value=None)),
+            patch.object(svc, "count_active_recurring_bot_rules", new=quota_count),
         ):
             same = await svc.create_bot_trigger(
                 user=user,
@@ -2864,6 +2893,7 @@ async def test_round2_triage_regressions():
                 dry_run=False,
             )
         assert same.id == first.id
+        quota_count.assert_not_awaited()
 
         # Same for scheduled events
         ev1 = await sched_svc.create_scheduled_event(
@@ -2874,8 +2904,14 @@ async def test_round2_triage_regressions():
             cron_expr="0 9 * * *",
             idempotency_key="idem-s-1",
         )
-        with patch.object(
-            svc, "count_active_recurring_bot_rules", new=AsyncMock(return_value=999)
+        schedule_quota_count = AsyncMock(return_value=999)
+        with (
+            patch.object(
+                BotScheduledEvent, "get_or_none", new=AsyncMock(return_value=None)
+            ),
+            patch.object(
+                svc, "count_active_recurring_bot_rules", new=schedule_quota_count
+            ),
         ):
             ev2 = await sched_svc.create_scheduled_event(
                 user=user,
@@ -2886,6 +2922,7 @@ async def test_round2_triage_regressions():
                 idempotency_key="idem-s-1",
             )
         assert ev2.id == ev1.id
+        schedule_quota_count.assert_not_awaited()
 
         # 2. Eval config change resets baseline (preserving markers); delivery-only keeps it
         await BotTrigger.filter(id=first.id).update(
@@ -2952,8 +2989,58 @@ async def test_round2_triage_regressions():
         assert reconciled.last_status == "triggered"
         assert reconciled.last_error is None
 
+        # trigger_failed outbox retry reconciles last_status to error
+        failed_event = BotEvent(
+            event_type=BotEventType.EXTERNAL_TRIGGER.value,
+            source=BotEventSource.TRIGGER.value,
+            user_id=user.id,
+            bot_conversation_id=conv.id,
+            idempotency_key=f"trigger:{first.id}:failed:test",
+            payload={
+                "kind": "trigger_failed",
+                "title": "Paused",
+                "content": "Failed",
+            },
+        )
+        d_failed = await BotTriggerDelivery.create(
+            id=UUID(failed_event.event_id),
+            trigger_id=first.id,
+            event=failed_event.to_dict(),
+            retry_at=now - timedelta(seconds=5),
+        )
+        with patch(
+            "app.services.bot_triggers.emit_bot_event",
+            new=AsyncMock(side_effect=RuntimeError("broker down")),
+        ):
+            assert await svc._deliver_trigger_outbox_row(d_failed, current=now) == 0
+        await BotTriggerDelivery.filter(id=d_failed.id).update(
+            retry_at=now - timedelta(seconds=1)
+        )
+        d_failed_retry = await BotTriggerDelivery.get(id=d_failed.id)
+        with patch("app.services.bot_triggers.emit_bot_event", new=AsyncMock()):
+            assert (
+                await svc._deliver_trigger_outbox_row(d_failed_retry, current=now) == 1
+            )
+        assert (await BotTrigger.get(id=first.id)).last_status == "error"
+
+        other_user, _other_agent, other_conv = await _create_fixture()
+        with pytest.raises(BusinessError) as foreign_update:
+            await svc.update_bot_trigger(
+                trigger_id=first.id, user=other_user, title="Stolen"
+            )
+        assert foreign_update.value.status_code == 404
+        foreign_tool = json.loads(
+            await execute_coordinator_tool(
+                tool_name=COORDINATOR_UPDATE_TRIGGER_TOOL,
+                arguments={"trigger_id": str(first.id), "title": "Stolen"},
+                user=other_user,
+                bot_conversation_id=other_conv.id,
+            )
+        )
+        assert "error" in foreign_tool
+
         # 5. Cancel removes pending deliveries; guard discards cancelled-trigger deliveries
-        d_cancel = await BotTriggerDelivery.create(
+        await BotTriggerDelivery.create(
             id=uuid4(),
             trigger_id=first.id,
             event=event.to_dict(),
@@ -2971,7 +3058,7 @@ async def test_round2_triage_regressions():
         with patch("app.services.bot_triggers.emit_bot_event", new=AsyncMock()) as m_em:
             assert await svc._deliver_trigger_outbox_row(d_late, current=now) == 0
             m_em.assert_not_awaited()
-        assert await BotTriggerDelivery.filter(id=d_cancel.id).count() == 0
+        assert await BotTriggerDelivery.filter(id=d_late.id).count() == 0
 
         # 6. Coordinator list_watch_rules pagination & update_watch_rule clear max_triggers
         capped = await svc.create_bot_trigger(
@@ -3000,9 +3087,6 @@ async def test_round2_triage_regressions():
             bot_conversation_id=conv.id,
         )
         assert (await BotTrigger.get(id=capped.id)).max_triggers is None
-
-        # Ensure BotScheduledEvent imported cleanly for assertions
-        assert await BotScheduledEvent.filter(id=ev1.id).count() == 1
 
         # 7. Cover final residual branches in outbox claim, lease check, and resume_scheduled_event
         stale_d = await BotTriggerDelivery.create(
@@ -3046,3 +3130,167 @@ async def test_round2_triage_regressions():
             await sched_svc.resume_scheduled_event(event_id=once_ev.id, user=user)
     finally:
         await Tortoise.close_connections()
+
+
+@pytest.mark.anyio
+async def test_trigger_bounds_expired_resume_and_sweep_isolation():
+    from app.services.bot_activity import BotTimelineInjector
+
+    await _init_db()
+    try:
+        user, _agent, conv = await _create_fixture()
+
+        for bounds in (
+            {"max_triggers": svc.MAX_TRIGGERS_LIMIT + 1},
+            {"cooldown_seconds": svc.MAX_COOLDOWN_SECONDS + 1},
+            {"idempotency_key": "k" * (svc.MAX_IDEMPOTENCY_KEY_CHARS + 1)},
+        ):
+            with pytest.raises(BusinessError):
+                await svc.create_bot_trigger(
+                    user=user,
+                    bot_conversation_id=conv.id,
+                    title="Bounds",
+                    rule_config=_price_rule(),
+                    dry_run=False,
+                    **bounds,
+                )
+
+        with (
+            patch(
+                "app.services.bot_triggers.fetch_rule_source",
+                new=AsyncMock(side_effect=RuntimeError("boom")),
+            ),
+            pytest.raises(BusinessError) as dry_exc,
+        ):
+            await svc.dry_run_bot_trigger_rule(
+                title="Preview", rule_config=_price_rule()
+            )
+        assert dry_exc.value.status_code == 400
+        assert "Rule dry-run failed" in dry_exc.value.data["detail"]
+
+        expiring = await svc.create_bot_trigger(
+            user=user,
+            bot_conversation_id=conv.id,
+            title="Expiring",
+            rule_config=_price_rule(),
+            expires_at=datetime.now(UTC) + timedelta(minutes=5),
+            dry_run=False,
+        )
+        await svc.pause_bot_trigger(trigger_id=expiring.id, user=user)
+        await BotTrigger.filter(id=expiring.id).update(
+            expires_at=datetime.now(UTC) - timedelta(seconds=1)
+        )
+        with pytest.raises(BusinessError) as expired_exc:
+            await svc.resume_bot_trigger(trigger_id=expiring.id, user=user)
+        assert expired_exc.value.status_code == 400
+        assert (await BotTrigger.get(id=expiring.id)).status == BotTriggerStatus.PAUSED
+
+        assert svc._strip_internal_state_markers(
+            {
+                "v": 1,
+                "inactive_warned_at": "x",
+                svc.INACTIVE_RESUMED_AT_KEY: "y",
+            }
+        ) == {"v": 1}
+        assert svc._merge_internal_state_markers(
+            {"v": 1, "inactive_warned_at": "stale"}, {}
+        ) == {"v": 1}
+        assert svc._merge_internal_state_markers(
+            {"v": 1, "inactive_warned_at": "stale"},
+            {"inactive_warned_at": "fresh"},
+        ) == {"v": 1, "inactive_warned_at": "fresh"}
+
+        now = datetime.now(UTC)
+        bad = await svc.create_bot_trigger(
+            user=user,
+            bot_conversation_id=conv.id,
+            title="Bad",
+            rule_config=_price_rule(),
+            dry_run=False,
+        )
+        good = await svc.create_bot_trigger(
+            user=user,
+            bot_conversation_id=conv.id,
+            title="Good",
+            rule_config=_price_rule(),
+            dry_run=False,
+        )
+        await BotTrigger.filter(id=bad.id).update(next_run_at=now)
+        await BotTrigger.filter(id=good.id).update(next_run_at=now)
+        evaluated: list = []
+
+        async def evaluate(*, row, **_kwargs):
+            evaluated.append(row.id)
+            if row.id == bad.id:
+                raise RuntimeError("unexpected evaluation failure")
+            return 0
+
+        with patch.object(svc, "_evaluate_and_emit_claimed_trigger", new=evaluate):
+            assert await svc.sweep_due_bot_triggers(now=now) == 0
+        assert set(evaluated) == {bad.id, good.id}
+
+        message = type("Msg", (), {"id": uuid4()})()
+        with (
+            patch(
+                "app.services.bot_activity.synthesize_coordinator_trigger_reply",
+                new=AsyncMock(return_value=("Synthesized", None, None, None)),
+            ) as synthesize,
+            patch.object(
+                BotTimelineInjector,
+                "inject_message",
+                new=AsyncMock(return_value=message),
+            ) as inject,
+        ):
+            delivered = await dispatch_bot_event(
+                BotEvent(
+                    event_type=BotEventType.EXTERNAL_TRIGGER.value,
+                    source=BotEventSource.TRIGGER.value,
+                    user_id=user.id,
+                    bot_conversation_id=conv.id,
+                    payload={
+                        "kind": "trigger_matched",
+                        "delivery_mode": "bot",
+                        "title": "Only Title",
+                        "content": "",
+                    },
+                )
+            )
+        assert delivered.outcome == "delivered"
+        synthesize.assert_awaited_once()
+        inject.assert_awaited_once()
+    finally:
+        await Tortoise.close_connections()
+
+
+@pytest.mark.anyio
+async def test_sweep_singleflight_pg_lock_contention_returns_zero():
+    from types import SimpleNamespace
+
+    fake_connection = SimpleNamespace(
+        fetchval=AsyncMock(return_value=False),
+        close=AsyncMock(),
+    )
+    fake_database = SimpleNamespace(
+        capabilities=SimpleNamespace(dialect="postgres"),
+        host="db",
+        port=5432,
+        user="user",
+        password="pass",
+        database="clouisle",
+        server_settings={},
+        extra={},
+    )
+    fake_connections = SimpleNamespace(get=lambda _name: fake_database)
+    with (
+        patch.object(svc, "connections", fake_connections),
+        patch.object(
+            svc.asyncpg,
+            "connect",
+            new=AsyncMock(return_value=fake_connection),
+        ),
+    ):
+        assert await svc.sweep_due_bot_triggers() == 0
+    fake_connection.fetchval.assert_awaited_once_with(
+        "SELECT pg_try_advisory_lock($1::bigint)", svc._SWEEP_LOCK_KEY
+    )
+    fake_connection.close.assert_awaited_once()

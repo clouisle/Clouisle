@@ -226,7 +226,7 @@ celery_app.conf.beat_schedule = {
     "sweep-due-bot-triggers": {
         "task": "app.tasks.bot_activity.sweep_due_bot_triggers",
         "schedule": 30.0,
-        "options": {"queue": "default"},
+        "options": {"queue": "default", "expires": 25},
     },
 }
 

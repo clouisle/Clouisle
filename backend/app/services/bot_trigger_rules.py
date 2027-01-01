@@ -78,9 +78,14 @@ DEFAULT_MAX_ITEMS = 20
 DEFAULT_MAX_SEEN_IDS = 500
 DEFAULT_FAIL_THRESHOLD = 3
 MAX_DIFF_PREVIEW_ITEMS = 20
+MAX_RULE_STATE_BYTES = 65_536
+MAX_RULE_DIFF_BYTES = 32_768
+MAX_RULE_SUMMARY_TITLE_CHARS = 200
+MAX_RULE_SUMMARY_BODY_CHARS = 4_000
 
 _MISSING = object()
 _TEMPLATE_VAR_RE = re.compile(r"\{([a-zA-Z_][a-zA-Z0-9_]*)\}")
+_THOUSANDS_RE = re.compile(r"^[+-]?\d{1,3}(,\d{3})+(\.\d+)?$")
 _SENSITIVE_HEADER_NAMES: frozenset[str] = frozenset(
     {
         "authorization",
@@ -114,6 +119,67 @@ def _validation_error(detail: str) -> BusinessError:
     )
 
 
+def _validate_bool_option(
+    raw: dict[str, Any], field_name: str, *, default: bool
+) -> bool:
+    key = field_name.rsplit(".", 1)[-1]
+    value = raw.get(key, default)
+    if not isinstance(value, bool):
+        raise _validation_error(f"{field_name} must be a boolean")
+    return value
+
+
+def _check_json_storable(value: Any, *, field_name: str) -> None:
+    if isinstance(value, str):
+        if "\x00" in value:
+            raise ValueError(f"{field_name} contains a NUL character")
+        try:
+            value.encode("utf-8")
+        except UnicodeEncodeError as exc:
+            raise ValueError(
+                f"{field_name} contains an invalid Unicode surrogate"
+            ) from exc
+    elif isinstance(value, dict):
+        for key, item in value.items():
+            _check_json_storable(key, field_name=field_name)
+            _check_json_storable(item, field_name=field_name)
+    elif isinstance(value, (list, tuple)):
+        for item in value:
+            _check_json_storable(item, field_name=field_name)
+
+
+def _json_byte_size(value: Any, *, field_name: str) -> int:
+    try:
+        encoded = json.dumps(value, ensure_ascii=False, allow_nan=False).encode("utf-8")
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"Rule output '{field_name}' must be strict JSON") from exc
+    return len(encoded)
+
+
+def _bound_evaluation_result(result: EvaluationResult) -> EvaluationResult:
+    _check_json_storable(result.next_state, field_name="next_state")
+    state_bytes = _json_byte_size(result.next_state, field_name="next_state")
+    if state_bytes > MAX_RULE_STATE_BYTES:
+        raise ValueError(
+            f"Rule 'next_state' exceeds limit ({state_bytes} > "
+            f"{MAX_RULE_STATE_BYTES} bytes)"
+        )
+    _check_json_storable(result.diff, field_name="diff")
+    diff_bytes = _json_byte_size(result.diff, field_name="diff")
+    if diff_bytes > MAX_RULE_DIFF_BYTES:
+        raise ValueError(
+            f"Rule 'diff' exceeds limit ({diff_bytes} > {MAX_RULE_DIFF_BYTES} bytes)"
+        )
+    return EvaluationResult(
+        should_emit=result.should_emit,
+        is_baseline=result.is_baseline,
+        next_state=result.next_state,
+        summary_title=result.summary_title[:MAX_RULE_SUMMARY_TITLE_CHARS],
+        summary_body=result.summary_body[:MAX_RULE_SUMMARY_BODY_CHARS],
+        diff=result.diff,
+    )
+
+
 def _to_decimal(value: Any) -> Decimal | None:
     if isinstance(value, bool) or value is None:
         return None
@@ -125,9 +191,13 @@ def _to_decimal(value: Any) -> Decimal | None:
         dec = Decimal(str(value))
         return dec if dec.is_finite() else None
     if isinstance(value, str):
-        cleaned = value.strip().replace(",", "")
+        cleaned = value.strip()
         if not cleaned:
             return None
+        if "," in cleaned:
+            if not _THOUSANDS_RE.match(cleaned):
+                return None
+            cleaned = cleaned.replace(",", "")
         try:
             dec = Decimal(cleaned)
         except InvalidOperation:
@@ -137,6 +207,8 @@ def _to_decimal(value: Any) -> Decimal | None:
 
 
 def _values_equal(left: Any, right: Any, *, normalize_numbers: bool = True) -> bool:
+    if isinstance(left, bool) != isinstance(right, bool):
+        return False
     if normalize_numbers:
         dec_l = _to_decimal(left)
         dec_r = _to_decimal(right)
@@ -455,14 +527,16 @@ def validate_rule_config(raw: dict[str, Any]) -> dict[str, Any]:
             raise _validation_error(
                 f"condition.threshold must be numeric for {cond_type}"
             )
-        if cond_type in {"drop_pct", "rise_pct"} and dec < 0:
-            raise _validation_error(f"condition.threshold must be >= 0 for {cond_type}")
+        if cond_type in {"drop_pct", "rise_pct"} and dec <= 0:
+            raise _validation_error(f"condition.threshold must be > 0 for {cond_type}")
         normalized_condition["threshold"] = str(dec)
     if cond_type in {"lt", "lte", "gt", "gte"}:
-        normalized_condition["edge_trigger"] = bool(condition.get("edge_trigger", True))
+        normalized_condition["edge_trigger"] = _validate_bool_option(
+            condition, "condition.edge_trigger", default=True
+        )
     if cond_type == "changed":
-        normalized_condition["normalize_numbers"] = bool(
-            condition.get("normalize_numbers", True)
+        normalized_condition["normalize_numbers"] = _validate_bool_option(
+            condition, "condition.normalize_numbers", default=True
         )
     if cond_type == "list_diff":
         watch_fields = condition.get("watch_fields")
@@ -472,8 +546,8 @@ def validate_rule_config(raw: dict[str, Any]) -> dict[str, Any]:
             normalized_condition["watch_fields"] = [
                 str(f).strip() for f in watch_fields if str(f).strip()
             ]
-        normalized_condition["normalize_numbers"] = bool(
-            condition.get("normalize_numbers", True)
+        normalized_condition["normalize_numbers"] = _validate_bool_option(
+            condition, "condition.normalize_numbers", default=True
         )
         normalized_condition["filters"] = _validate_filters(condition.get("filters"))
     if cond_type == "dedup_new":
@@ -569,8 +643,8 @@ def validate_rule_config(raw: dict[str, Any]) -> dict[str, Any]:
         ),
     }
     if not emit_first_unsupported:
-        normalized_guard["emit_on_first_run"] = bool(
-            raw_guard.get("emit_on_first_run", default_emit_first)
+        normalized_guard["emit_on_first_run"] = _validate_bool_option(
+            raw_guard, "guard.emit_on_first_run", default=default_emit_first
         )
 
     return {
@@ -674,7 +748,7 @@ async def fetch_rule_source(
 
         if client is not None:
             return await _do_request(client)
-        async with httpx2.AsyncClient(timeout=timeout) as http_client:
+        async with httpx2.AsyncClient(timeout=timeout, trust_env=False) as http_client:
             return await _do_request(http_client)
 
     try:
@@ -890,9 +964,17 @@ def _evaluate_list_diff(
 ) -> EvaluationResult:
     filters = condition.get("filters") or []
     filtered = [it for it in items if _item_matches_filters(it, filters)]
-    current_map: dict[str, dict[str, Any]] = {
-        it["_id"]: {k: v for k, v in it.items() if k != "_id"} for it in filtered
-    }
+    watch_fields = condition.get("watch_fields")
+    if watch_fields:
+        projected_fields = [str(f) for f in watch_fields]
+        current_map: dict[str, dict[str, Any]] = {
+            it["_id"]: {k: it[k] for k in projected_fields if k in it}
+            for it in filtered
+        }
+    else:
+        current_map = {
+            it["_id"]: {k: v for k, v in it.items() if k != "_id"} for it in filtered
+        }
     initialized = bool(prev_state.get("initialized"))
     if not initialized:
         next_state = {
@@ -913,7 +995,6 @@ def _evaluate_list_diff(
     prev_missing: dict[str, int] = dict(prev_state.get("missing_counts") or {})
     missing_confirmations = int(guard.get("missing_confirmations", 1))
     normalize_numbers = bool(condition.get("normalize_numbers", True))
-    watch_fields = condition.get("watch_fields")
 
     added = [item_id for item_id in current_map if item_id not in prev_map]
     removed: list[str] = []
@@ -927,7 +1008,11 @@ def _evaluate_list_diff(
             if count >= missing_confirmations:
                 removed.append(item_id)
             else:
-                next_map[item_id] = old_fields
+                next_map[item_id] = (
+                    {k: old_fields.get(k) for k in watch_fields}
+                    if watch_fields
+                    else old_fields
+                )
                 next_missing[item_id] = count
             continue
         new_fields = current_map[item_id]
@@ -1018,16 +1103,27 @@ def _evaluate_dedup_new(
     max_items = int(condition.get("max_items", DEFAULT_MAX_ITEMS))
 
     new_items: list[dict[str, Any]] = []
+    current_unique: list[str] = []
+    current_seen: set[str] = set()
     for it in filtered:
         item_id = it["_id"]
+        if item_id not in current_seen:
+            current_seen.add(item_id)
+            current_unique.append(item_id)
         if item_id in seen_set:
             continue
         new_items.append(it)
         seen_set.add(item_id)
-        seen_list.append(item_id)
 
-    if len(seen_list) > max_seen:
-        seen_list = seen_list[-max_seen:]
+    if len(current_unique) > max_seen:
+        raise ValueError(
+            f"Feed contains {len(current_unique)} unique items, exceeding "
+            f"guard.max_seen_ids ({max_seen}); increase max_seen_ids or narrow filters"
+        )
+    historical = [item_id for item_id in seen_list if item_id not in current_seen]
+    remaining_slots = max_seen - len(current_unique)
+    kept_historical = historical[-remaining_slots:] if remaining_slots > 0 else []
+    seen_list = [*kept_historical, *current_unique]
 
     next_state = {"initialized": True, "seen_ids": seen_list}
 
@@ -1042,6 +1138,10 @@ def _evaluate_dedup_new(
         )
 
     emitted_items = new_items[:max_items]
+    diff_items = [
+        {k: it[k] for k in ("_id", "title", "name", "url") if k in it}
+        for it in emitted_items
+    ]
     lines: list[str] = []
     for idx, it in enumerate(emitted_items, start=1):
         label = str(it.get("title") or it.get("name") or it["_id"])
@@ -1065,14 +1165,14 @@ def _evaluate_dedup_new(
         summary_title=summary_title,
         summary_body=summary_body,
         diff={
-            "items": emitted_items,
+            "items": diff_items,
             "count": len(emitted_items),
             "total_new": len(new_items),
         },
     )
 
 
-def evaluate_rule(
+def _evaluate_rule_unbounded(
     extracted: Any,
     prev_state: dict[str, Any] | None,
     rule_config: dict[str, Any],
@@ -1201,9 +1301,10 @@ def evaluate_rule(
             diff={"old": prev_value, "new": str(dec_val)},
         )
     pct_change = ((dec_val - dec_prev) / abs(dec_prev)) * Decimal("100")
-    should_emit = (
-        pct_change <= -threshold if cond_type == "drop_pct" else pct_change >= threshold
-    )
+    if cond_type == "drop_pct":
+        should_emit = pct_change < 0 if threshold == 0 else pct_change <= -threshold
+    else:
+        should_emit = pct_change > 0 if threshold == 0 else pct_change >= threshold
     rounded_pct = pct_change.quantize(Decimal("0.01"))
     vars_map = {
         "title": title,
@@ -1233,8 +1334,23 @@ def evaluate_rule(
     )
 
 
+def evaluate_rule(
+    extracted: Any,
+    prev_state: dict[str, Any] | None,
+    rule_config: dict[str, Any],
+    *,
+    title: str,
+) -> EvaluationResult:
+    """Evaluate extracted data and enforce persisted JSON size/charset bounds."""
+    return _bound_evaluation_result(
+        _evaluate_rule_unbounded(extracted, prev_state, rule_config, title=title)
+    )
+
+
 __all__ = [
     "EvaluationResult",
+    "MAX_RULE_DIFF_BYTES",
+    "MAX_RULE_STATE_BYTES",
     "decrypt_rule_config_headers",
     "encrypt_rule_config",
     "evaluate_rule",

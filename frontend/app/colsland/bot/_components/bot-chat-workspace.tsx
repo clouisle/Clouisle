@@ -90,7 +90,7 @@ export function BotChatWorkspace() {
   const [activities, setActivities] = React.useState<BotActivity[]>([])
   const [activitiesLoading, setActivitiesLoading] = React.useState(true)
   const [scheduledTasksVersion, setScheduledTasksVersion] = React.useState(0)
-  const prevStreamingRef = React.useRef(false)
+  const prevBusyRef = React.useRef(false)
 
   const scrollRef = React.useRef<HTMLDivElement>(null)
   const isNearBottomRef = React.useRef(true)
@@ -276,11 +276,15 @@ export function BotChatWorkspace() {
   }, [])
   reloadTimelineRef.current = reloadTimelineMessages
 
+  const isChatBusy = isStreaming || chatLoading
   React.useEffect(() => {
-    if (prevStreamingRef.current && !isStreaming) {
+    if (prevBusyRef.current && !isChatBusy) {
       setScheduledTasksVersion((prev) => prev + 1)
     }
-    prevStreamingRef.current = isStreaming
+    prevBusyRef.current = isChatBusy
+  }, [isChatBusy])
+
+  React.useEffect(() => {
     if (isStreaming || !pendingTimelineReloadRef.current) return
     const targetConvId = activeConversationIdRef.current
     if (!targetConvId) return

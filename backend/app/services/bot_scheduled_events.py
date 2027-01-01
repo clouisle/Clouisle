@@ -382,7 +382,9 @@ async def create_scheduled_event(
             )
         cleaned_cron = cron_expr.strip()
         next_run_at = compute_next_cron_run_at(cleaned_cron, effective_tz)
-        if effective_max_runs is None or effective_max_runs > 1:
+        if (
+            effective_max_runs is None or effective_max_runs > 1
+        ) and not idempotency_key:
             from app.services.bot_triggers import ensure_recurring_bot_rule_quota
 
             await ensure_recurring_bot_rule_quota(user.id)
@@ -872,9 +874,11 @@ __all__ = [
     "ALLOWED_SCHEDULED_EVENT_TYPES",
     "cancel_scheduled_event",
     "compute_next_cron_run_at",
+    "count_scheduled_events",
     "create_scheduled_event",
     "list_scheduled_events",
     "resolve_effective_timezone",
+    "resume_scheduled_event",
     "serialize_scheduled_event",
     "sweep_due_bot_scheduled_events",
 ]

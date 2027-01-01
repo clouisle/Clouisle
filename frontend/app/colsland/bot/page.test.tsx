@@ -1123,6 +1123,73 @@ describe('Dedicated Colsland Bot messenger page', () => {
     expect(getConversation.mock.calls.length).toBe(2)
   })
 
+  test('refreshes scheduled tasks when chat loading finishes without a streaming frame', async () => {
+    globalThis.localStorage = storage()
+    globalThis.localStorage.setItem('access_token', 'tok')
+    spyOn(authApi, 'getCurrentUser').mockResolvedValue({} as User)
+    spyOn(colslandApi, 'getBot').mockResolvedValue({
+      id: 'bot-1',
+      agent_id: 'agent-1',
+      conversation_id: 'conv-1',
+      name: 'Colsland Bot',
+      created_at: '2026-12-29T00:00:00Z',
+      updated_at: '2026-12-29T00:00:00Z',
+    })
+    getAgent.mockResolvedValue({
+      id: 'agent-1',
+      name: 'Colsland Bot',
+      enable_attachments: false,
+    })
+    getConversation.mockResolvedValue({ messages: [] })
+    spyOn(colslandApi, 'listActivities').mockResolvedValue({ active_count: 0, items: [] })
+    spyOn(colslandApi, 'streamActivities').mockReturnValue({
+      stream: Promise.resolve(new Response('', { status: 200 })),
+      abort: () => {},
+    })
+    const listSchedules = spyOn(colslandApi, 'listScheduledEvents').mockResolvedValue({
+      items: [],
+      total: 0,
+    })
+    spyOn(colslandApi, 'listTriggers').mockResolvedValue({ items: [], total: 0 })
+
+    chatState.isLoading = true
+    await act(async () => {
+      renderer = renderPage()
+      await flush()
+    })
+    await act(async () => {
+      const openBtn = document.querySelector(
+        '[data-testid="bot-panel-open"]',
+      ) as HTMLButtonElement | null
+      expect(openBtn).not.toBeNull()
+      openBtn!.click()
+      await flush()
+    })
+    const callsBefore = listSchedules.mock.calls.length
+
+    chatState.isLoading = false
+    await act(async () => {
+      renderer!.update(
+        <MemoryRouter initialEntries={['/colsland/bot']}>
+          <NextIntlClientProvider
+            locale="en"
+            timeZone="UTC"
+            messages={{
+              ...platformMessages,
+              ...chatMessages,
+              common: commonMessages.common,
+            }}
+          >
+            <ColslandBotPage />
+          </NextIntlClientProvider>
+        </MemoryRouter>,
+      )
+      await flush()
+    })
+
+    expect(listSchedules.mock.calls.length).toBeGreaterThan(callsBefore)
+  })
+
   test('does not render raw sub-agent ask_user forms for waiting_input activities and shows mediation log in details', async () => {
     globalThis.localStorage = storage()
     globalThis.localStorage.setItem('access_token', 'tok')

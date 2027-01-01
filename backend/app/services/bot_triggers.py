@@ -3,14 +3,18 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import logging
 import random
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
+from weakref import WeakKeyDictionary
 
-from tortoise import Tortoise
+import asyncpg
+from tortoise import Tortoise, connections
 from tortoise.exceptions import IntegrityError
 from tortoise.expressions import Q, Subquery
 from tortoise.transactions import in_transaction
@@ -75,8 +79,75 @@ MAX_FAILURE_BACKOFF_SECONDS = 3600
 MAX_INTERVAL_JITTER_SECONDS = 120
 MAX_CRON_JITTER_SECONDS = 30
 MAX_DRY_RUN_SCRIPT_TIMEOUT_SECONDS = 60
+MAX_TRIGGERS_LIMIT = 10_000
+MAX_COOLDOWN_SECONDS = 604_800
+MAX_IDEMPOTENCY_KEY_CHARS = 128
 _DRY_RUN_SEMAPHORE = asyncio.Semaphore(4)
 _WARNED_STATE_KEY = "inactive_warned_at"
+_STATE_MARKERS = (_WARNED_STATE_KEY, INACTIVE_RESUMED_AT_KEY)
+_SWEEP_LOCK_KEY = int.from_bytes(
+    hashlib.sha256(b"clouisle:bot_trigger:sweep").digest()[:8], "big", signed=True
+)
+_SQLITE_SWEEP_LOCKS: WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Lock] = (
+    WeakKeyDictionary()
+)
+
+
+@asynccontextmanager
+async def _sweep_singleflight_lock():
+    """Serialize sweeper runs across workers; skip overlapping Beat ticks."""
+    database = connections.get("default")
+    if database.capabilities.dialect == "sqlite":
+        loop = asyncio.get_running_loop()
+        lock = _SQLITE_SWEEP_LOCKS.get(loop)
+        if lock is None:
+            lock = asyncio.Lock()
+            _SQLITE_SWEEP_LOCKS[loop] = lock
+        async with lock:
+            yield True
+        return
+
+    connection = await asyncpg.connect(
+        host=database.host,
+        port=database.port,
+        user=database.user,
+        password=database.password,
+        database=database.database,
+        server_settings=database.server_settings,
+        **database.extra,
+    )
+    acquired = False
+    try:
+        acquired = bool(
+            await connection.fetchval(
+                "SELECT pg_try_advisory_lock($1::bigint)", _SWEEP_LOCK_KEY
+            )
+        )
+        yield acquired
+    finally:
+        try:
+            if acquired:
+                await connection.fetchval(
+                    "SELECT pg_advisory_unlock($1::bigint)", _SWEEP_LOCK_KEY
+                )
+        finally:
+            await connection.close()
+
+
+def _strip_internal_state_markers(state: dict[str, Any]) -> dict[str, Any]:
+    return {key: value for key, value in state.items() if key not in _STATE_MARKERS}
+
+
+def _merge_internal_state_markers(
+    base_state: dict[str, Any],
+    fresh_state: dict[str, Any] | None,
+) -> dict[str, Any]:
+    merged = _strip_internal_state_markers(base_state)
+    if isinstance(fresh_state, dict):
+        for marker in _STATE_MARKERS:
+            if marker in fresh_state:
+                merged[marker] = fresh_state[marker]
+    return merged
 
 
 @dataclass(frozen=True, slots=True)
@@ -243,6 +314,55 @@ def _validate_config_for_kind(
 def is_recurring_limit(max_count: int | None) -> bool:
     """Return True for continuous/recurring rules (None or > 1); False for one-shot."""
     return max_count is None or max_count > 1
+
+
+async def _run_bounded_dry_run_evaluation(
+    *,
+    trigger_kind: BotTriggerKind,
+    normalized_rule: dict[str, Any],
+    title: str,
+    policy: BotTriggerPolicy,
+    prev_state: dict[str, Any] | None = None,
+    current: datetime | None = None,
+) -> tuple[Any, Any]:
+    """Execute one bounded dry-run evaluation shared by preview and create."""
+    async with _DRY_RUN_SEMAPHORE:
+        if trigger_kind == BotTriggerKind.SCRIPT:
+            dry_timeout = min(
+                int(
+                    normalized_rule["script"].get("timeout_seconds")
+                    or policy.script_timeout_seconds
+                ),
+                MAX_DRY_RUN_SCRIPT_TIMEOUT_SECONDS,
+            )
+            dry_config = {
+                **normalized_rule,
+                "script": {**normalized_rule["script"], "timeout_seconds": dry_timeout},
+            }
+            evaluation = await execute_script_trigger(
+                dry_config,
+                prev_state or {},
+                title=title,
+                allow_network=policy.script_allow_network,
+                default_timeout_seconds=min(
+                    policy.script_timeout_seconds, MAX_DRY_RUN_SCRIPT_TIMEOUT_SECONDS
+                ),
+                current=current,
+            )
+            return evaluation, evaluation.diff or evaluation.next_state
+
+        raw_json, raw_text = await fetch_rule_source(normalized_rule["source"])
+        extracted = await extract_value_async(
+            raw_json, raw_text, normalized_rule["extract"]
+        )
+        evaluation = evaluate_rule(
+            extracted,
+            prev_state or {},
+            normalized_rule,
+            title=title,
+        )
+        preview = extracted[:10] if isinstance(extracted, list) else extracted
+        return evaluation, preview
 
 
 async def notify_scheduled_tasks_updated(
@@ -545,41 +665,23 @@ async def dry_run_bot_trigger_rule(
         )
     normalized = _validate_config_for_kind(trigger_kind, rule_config, policy)
     cleaned_title = title.strip()[:200] or "Watch Rule"
-    async with _DRY_RUN_SEMAPHORE:
-        if trigger_kind == BotTriggerKind.SCRIPT:
-            dry_timeout = min(
-                int(
-                    normalized["script"].get("timeout_seconds")
-                    or policy.script_timeout_seconds
-                ),
-                MAX_DRY_RUN_SCRIPT_TIMEOUT_SECONDS,
-            )
-            dry_config = {
-                **normalized,
-                "script": {**normalized["script"], "timeout_seconds": dry_timeout},
-            }
-            evaluation = await execute_script_trigger(
-                dry_config,
-                prev_state or {},
-                title=cleaned_title,
-                allow_network=policy.script_allow_network,
-                default_timeout_seconds=min(
-                    policy.script_timeout_seconds, MAX_DRY_RUN_SCRIPT_TIMEOUT_SECONDS
-                ),
-            )
-            preview: Any = evaluation.diff or evaluation.next_state
-        else:
-            raw_json, raw_text = await fetch_rule_source(normalized["source"])
-            extracted = await extract_value_async(
-                raw_json, raw_text, normalized["extract"]
-            )
-            evaluation = evaluate_rule(
-                extracted,
-                prev_state or {},
-                normalized,
-                title=cleaned_title,
-            )
-            preview = extracted[:10] if isinstance(extracted, list) else extracted
+    try:
+        evaluation, preview = await _run_bounded_dry_run_evaluation(
+            trigger_kind=trigger_kind,
+            normalized_rule=normalized,
+            title=cleaned_title,
+            policy=policy,
+            prev_state=prev_state,
+        )
+    except BusinessError:
+        raise
+    except Exception as exc:
+        raise BusinessError(
+            code=ResponseCode.VALIDATION_ERROR,
+            msg_key="validation_error",
+            status_code=400,
+            data={"detail": f"Rule dry-run failed: {exc}"},
+        ) from exc
     return {
         "ok": True,
         "would_emit": evaluation.should_emit,
@@ -631,6 +733,18 @@ async def create_bot_trigger(
         )
 
     cleaned_key = (idempotency_key or "").strip() or None
+    if cleaned_key and len(cleaned_key) > MAX_IDEMPOTENCY_KEY_CHARS:
+        raise BusinessError(
+            code=ResponseCode.VALIDATION_ERROR,
+            msg_key="validation_error",
+            status_code=400,
+            data={
+                "detail": (
+                    "idempotency_key must be at most "
+                    f"{MAX_IDEMPOTENCY_KEY_CHARS} characters"
+                )
+            },
+        )
     if cleaned_key:
         existing = await BotTrigger.get_or_none(
             user_id=user.id,
@@ -643,26 +757,38 @@ async def create_bot_trigger(
         isinstance(max_triggers, bool)
         or not isinstance(max_triggers, int)
         or max_triggers < 1
+        or max_triggers > MAX_TRIGGERS_LIMIT
     ):
         raise BusinessError(
             code=ResponseCode.VALIDATION_ERROR,
             msg_key="validation_error",
             status_code=400,
-            data={"detail": "max_triggers must be a positive integer"},
+            data={
+                "detail": (
+                    f"max_triggers must be an integer between 1 and "
+                    f"{MAX_TRIGGERS_LIMIT}"
+                )
+            },
         )
     if (
         isinstance(cooldown_seconds, bool)
         or not isinstance(cooldown_seconds, int)
         or cooldown_seconds < 0
+        or cooldown_seconds > MAX_COOLDOWN_SECONDS
     ):
         raise BusinessError(
             code=ResponseCode.VALIDATION_ERROR,
             msg_key="validation_error",
             status_code=400,
-            data={"detail": "cooldown_seconds must be a non-negative integer"},
+            data={
+                "detail": (
+                    f"cooldown_seconds must be an integer between 0 and "
+                    f"{MAX_COOLDOWN_SECONDS}"
+                )
+            },
         )
 
-    if is_recurring_limit(max_triggers):
+    if not cleaned_key and is_recurring_limit(max_triggers):
         await ensure_recurring_bot_rule_quota(
             user.id, max_active=policy.max_active_per_user
         )
@@ -691,26 +817,13 @@ async def create_bot_trigger(
     last_run_at: datetime | None = None
     if dry_run:
         try:
-            if trigger_kind == BotTriggerKind.SCRIPT:
-                evaluation = await execute_script_trigger(
-                    normalized_rule,
-                    {},
-                    title=cleaned_title,
-                    allow_network=policy.script_allow_network,
-                    default_timeout_seconds=policy.script_timeout_seconds,
-                    current=current,
-                )
-            else:
-                raw_json, raw_text = await fetch_rule_source(normalized_rule["source"])
-                extracted = await extract_value_async(
-                    raw_json, raw_text, normalized_rule["extract"]
-                )
-                evaluation = evaluate_rule(
-                    extracted,
-                    {},
-                    normalized_rule,
-                    title=cleaned_title,
-                )
+            evaluation, _ = await _run_bounded_dry_run_evaluation(
+                trigger_kind=trigger_kind,
+                normalized_rule=normalized_rule,
+                title=cleaned_title,
+                policy=policy,
+                current=current,
+            )
         except BusinessError:
             raise
         except Exception as exc:
@@ -1020,12 +1133,18 @@ async def update_bot_trigger(
                 isinstance(max_triggers, bool)
                 or not isinstance(max_triggers, int)
                 or max_triggers < 1
+                or max_triggers > MAX_TRIGGERS_LIMIT
             ):
                 raise BusinessError(
                     code=ResponseCode.VALIDATION_ERROR,
                     msg_key="validation_error",
                     status_code=400,
-                    data={"detail": "max_triggers must be a positive integer"},
+                    data={
+                        "detail": (
+                            f"max_triggers must be an integer between 1 and "
+                            f"{MAX_TRIGGERS_LIMIT}"
+                        )
+                    },
                 )
             new_max = max_triggers
         if new_max != item.max_triggers:
@@ -1045,12 +1164,18 @@ async def update_bot_trigger(
                 isinstance(cooldown_seconds, bool)
                 or not isinstance(cooldown_seconds, int)
                 or cooldown_seconds < 0
+                or cooldown_seconds > MAX_COOLDOWN_SECONDS
             ):
                 raise BusinessError(
                     code=ResponseCode.VALIDATION_ERROR,
                     msg_key="validation_error",
                     status_code=400,
-                    data={"detail": "cooldown_seconds must be a non-negative integer"},
+                    data={
+                        "detail": (
+                            f"cooldown_seconds must be an integer between 0 and "
+                            f"{MAX_COOLDOWN_SECONDS}"
+                        )
+                    },
                 )
             item.cooldown_seconds = cooldown_seconds
             update_fields.append("cooldown_seconds")
@@ -1188,6 +1313,14 @@ async def _transition_trigger_status(
             "updated_at",
         ]
         if target_status == BotTriggerStatus.ACTIVE:
+            current = now_utc()
+            if item.expires_at is not None and item.expires_at <= current:
+                raise BusinessError(
+                    code=ResponseCode.VALIDATION_ERROR,
+                    msg_key="validation_error",
+                    status_code=400,
+                    data={"detail": "Trigger has expired and cannot be resumed"},
+                )
             policy = await get_bot_trigger_policy()
             if not policy.enabled:
                 raise BusinessError(
@@ -1204,7 +1337,7 @@ async def _transition_trigger_status(
             item.last_error = None
             resumed_state = dict(item.state or {})
             resumed_state.pop(_WARNED_STATE_KEY, None)
-            resumed_state[INACTIVE_RESUMED_AT_KEY] = now_utc().isoformat()
+            resumed_state[INACTIVE_RESUMED_AT_KEY] = current.isoformat()
             item.state = resumed_state
             transition_fields.append("state")
             item.next_run_at = _compute_next_run_at(
@@ -1212,7 +1345,7 @@ async def _transition_trigger_status(
                 interval_seconds=item.interval_seconds,
                 cron_expr=item.cron_expr,
                 timezone=item.timezone,
-                base_time=now_utc(),
+                base_time=current,
             )
         else:
             item.next_run_at = None
@@ -1394,6 +1527,20 @@ async def sweep_due_bot_triggers(
     now: datetime | None = None,
 ) -> int:
     """Claim due watch triggers as slots become free and drain the durable outbox."""
+    async with _sweep_singleflight_lock() as acquired:
+        if not acquired:
+            return 0
+        return await _sweep_due_bot_triggers_unlocked(
+            limit=limit, concurrency=concurrency, now=now
+        )
+
+
+async def _sweep_due_bot_triggers_unlocked(
+    *,
+    limit: int | None = None,
+    concurrency: int | None = None,
+    now: datetime | None = None,
+) -> int:
     policy = await get_bot_trigger_policy()
     if not policy.enabled:
         return 0
@@ -1500,13 +1647,30 @@ async def sweep_due_bot_triggers(
                     lease_until=row_lease_until,
                     policy=policy,
                 )
+            except Exception:
+                logger.warning(
+                    "Failed evaluating Bot trigger %s during sweep",
+                    row.id,
+                    exc_info=True,
+                )
             finally:
                 if is_script:
                     active_script_slots -= 1
 
     worker_count = max(1, min(effective_concurrency, effective_limit))
-    results = await asyncio.gather(*(_worker_loop() for _ in range(worker_count)))
-    return retried_emitted + sum(results)
+    results = await asyncio.gather(
+        *(_worker_loop() for _ in range(worker_count)),
+        return_exceptions=True,
+    )
+    total = retried_emitted
+    for result in results:
+        if isinstance(result, BaseException):
+            logger.warning(
+                "Bot trigger sweep worker failed: %s", result, exc_info=result
+            )
+            continue
+        total += result
+    return total
 
 
 async def _evaluate_and_emit_claimed_trigger(
@@ -1517,6 +1681,7 @@ async def _evaluate_and_emit_claimed_trigger(
     policy: BotTriggerPolicy | None = None,
 ) -> int:
     effective_policy = policy or await get_bot_trigger_policy()
+    dialect = Tortoise.get_connection("default").capabilities.dialect
     lease = BotTrigger.filter(
         id=row.id,
         status=BotTriggerStatus.ACTIVE,
@@ -1547,6 +1712,7 @@ async def _evaluate_and_emit_claimed_trigger(
         base_time=current,
     )
     try:
+        trigger_state = _strip_internal_state_markers(dict(row.state or {}))
         if _normalize_trigger_kind(row.kind) == BotTriggerKind.SCRIPT:
             if not effective_policy.scripts_enabled:
                 raise RuntimeError(
@@ -1554,7 +1720,7 @@ async def _evaluate_and_emit_claimed_trigger(
                 )
             evaluation = await execute_script_trigger(
                 row.rule_config or {},
-                row.state or {},
+                trigger_state,
                 title=row.title,
                 trigger_id=row.id,
                 run_count=int(row.run_count or 0),
@@ -1569,7 +1735,7 @@ async def _evaluate_and_emit_claimed_trigger(
             )
             evaluation = evaluate_rule(
                 extracted,
-                row.state or {},
+                trigger_state,
                 row.rule_config,
                 title=row.title,
             )
@@ -1636,17 +1802,9 @@ async def _evaluate_and_emit_claimed_trigger(
             and (current - row.last_triggered_at).total_seconds()
             < int(row.cooldown_seconds)
         )
-        # Preserve any inactive_warned_at marker written concurrently or by the
-        # pre-check above so normal rule evaluations never reset the grace window.
-        fresh_row = await BotTrigger.filter(id=row.id).only("state").first()
-        fresh_state = fresh_row.state if fresh_row is not None else None
-        merged_next_state = dict(evaluation.next_state)
-        if isinstance(fresh_state, dict):
-            for marker in (_WARNED_STATE_KEY, INACTIVE_RESUMED_AT_KEY):
-                if marker in fresh_state:
-                    merged_next_state[marker] = fresh_state[marker]
+        # Internal inactivity markers are persisted from the fresh DB row inside
+        # the update transaction so script/rule output can never resurrect them.
         update_fields = {
-            "state": merged_next_state,
             "last_run_at": current,
             "last_error": None,
             "run_count": next_run_count,
@@ -1693,6 +1851,14 @@ async def _evaluate_and_emit_claimed_trigger(
             update_fields["last_status"] = "unchanged"
 
         async with in_transaction() as conn:
+            fresh_query = BotTrigger.filter(id=row.id).using_db(conn).only("state")
+            if dialect != "sqlite":
+                fresh_query = fresh_query.select_for_update()
+            fresh_row = await fresh_query.first()
+            fresh_state = fresh_row.state if fresh_row is not None else None
+            update_fields["state"] = _merge_internal_state_markers(
+                evaluation.next_state, fresh_state
+            )
             updated = await lease.using_db(conn).update(**update_fields)
             if updated != 1:
                 return 0

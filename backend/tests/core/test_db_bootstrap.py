@@ -81,6 +81,35 @@ async def test_runtime_schema_accepts_a_generated_schema():
 
 
 @pytest.mark.anyio
+async def test_bot_trigger_migration_keeps_single_model_index_set():
+    from app.core.bot_activity_migration import init_bot_activity_schema
+
+    await Tortoise.init(db_url="sqlite://:memory:", modules={"models": ["app.models"]})
+    try:
+        await Tortoise.generate_schemas()
+        conn = Tortoise.get_connection("default")
+        # Simulate an upgrade where activity tables exist but trigger tables do not.
+        await conn.execute_query("DROP TABLE bot_trigger_deliveries")
+        await conn.execute_query("DROP TABLE bot_triggers")
+        await init_bot_activity_schema()
+        await Tortoise.generate_schemas()
+        await init_bot_activity_schema()
+        _, trigger_indexes = await conn.execute_query("PRAGMA index_list(bot_triggers)")
+        trigger_names = {row[1] for row in trigger_indexes}
+        assert "idx_bot_triggers_status_next_run" not in trigger_names
+        assert "idx_bot_triggers_user_conv_status" not in trigger_names
+        assert len(trigger_names) >= 2
+        _, delivery_indexes = await conn.execute_query(
+            "PRAGMA index_list(bot_trigger_deliveries)"
+        )
+        delivery_names = {row[1] for row in delivery_indexes}
+        assert "idx_bot_trigger_deliveries_retry_at" not in delivery_names
+        assert len(delivery_names) >= 1
+    finally:
+        await Tortoise.close_connections()
+
+
+@pytest.mark.anyio
 async def test_startup_bootstraps_a_missing_schema_automatically(monkeypatch):
     await Tortoise.init(db_url="sqlite://:memory:", modules={"models": ["app.models"]})
     calls = 0

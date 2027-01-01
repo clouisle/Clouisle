@@ -214,6 +214,12 @@ def test_validate_script_output_contract_and_limits():
         {"should_emit": False, "diff": {"big": "x" * 40_000}},
         {"should_emit": False, "summary_title": 123},
         {"should_emit": False, "summary_body": 123},
+        {"should_emit": False, "next_state": {"bad": "nul\x00"}},
+        {"should_emit": False, "diff": {"bad": "nul\x00"}},
+        {"should_emit": False, "summary_title": "bad\x00"},
+        {"should_emit": False, "summary_body": "bad\x00"},
+        {"should_emit": False, "next_state": {"bad": chr(0xD800)}},
+        {"should_emit": False, "summary_body": chr(0xD800)},
     ]
     for bad in bad_outputs:
         with pytest.raises(ValueError):
@@ -247,15 +253,17 @@ async def test_execute_script_trigger_isolation_and_error_paths():
         },
     )
 
+    script_cfg = _python_script_cfg(with_source=True)
+    trigger_id = uuid4()
     with patch(
         "app.services.bot_trigger_script.fetch_rule_source",
         new=AsyncMock(return_value=(None, "<html><span>80</span></html>")),
     ) as mock_fetch:
         ev = await script_svc.execute_script_trigger(
-            _python_script_cfg(with_source=True),
+            script_cfg,
             {"price": 100},
             title="HTML Watch",
-            trigger_id=uuid4(),
+            trigger_id=trigger_id,
             run_count=2,
             gateway=_FakeGateway(ok_result),
         )
@@ -264,7 +272,18 @@ async def test_execute_script_trigger_isolation_and_error_paths():
     assert ev.next_state == {"price": 80}
     job = captured_jobs[0]
     assert job.source == SandboxJobSource.TRIGGER
+    assert job.language == "python"
+    assert job.command == ["python"]
+    assert job.code == script_cfg["script"]["code"]
     assert job.metadata["network_mode"] == "none"
+    params = job.metadata["params"]
+    assert params["state"] == {"price": 100}
+    assert params["meta"]["trigger_id"] == str(trigger_id)
+    assert params["meta"]["title"] == "HTML Watch"
+    assert params["meta"]["run_count"] == 2
+    assert params["meta"]["now_utc"]
+    assert params["response"]["json"] is None
+    assert params["response"]["text"] == "<html><span>80</span></html>"
     # Credentials/headers must never leak into sandbox params
     assert "headers" not in job.metadata["params"]["response"]
     assert "secret-token" not in json.dumps(job.metadata["params"])
@@ -283,12 +302,73 @@ async def test_execute_script_trigger_isolation_and_error_paths():
     assert captured_jobs[1].metadata["params"]["response"] is None
     assert captured_jobs[1].limits.timeout_seconds == 180.0
 
+    # JavaScript allowlist trigger passes language, command, and egress metadata
+    js_cfg = _python_script_cfg(
+        with_source=False,
+        network_mode="allowlist",
+        allowed_hosts=["example.com"],
+    )
+    js_cfg["script"]["language"] = "javascript"
+    js_cfg["script"]["code"] = "return { should_emit: false, next_state: {} };"
+    await script_svc.execute_script_trigger(
+        js_cfg,
+        {},
+        title="JS",
+        allow_network=True,
+        gateway=_FakeGateway(ok_result),
+    )
+    js_job = captured_jobs[2]
+    assert js_job.language == "javascript"
+    assert js_job.command == ["javascript"]
+    assert js_job.metadata["network_mode"] == "allowlist"
+    assert js_job.metadata["allowed_hosts"] == ["example.com"]
+
+    # Oversized parsed JSON is omitted instead of bloating sandbox params
+    big_json = {"data": "x" * (script_svc.MAX_SCRIPT_RESPONSE_TEXT_CHARS + 100)}
+    with patch(
+        "app.services.bot_trigger_script.fetch_rule_source",
+        new=AsyncMock(return_value=(big_json, "x" * 600_000)),
+    ):
+        await script_svc.execute_script_trigger(
+            script_cfg,
+            {},
+            title="Big",
+            gateway=_FakeGateway(ok_result),
+        )
+    big_params = captured_jobs[3].metadata["params"]
+    assert big_params["response"]["json"] is None
+    assert (
+        len(big_params["response"]["text"]) == script_svc.MAX_SCRIPT_RESPONSE_TEXT_CHARS
+    )
+
     # Missing script config
     with pytest.raises(ValueError):
         await script_svc.execute_script_trigger({}, {}, title="Missing")
 
-    # Revoked network permission fails closed
-    with pytest.raises(BusinessError):
+    # Fetch failure and invalid sandbox success payload propagate clearly
+    with (
+        patch(
+            "app.services.bot_trigger_script.fetch_rule_source",
+            new=AsyncMock(side_effect=RuntimeError("HTTP 404")),
+        ),
+        pytest.raises(RuntimeError, match="HTTP 404"),
+    ):
+        await script_svc.execute_script_trigger(
+            script_cfg, {}, title="Fetch Fail", gateway=_FakeGateway(ok_result)
+        )
+    bad_gw = _FakeGateway(
+        SandboxResult(job_id="j-bad", success=True, result={"should_emit": "yes"})
+    )
+    with pytest.raises(ValueError, match="should_emit"):
+        await script_svc.execute_script_trigger(
+            _python_script_cfg(with_source=False),
+            {},
+            title="Bad Output",
+            gateway=bad_gw,
+        )
+
+    # Revoked network permission fails closed with a clear message
+    with pytest.raises(RuntimeError, match="disabled by administrator policy"):
         await script_svc.execute_script_trigger(
             _python_script_cfg(network_mode="allowlist", allowed_hosts=["example.com"]),
             {},

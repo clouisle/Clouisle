@@ -482,6 +482,9 @@ def get_coordinator_tools_openai() -> list[dict[str, Any]]:
                                 },
                                 "extract": {
                                     "type": "object",
+                                    "description": (
+                                        "Rule triggers only (kind='rule'); omit for kind='script'."
+                                    ),
                                     "properties": {
                                         "mode": {
                                             "type": "string",
@@ -522,6 +525,11 @@ def get_coordinator_tools_openai() -> list[dict[str, Any]]:
                                 },
                                 "condition": {
                                     "type": "object",
+                                    "description": (
+                                        "Rule triggers only (kind='rule'); omit for kind='script'. "
+                                        "filters apply only to list_diff/dedup_new; "
+                                        "drop_pct/rise_pct thresholds must be > 0."
+                                    ),
                                     "properties": {
                                         "type": {
                                             "type": "string",
@@ -593,12 +601,12 @@ def get_coordinator_tools_openai() -> list[dict[str, Any]]:
                                         },
                                         "title_template": {
                                             "type": "string",
-                                            "description": "Optional title template using {title} and condition variables.",
+                                            "description": "Rule triggers only. Optional title template using {title} and condition variables.",
                                         },
                                         "body_template": {
                                             "type": "string",
                                             "description": (
-                                                "Optional body template (omit to use readable default). "
+                                                "Rule triggers only. Optional body template (omit to use readable default). "
                                                 "Available vars: list_diff={title,added_count,removed_count,changed_count,added_list,removed_list,changed_list,summary}; "
                                                 "dedup_new={title,count,total_new,items_text}; "
                                                 "changed/threshold={title,old,new,threshold}; drop_pct/rise_pct adds {pct_change}."
@@ -610,7 +618,10 @@ def get_coordinator_tools_openai() -> list[dict[str, Any]]:
                                 "script": {
                                     "type": "object",
                                     "description": (
-                                        "Required when kind='script'. Executed in the isolated sandbox with "
+                                        "Required when kind='script'; omit for kind='rule'. "
+                                        "Script triggers allow only source, script, delivery.mode/instruction, "
+                                        "and guard.fail_threshold (not extract, condition, templates, or other guard fields). "
+                                        "Executed in the isolated sandbox with "
                                         "params={state,response,meta}. Must return "
                                         "{should_emit: bool, next_state: object, summary_title: str, "
                                         "summary_body: str, diff?: object}."
@@ -650,8 +661,19 @@ def get_coordinator_tools_openai() -> list[dict[str, Any]]:
                                 },
                                 "guard": {
                                     "type": "object",
+                                    "description": (
+                                        "fail_threshold applies to both kinds. emit_on_first_run, "
+                                        "missing_confirmations, and max_seen_ids are rule-only; "
+                                        "emit_on_first_run is unsupported for list_diff/drop_pct/rise_pct; "
+                                        "missing_confirmations/max_seen_ids apply to list_diff/dedup_new."
+                                    ),
                                     "properties": {
-                                        "emit_on_first_run": {"type": "boolean"},
+                                        "emit_on_first_run": {
+                                            "type": "boolean",
+                                            "description": (
+                                                "Rule triggers only; not allowed for list_diff, drop_pct, rise_pct, or kind='script'."
+                                            ),
+                                        },
                                         "fail_threshold": {
                                             "type": "integer",
                                             "minimum": 1,
@@ -661,11 +683,13 @@ def get_coordinator_tools_openai() -> list[dict[str, Any]]:
                                             "type": "integer",
                                             "minimum": 1,
                                             "maximum": 10,
+                                            "description": "Rule triggers only; list_diff only.",
                                         },
                                         "max_seen_ids": {
                                             "type": "integer",
                                             "minimum": 10,
                                             "maximum": 5000,
+                                            "description": "Rule triggers only; dedup_new only.",
                                         },
                                     },
                                 },
@@ -674,6 +698,7 @@ def get_coordinator_tools_openai() -> list[dict[str, Any]]:
                         "max_triggers": {
                             "type": "integer",
                             "minimum": 1,
+                            "maximum": 10000,
                             "description": (
                                 "Maximum times this rule fires before auto-completing. "
                                 "Set 1 for one-shot alerts ('tell me once when...'); omit for continuous monitoring."
@@ -682,11 +707,17 @@ def get_coordinator_tools_openai() -> list[dict[str, Any]]:
                         "cooldown_seconds": {
                             "type": "integer",
                             "minimum": 0,
+                            "maximum": 604800,
                             "default": 0,
                         },
                         "dry_run": {
                             "type": "boolean",
-                            "default": True,
+                            "default": False,
+                            "description": (
+                                "When true, run a synchronous live validation fetch or sandboxed "
+                                "script before creating (up to 30s for HTTP or 60s for scripts); "
+                                "defaults to false so L1 chat turns stay responsive."
+                            ),
                         },
                     },
                     "required": ["title", "rule_config"],
@@ -745,9 +776,17 @@ def get_coordinator_tools_openai() -> list[dict[str, Any]]:
                         "cron_expr": {"type": "string"},
                         "timezone": {"type": "string"},
                         "rule_config": {"type": "object"},
-                        "max_triggers": {"type": ["integer", "null"], "minimum": 1},
+                        "max_triggers": {
+                            "type": ["integer", "null"],
+                            "minimum": 1,
+                            "maximum": 10000,
+                        },
                         "clear_max_triggers": {"type": "boolean"},
-                        "cooldown_seconds": {"type": "integer", "minimum": 0},
+                        "cooldown_seconds": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 604800,
+                        },
                     },
                     "required": ["trigger_id"],
                 },
@@ -1197,7 +1236,7 @@ async def execute_coordinator_tool(
                 timezone=args.get("timezone"),
                 max_triggers=args.get("max_triggers"),
                 cooldown_seconds=int(args.get("cooldown_seconds") or 0),
-                dry_run=bool(args.get("dry_run", True)),
+                dry_run=bool(args.get("dry_run", False)),
             )
             return _compact_trigger_ack(created_trigger, action="created")
 

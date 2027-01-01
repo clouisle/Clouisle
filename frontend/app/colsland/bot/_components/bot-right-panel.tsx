@@ -133,7 +133,14 @@ export function BotRightPanel({
   const [saving, setSaving] = React.useState(false)
   const [selectedActivityId, setSelectedActivityId] = React.useState<string | null>(null)
   const [cancellingId, setCancellingId] = React.useState<string | null>(null)
-  const [hasScheduledTasks, setHasScheduledTasks] = React.useState(false)
+  const [scheduledTasksState, setScheduledTasksState] = React.useState({
+    hasItems: false,
+    loaded: false,
+  })
+  const handleScheduledTasksVisibility = React.useCallback(
+    (hasItems: boolean, loaded: boolean) => setScheduledTasksState({ hasItems, loaded }),
+    [],
+  )
   const avatarInput = React.useRef<HTMLInputElement>(null)
   const instructionsHelpId = React.useId()
 
@@ -355,7 +362,7 @@ export function BotRightPanel({
           <ScheduledTasksSection
             conversationId={conversationId}
             refreshToken={scheduledTasksVersion}
-            onVisibilityChange={setHasScheduledTasks}
+            onVisibilityChange={handleScheduledTasksVisibility}
           />
           {usePersistedActivities && activitiesLoading ? (
             <div className="space-y-4" data-testid="bot-activity-skeleton">
@@ -371,14 +378,14 @@ export function BotRightPanel({
             </div>
           ) : usePersistedActivities ? (
             persistedActivityGroups.length === 0 ? (
-              hasScheduledTasks ? null : (
+              scheduledTasksState.loaded && !scheduledTasksState.hasItems ? (
                 <div className="flex flex-col items-center justify-center py-14 text-center">
                   <p className="text-sm font-medium text-foreground">{t('activityEmpty')}</p>
                   <p className="mt-1.5 max-w-[240px] text-xs leading-relaxed text-muted-foreground">
                     {t('activityEmptyHint')}
                   </p>
                 </div>
-              )
+              ) : null
             ) : (
               <div className="space-y-6">
                 {persistedActivityGroups.map((group) => (
@@ -466,12 +473,14 @@ export function BotRightPanel({
               </div>
             )
           ) : activityGroups.length === 0 ? (
-            <div className="flex flex-col items-center justify-center py-14 text-center">
-              <p className="text-sm font-medium text-foreground">{t('activityEmpty')}</p>
-              <p className="mt-1.5 max-w-[240px] text-xs leading-relaxed text-muted-foreground">
-                {t('activityEmptyHint')}
-              </p>
-            </div>
+            scheduledTasksState.loaded && !scheduledTasksState.hasItems ? (
+              <div className="flex flex-col items-center justify-center py-14 text-center">
+                <p className="text-sm font-medium text-foreground">{t('activityEmpty')}</p>
+                <p className="mt-1.5 max-w-[240px] text-xs leading-relaxed text-muted-foreground">
+                  {t('activityEmptyHint')}
+                </p>
+              </div>
+            ) : null
           ) : (
             <div className="space-y-6">
               {activityGroups.map((group) => (

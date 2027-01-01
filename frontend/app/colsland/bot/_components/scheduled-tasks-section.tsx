@@ -72,7 +72,7 @@ function ScheduledItemIcon({
 export interface ScheduledTasksSectionProps {
   conversationId?: string
   refreshToken?: number | string
-  onVisibilityChange?: (hasItems: boolean) => void
+  onVisibilityChange?: (hasItems: boolean, loaded: boolean) => void
 }
 
 const PAGE_SIZE = 50
@@ -113,6 +113,7 @@ export function ScheduledTasksSection({
   const [includeInactive, setIncludeInactive] = React.useState(false)
 
   const [loading, setLoading] = React.useState(true)
+  const [loaded, setLoaded] = React.useState(false)
   const [refreshing, setRefreshing] = React.useState(false)
   const [loadingMore, setLoadingMore] = React.useState(false)
   const [isFetching, setIsFetching] = React.useState(false)
@@ -128,6 +129,10 @@ export function ScheduledTasksSection({
   const mountedRef = React.useRef(true)
   const activeOffsetsRef = React.useRef(EMPTY_RANGE)
   const inactiveOffsetsRef = React.useRef(EMPTY_RANGE)
+  const conversationIdRef = React.useRef(conversationId)
+  conversationIdRef.current = conversationId
+  const includeInactiveRef = React.useRef(includeInactive)
+  includeInactiveRef.current = includeInactive
   const showHistory = dialogOpen && includeInactive
 
   const cadenceLabels = React.useMemo(
@@ -187,13 +192,14 @@ export function ScheduledTasksSection({
         }
       }
       try {
+        const requestConversationId = conversationIdRef.current
         const [schedRes, trigRes] = await Promise.all([
           fetchScheduledRange(
-            (page) => colslandApi.listScheduledEvents(conversationId, wantInactive, page),
+            (page) => colslandApi.listScheduledEvents(requestConversationId, wantInactive, page),
             schedOffset, schedEnd, range.schedTotal,
           ),
           fetchScheduledRange(
-            (page) => colslandApi.listTriggers(conversationId, wantInactive, page),
+            (page) => colslandApi.listTriggers(requestConversationId, wantInactive, page),
             trigOffset, trigEnd, range.trigTotal,
           ),
         ])
@@ -225,7 +231,11 @@ export function ScheduledTasksSection({
           setItems((prev) => (append ? mergeUniqueByKey(prev, unified) : unified))
         }
         hasLoadedRef.current = true
+        setLoaded(true)
       } catch (error) {
+        if (mountedRef.current && gen === requestGenRef.current) {
+          setLoaded(true)
+        }
         if (!options?.silent && mountedRef.current && gen === requestGenRef.current) {
           console.error('Failed to load scheduled tasks:', error)
         }
@@ -239,7 +249,7 @@ export function ScheduledTasksSection({
         }
       }
     },
-    [conversationId, mergeUniqueByKey],
+    [mergeUniqueByKey],
   )
 
   React.useEffect(() => {
@@ -259,6 +269,8 @@ export function ScheduledTasksSection({
     setActiveTotal(0)
     setHasMoreActive(false)
     setHasMoreInactive(false)
+    setLoaded(false)
+    setLoading(true)
     activeOffsetsRef.current = EMPTY_RANGE
     inactiveOffsetsRef.current = EMPTY_RANGE
     hasLoadedRef.current = false
@@ -269,11 +281,11 @@ export function ScheduledTasksSection({
       withInactive: showHistory,
       silent: hasLoadedRef.current,
     })
-  }, [fetchItems, refreshToken, showHistory])
+  }, [conversationId, fetchItems, refreshToken, showHistory])
 
   React.useEffect(() => {
-    onVisibilityChange?.(items.length > 0)
-  }, [items.length, onVisibilityChange])
+    onVisibilityChange?.(items.length > 0, loaded)
+  }, [items.length, loaded, onVisibilityChange])
 
   const kindLabel = (kind: UnifiedScheduledItem['kind']) => {
     switch (kind) {
@@ -317,6 +329,7 @@ export function ScheduledTasksSection({
     action: 'pause' | 'resume' | 'cancel',
   ) => {
     if (busyKey) return
+    const actionConversationId = conversationIdRef.current
     setBusyKey(`${item.key}:${action}`)
     try {
       if (item.source === 'schedule') {
@@ -339,7 +352,12 @@ export function ScheduledTasksSection({
           toast.success(t('scheduledActionCancelled'))
         }
       }
-      await fetchItems({ withInactive: includeInactive, silent: false })
+      if (conversationIdRef.current === actionConversationId) {
+        await fetchItems({
+          withInactive: includeInactiveRef.current,
+          silent: false,
+        })
+      }
     } catch {
       toast.error(t('scheduledActionFailed'))
     } finally {
@@ -481,6 +499,7 @@ export function ScheduledTasksSection({
                 <button
                   key={key}
                   type="button"
+                  aria-pressed={filter === key}
                   onClick={() => setFilter(key)}
                   className={cn(
                     'min-h-11 rounded-md px-3 py-1 text-xs font-medium transition-colors sm:min-h-7 sm:px-2.5',
@@ -500,6 +519,7 @@ export function ScheduledTasksSection({
             <div className="flex items-center gap-2">
               <button
                 type="button"
+                aria-pressed={includeInactive}
                 onClick={() => setIncludeInactive((prev) => !prev)}
                 className="text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
               >

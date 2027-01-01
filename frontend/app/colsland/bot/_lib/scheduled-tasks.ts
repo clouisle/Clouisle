@@ -165,6 +165,12 @@ export function formatCadenceLabel(item: UnifiedScheduledItem, labels: CadenceLa
         if (dow === '1-5') return labels.weekdays
         if (/^[0-7]$/.test(dow)) return labels.weekly
       }
+      if (/^\d+$/.test(min) && hour === '*' && dom === '*' && mon === '*' && dow === '*') {
+        return labels.everyHours(1)
+      }
+      if (min === '*' && hour === '*' && dom === '*' && mon === '*' && dow === '*') {
+        return labels.everyMinutes(1)
+      }
       if (min.startsWith('*/') && hour === '*' && dom === '*' && mon === '*' && dow === '*') {
         const step = Number(min.slice(2))
         if (Number.isInteger(step) && step > 0 && 60 % step === 0) {

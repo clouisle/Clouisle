@@ -21,6 +21,7 @@ from app.services.bot_trigger_rules import (
     DEFAULT_FAIL_THRESHOLD,
     SUPPORTED_DELIVERY_MODES,
     EvaluationResult,
+    _check_json_storable,
     _reject_unknown_keys,
     _validate_int_range,
     _validation_error,
@@ -217,6 +218,7 @@ def validate_script_output(
     next_state = raw_result.get("next_state", {})
     if not isinstance(next_state, dict):
         raise ValueError("Script return value 'next_state' must be an object")
+    _check_json_storable(next_state, field_name="next_state")
     state_bytes = _json_byte_size(next_state, field_name="next_state")
     if state_bytes > MAX_SCRIPT_STATE_BYTES:
         raise ValueError(
@@ -228,6 +230,7 @@ def validate_script_output(
         diff = {}
     if not isinstance(diff, dict):
         raise ValueError("Script return value 'diff' must be an object")
+    _check_json_storable(diff, field_name="diff")
     diff_bytes = _json_byte_size(diff, field_name="diff")
     if diff_bytes > MAX_SCRIPT_DIFF_BYTES:
         raise ValueError(
@@ -249,6 +252,9 @@ def validate_script_output(
         summary_body = raw_body[:MAX_SCRIPT_SUMMARY_BODY_CHARS]
     else:
         raise ValueError("Script return value 'summary_body' must be a string")
+
+    _check_json_storable(summary_title, field_name="summary_title")
+    _check_json_storable(summary_body, field_name="summary_body")
 
     if should_emit and not summary_body.strip() and delivery_mode != "agent":
         if summary_title.strip():
@@ -295,8 +301,9 @@ async def execute_script_trigger(
 
     network_mode = str(script_cfg.get("network_mode") or "none").strip().lower()
     if network_mode == "allowlist" and not allow_network:
-        raise _validation_error(
-            "Direct outbound network access for watch trigger scripts is disabled by administrator policy"
+        raise RuntimeError(
+            "Direct outbound network access for watch trigger scripts is "
+            "disabled by administrator policy"
         )
 
     response_payload: dict[str, Any] | None = None
@@ -305,6 +312,16 @@ async def execute_script_trigger(
         # Host fetches HTTP with SSRF enforcement and decrypts sensitive headers
         # strictly in host memory; neither headers nor credentials enter params.
         raw_json, raw_text = await fetch_rule_source(source_cfg)
+        if raw_json is not None:
+            try:
+                encoded_json = json.dumps(raw_json, ensure_ascii=False, allow_nan=False)
+            except (TypeError, ValueError):
+                encoded_json = None
+            if (
+                encoded_json is None
+                or len(encoded_json) > MAX_SCRIPT_RESPONSE_TEXT_CHARS
+            ):
+                raw_json = None
         response_payload = {
             "json": raw_json,
             "text": (raw_text or "")[:MAX_SCRIPT_RESPONSE_TEXT_CHARS],

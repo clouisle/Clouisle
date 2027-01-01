@@ -13,7 +13,7 @@
 3. **活动面板即任务中心**：废除前端从消息 `tool_call` 临时拼接活动的做法，引入一等持久化实体 `bot_activities`，直接驱动右侧 `activity` 标签页、内嵌任务卡与产物汇总。
 4. **离页持续运行 & 无损恢复**：关闭 Bot 页面/浏览器不中断 Coordinator 或任何后台 `BotActivity`；进度、审批、产物和终态回传全部持久化至 PostgreSQL（离线时发送站内通知），重开页面通过快照 + SSE 游标无损恢复。
 5. **零历史包袱**：不增加 `legacy` / `super_agent` 双模式开关，不做旧消息向 `bot_activities` 的回填迁移；普通团队 `Agent`、API Key、Embed 嵌入页保持 100% 隔离不受影响。
-6. **为未来主动触发预留统一入口**：本次暂不实现定时/事件主动触发器（`bot_goals` / `bot_triggers`），但通过统一的 `BotTimelineInjector` 与 `Message.origin` 预留零重构接入位。
+6. **统一主动入口已落地并可扩展**：`bot_scheduled_events`、`bot_triggers` 及主动调度已按第 10 节实现，统一复用 `BotTimelineInjector` 与 `Message.origin`；`bot_goals` 与 Webhook 推模式仍作为后续扩展位。
 
 ---
 
@@ -100,7 +100,7 @@ flowchart TB
 ### 3.2 增量扩展现有表（100% 向后兼容）
 
 - `conversations.is_internal_worker` (`BOOLEAN NOT NULL DEFAULT FALSE`)：标记 L2 后台 Worker 专用执行会话。所有面向用户的会话列表接口与 `_latest_conversation_id` 必须过滤 `is_internal_worker=False`。
-- `messages.origin` (`VARCHAR(32) NULL`)：消息来源语义，取值 `user` / `coordinator` / `task_callback` / `proactive`（为未来主动触发预留统一来源字段）。
+- `messages.origin` (`VARCHAR(32) NULL`)：消息来源语义，取值 `user` / `coordinator` / `task_callback` / `proactive`（主动调度与规则触发已使用 `proactive`，后续 Webhook 等入口可复用）。
 - `messages.linked_activity_id` (`UUID NULL`, indexed)：关联的 `bot_activities.id`，便于主对话气泡原位挂载对应任务卡或回传状态。
 
 数据库变更通过 `backend/app/core/bot_activity_migration.py` 接入 `run_bootstrap_steps()`。Schema revision 29 为旧活动表先安装并验证用户级唯一约束，再移除全局唯一约束。构建失败会中止启动并保留旧版本号，下一次启动会自动重试。迁移会幂等清理遗留的 PostgreSQL `LISTEN/NOTIFY` 触发器。SSE 使用 Redis Pub/Sub 唤醒，并由数据库轮询兜底（见第 6 节）。

@@ -597,6 +597,7 @@
       "scriptTimeoutSecondsHint": "创建脚本触发器未显式指定超时时间时使用的默认值；助理可按单条任务在 1-600 秒内自行设置（建议默认 10 秒）。",
       "scriptMaxCodeChars": "脚本代码上限（字符）",
       "scriptMaxCodeCharsHint": "单条监控脚本允许的最大字符数（200-65536 字符，默认 10000 字符，约 300 行代码）。",
+      "helpLabel": "{label}的帮助",
       "defaultBelowMin": "默认监控间隔不能小于最小监控间隔"
     },
     "parsingSettings": {

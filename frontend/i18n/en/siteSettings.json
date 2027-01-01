@@ -597,6 +597,7 @@
       "scriptTimeoutSecondsHint": "Default execution timeout used when a script trigger omits timeout_seconds. The assistant may set any value between 1 and 600 seconds per trigger (10s recommended default).",
       "scriptMaxCodeChars": "Max Script Length (Characters)",
       "scriptMaxCodeCharsHint": "Maximum character length allowed for a single watch trigger script (200-65536 characters; default 10000, ~300 lines of code).",
+      "helpLabel": "Help for {label}",
       "defaultBelowMin": "Default interval must be greater than or equal to the minimum interval"
     },
     "parsingSettings": {

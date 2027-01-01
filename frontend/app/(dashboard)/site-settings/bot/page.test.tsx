@@ -156,6 +156,38 @@ test('blocks save when default interval is below minimum interval', async () => 
   expect(alert.children).toContain('botSettings.defaultBelowMin')
 })
 
+test('links hints to inputs and clears cross-field error when min changes', async () => {
+  await act(async () => {
+    renderer = create(<SiteSettingsBotPage />)
+    await flush()
+  })
+
+  const minInput = renderer!.root.findByProps({ id: 'bot-min-interval' })
+  expect(minInput.props['aria-describedby']).toBe('bot-min-interval-hint')
+  expect(
+    renderer!.root.findByProps({ id: 'bot-min-interval-hint' }).children.join(''),
+  ).toBe('botSettings.minIntervalSecondsHint')
+
+  const defaultInput = renderer!.root.findByProps({ id: 'bot-default-interval' })
+  await act(async () => {
+    defaultInput.props.onChange(300)
+  })
+  const saveButton = renderer!.root
+    .findAllByType('button')
+    .find((node) => node.children.includes('saveChanges'))!
+  await act(async () => {
+    await saveButton.props.onClick()
+  })
+  expect(renderer!.root.findByProps({ role: 'alert' }).children).toContain(
+    'botSettings.defaultBelowMin',
+  )
+
+  await act(async () => {
+    renderer!.root.findByProps({ id: 'bot-min-interval' }).props.onChange(200)
+  })
+  expect(renderer!.root.findAllByProps({ role: 'alert' })).toHaveLength(0)
+})
+
 test('hides save button without update permission', async () => {
   canUpdate = false
   await act(async () => {

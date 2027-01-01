@@ -154,6 +154,32 @@ def test_validate_rule_config_normalizes_defaults_and_rejects_bad_inputs():
             "condition.threshold",
         ),
         (
+            {**_base(), "condition": {"type": "drop_pct", "threshold": 0}},
+            "condition.threshold must be > 0",
+        ),
+        (
+            {**_base(), "condition": {"type": "rise_pct", "threshold": 0}},
+            "condition.threshold must be > 0",
+        ),
+        (
+            {
+                **_base(),
+                "condition": {"type": "lt", "threshold": 1, "edge_trigger": "false"},
+            },
+            "condition.edge_trigger must be a boolean",
+        ),
+        (
+            {
+                **_base(),
+                "condition": {"type": "changed", "normalize_numbers": "false"},
+            },
+            "condition.normalize_numbers must be a boolean",
+        ),
+        (
+            {**_base(), "guard": {"emit_on_first_run": "false"}},
+            "guard.emit_on_first_run must be a boolean",
+        ),
+        (
             {**_base_list(), "condition": {"type": "list_diff", "watch_fields": "bad"}},
             "condition.watch_fields",
         ),
@@ -466,12 +492,16 @@ async def test_fetch_rule_source_security_and_limits():
 
     # Exercise default httpx2 client creation path cleanly.
     fake_async_client = _FakeHttpClient(_FakeStreamResponse(b'{"ok":true}'))
+    fake_client_kwargs: dict = {}
 
     @asynccontextmanager
     async def _fake_client_cm(*args, **kwargs):
+        fake_client_kwargs.update(kwargs)
         yield fake_async_client
 
-    fake_httpx2 = SimpleNamespace(AsyncClient=lambda timeout: _fake_client_cm())
+    fake_httpx2 = SimpleNamespace(
+        AsyncClient=lambda *args, **kwargs: _fake_client_cm(*args, **kwargs)
+    )
     with (
         patch.dict("sys.modules", {"httpx2": fake_httpx2}),
         patch.object(
@@ -482,6 +512,32 @@ async def test_fetch_rule_source_security_and_limits():
     ):
         parsed, _ = await rules.fetch_rule_source(dict(source, body=None))
     assert parsed == {"ok": True}
+    assert fake_client_kwargs["trust_env"] is False
+
+    from app.core.network_security import _ValidatedExternalUrl
+
+    pinned_client = _FakeHttpClient(_FakeStreamResponse(b'{"ok":true}'))
+    validated = _ValidatedExternalUrl(
+        "https://api.example.com/hook",
+        host="api.example.com",
+        resolved_ips=("93.184.216.34",),
+    )
+    with patch.object(
+        rules,
+        "ensure_external_http_url_allowed",
+        new=AsyncMock(return_value=validated),
+    ):
+        pinned_parsed, _ = await rules.fetch_rule_source(
+            dict(source, body=None), client=pinned_client
+        )
+    assert pinned_parsed == {"ok": True}
+    pinned_method, pinned_url = pinned_client.calls[0][0]
+    assert pinned_method == "POST"
+    assert "93.184.216.34" in pinned_url
+    assert pinned_client.calls[0][1]["headers"]["Host"] == "api.example.com"
+    assert pinned_client.calls[0][1]["extensions"] == {
+        "sni_hostname": "api.example.com"
+    }
 
 
 def test_evaluate_changed_threshold_and_pct_conditions():
@@ -608,6 +664,7 @@ def test_evaluate_list_diff_openrouter_style_with_filters_and_antiflicker():
     assert r0.should_emit is False
     assert r0.is_baseline is True
     assert set(r0.next_state["items"].keys()) == {"acme/a", "acme/b"}
+    assert set(r0.next_state["items"]["acme/a"].keys()) == {"prompt"}
 
     # Trailing zero difference should NOT emit; transient missing acme/b waits for 2nd miss.
     snap2 = [
@@ -743,7 +800,7 @@ def test_evaluate_dedup_new_daily_hot_topics():
     assert r2.should_emit is True
     assert [it["_id"] for it in r2.diff["items"]] == ["4"]
 
-    # Bounded seen_ids truncation and emit_on_first_run=False baseline
+    # Bounded seen_ids: never evict IDs still present in the current feed.
     no_first = rules.validate_rule_config(
         {
             "source": {"url": "https://news.example.com/hot"},
@@ -752,16 +809,21 @@ def test_evaluate_dedup_new_daily_hot_topics():
             "guard": {"emit_on_first_run": False, "max_seen_ids": 10},
         }
     )
-    rb = rules.evaluate_rule(
-        [{"_id": str(i), "title": f"T{i}"} for i in range(15)],
-        {},
-        no_first,
-        title="Hot",
-    )
+    with pytest.raises(ValueError, match="exceeding guard.max_seen_ids"):
+        rules.evaluate_rule(
+            [{"_id": str(i), "title": f"T{i}"} for i in range(15)],
+            {},
+            no_first,
+            title="Hot",
+        )
+    cap_items = [{"_id": str(i), "title": f"T{i}"} for i in range(10)]
+    rb = rules.evaluate_rule(cap_items, {}, no_first, title="Hot")
     assert rb.should_emit is False
     assert rb.is_baseline is True
     assert len(rb.next_state["seen_ids"]) == 10
-    assert rb.next_state["seen_ids"][0] == "5"
+    rb_same = rules.evaluate_rule(cap_items, rb.next_state, no_first, title="Hot")
+    assert rb_same.should_emit is False
+    assert rb_same.next_state["seen_ids"] == rb.next_state["seen_ids"]
 
 
 def test_decimal_and_format_helpers():
@@ -771,11 +833,31 @@ def test_decimal_and_format_helpers():
     assert rules._to_decimal("  ") is None
     assert rules._to_decimal("not-num") is None
     assert rules._to_decimal("1,299.50") == rules.Decimal("1299.50")
+    assert rules._to_decimal("1,25") is None
+    assert rules._to_decimal("1,2,3") is None
+    assert rules._values_equal(1, True) is False
+    assert rules._values_equal(0, False) is False
+    assert rules._values_equal(1, 1.0) is True
     assert rules._to_decimal(rules.Decimal("3.14")) == rules.Decimal("3.14")
     assert rules._to_decimal(rules.Decimal("Infinity")) is None
     assert rules._to_decimal(["x"]) is None
     assert rules._format_scalar(None) == ""
     assert rules._format_scalar({"a": 1}) == '{"a": 1}'
+
+
+def test_evaluate_rule_bounds_state_diff_and_charset():
+    cfg = rules.validate_rule_config(
+        {
+            "source": {"url": "https://a.com"},
+            "extract": {"mode": "json_path", "path": "value"},
+            "condition": {"type": "changed"},
+            "guard": {"emit_on_first_run": True},
+        }
+    )
+    with pytest.raises(ValueError, match="NUL character"):
+        rules.evaluate_rule("bad\x00value", {}, cfg, title="Bad")
+    with pytest.raises(ValueError, match="exceeds limit"):
+        rules.evaluate_rule("x" * 70_000, {}, cfg, title="Huge")
 
 
 def test_extract_rss_and_atom_feeds_and_validation():

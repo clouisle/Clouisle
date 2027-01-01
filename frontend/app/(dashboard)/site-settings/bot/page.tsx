@@ -44,13 +44,21 @@ function LabelWithHint({
   label: string
   hint: string
 }) {
+  const t = useTranslations('siteSettings')
+  const hintId = htmlFor ? `${htmlFor}-hint` : undefined
   return (
     <div className="flex items-center gap-1.5">
       <Label htmlFor={htmlFor}>{label}</Label>
+      {hintId && (
+        <span id={hintId} className="sr-only">
+          {hint}
+        </span>
+      )}
       <Tooltip>
         <TooltipTrigger
           type="button"
-          aria-label={label}
+          aria-label={t('botSettings.helpLabel', { label })}
+          aria-describedby={hintId}
           className="rounded-sm text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           <HelpCircle className="size-3.5" aria-hidden="true" />
@@ -185,7 +193,17 @@ export default function SiteSettingsBotPage() {
     val: number | ''
   ) => {
     setSettings((prev) => ({ ...prev, [key]: val === '' ? fallback : val }))
-    setFieldErrors((prev) => clearValidationError(prev, key))
+    setFieldErrors((prev) => {
+      let next = clearValidationError(prev, key)
+      if (
+        key === 'bot_trigger_min_interval_seconds' ||
+        key === 'bot_trigger_default_interval_seconds'
+      ) {
+        next = clearValidationError(next, 'bot_trigger_min_interval_seconds')
+        next = clearValidationError(next, 'bot_trigger_default_interval_seconds')
+      }
+      return next
+    })
   }
 
   return (
@@ -207,6 +225,7 @@ export default function SiteSettingsBotPage() {
             />
             <Switch
               id="bot-triggers-enabled"
+              aria-describedby="bot-triggers-enabled-hint"
               checked={settings.bot_triggers_enabled}
               onCheckedChange={(checked) =>
                 setSettings((prev) => ({ ...prev, bot_triggers_enabled: checked }))
@@ -224,6 +243,7 @@ export default function SiteSettingsBotPage() {
               />
               <NumberInput
                 id="bot-max-active"
+                aria-describedby="bot-max-active-hint"
                 value={settings.bot_trigger_max_active_per_user}
                 onChange={updateNumberField('bot_trigger_max_active_per_user', 10)}
                 min={1}
@@ -242,6 +262,7 @@ export default function SiteSettingsBotPage() {
               />
               <NumberInput
                 id="bot-min-interval"
+                aria-describedby="bot-min-interval-hint"
                 value={settings.bot_trigger_min_interval_seconds}
                 onChange={updateNumberField('bot_trigger_min_interval_seconds', 900)}
                 min={60}
@@ -260,6 +281,7 @@ export default function SiteSettingsBotPage() {
               />
               <NumberInput
                 id="bot-default-interval"
+                aria-describedby="bot-default-interval-hint"
                 value={settings.bot_trigger_default_interval_seconds}
                 onChange={updateNumberField('bot_trigger_default_interval_seconds', 1800)}
                 min={60}
@@ -278,6 +300,7 @@ export default function SiteSettingsBotPage() {
               />
               <NumberInput
                 id="bot-sweep-batch"
+                aria-describedby="bot-sweep-batch-hint"
                 value={settings.bot_trigger_sweep_batch_size}
                 onChange={updateNumberField('bot_trigger_sweep_batch_size', 50)}
                 min={1}
@@ -296,6 +319,7 @@ export default function SiteSettingsBotPage() {
               />
               <NumberInput
                 id="bot-sweep-concurrency"
+                aria-describedby="bot-sweep-concurrency-hint"
                 value={settings.bot_trigger_sweep_concurrency}
                 onChange={updateNumberField('bot_trigger_sweep_concurrency', 5)}
                 min={1}
@@ -314,6 +338,7 @@ export default function SiteSettingsBotPage() {
               />
               <NumberInput
                 id="bot-inactive-pause-days"
+                aria-describedby="bot-inactive-pause-days-hint"
                 value={settings.bot_trigger_inactive_pause_days}
                 onChange={updateNumberField('bot_trigger_inactive_pause_days', 30)}
                 min={0}
@@ -332,6 +357,7 @@ export default function SiteSettingsBotPage() {
               />
               <NumberInput
                 id="bot-inactive-grace-hours"
+                aria-describedby="bot-inactive-grace-hours-hint"
                 value={settings.bot_trigger_inactive_grace_hours}
                 onChange={updateNumberField('bot_trigger_inactive_grace_hours', 24)}
                 min={0}
@@ -352,6 +378,7 @@ export default function SiteSettingsBotPage() {
               />
               <Switch
                 id="bot-scripts-enabled"
+                aria-describedby="bot-scripts-enabled-hint"
                 checked={settings.bot_trigger_scripts_enabled}
                 onCheckedChange={(checked) =>
                   setSettings((prev) => ({ ...prev, bot_trigger_scripts_enabled: checked }))
@@ -368,6 +395,7 @@ export default function SiteSettingsBotPage() {
               />
               <Switch
                 id="bot-script-allow-network"
+                aria-describedby="bot-script-allow-network-hint"
                 checked={settings.bot_trigger_script_allow_network}
                 onCheckedChange={(checked) =>
                   setSettings((prev) => ({ ...prev, bot_trigger_script_allow_network: checked }))
@@ -385,6 +413,7 @@ export default function SiteSettingsBotPage() {
                 />
                 <NumberInput
                   id="bot-script-timeout"
+                  aria-describedby="bot-script-timeout-hint"
                   value={settings.bot_trigger_script_timeout_seconds}
                   onChange={updateNumberField('bot_trigger_script_timeout_seconds', 10)}
                   min={1}
@@ -403,6 +432,7 @@ export default function SiteSettingsBotPage() {
                 />
                 <NumberInput
                   id="bot-script-max-chars"
+                  aria-describedby="bot-script-max-chars-hint"
                   value={settings.bot_trigger_script_max_code_chars}
                   onChange={updateNumberField('bot_trigger_script_max_code_chars', 10000)}
                   min={200}

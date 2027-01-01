@@ -372,26 +372,8 @@ async def _ensure_bot_triggers(connection, *, sqlite: bool) -> None:
         """
     if sqlite:
         await connection.execute_query(create_table)
-        await connection.execute_query(
-            "CREATE INDEX IF NOT EXISTS idx_bot_triggers_status_next_run "
-            "ON bot_triggers (status, next_run_at)"
-        )
-        await connection.execute_query(
-            "CREATE INDEX IF NOT EXISTS idx_bot_triggers_user_conv_status "
-            "ON bot_triggers (user_id, bot_conversation_id, status)"
-        )
     else:
         await execute_startup_migration_query(connection, create_table)
-        await execute_startup_migration_query(
-            connection,
-            "CREATE INDEX IF NOT EXISTS idx_bot_triggers_status_next_run "
-            "ON bot_triggers (status, next_run_at)",
-        )
-        await execute_startup_migration_query(
-            connection,
-            "CREATE INDEX IF NOT EXISTS idx_bot_triggers_user_conv_status "
-            "ON bot_triggers (user_id, bot_conversation_id, status)",
-        )
 
 
 async def _ensure_trigger_deliveries(connection, *, sqlite: bool) -> None:
@@ -406,16 +388,10 @@ async def _ensure_trigger_deliveries(connection, *, sqlite: bool) -> None:
             retry_at {datetime_type} NOT NULL
         )
         """
-    idx_sql = (
-        "CREATE INDEX IF NOT EXISTS idx_bot_trigger_deliveries_retry_at "
-        "ON bot_trigger_deliveries (retry_at, id)"
-    )
     if sqlite:
         await connection.execute_query(create_table)
-        await connection.execute_query(idx_sql)
     else:
         await execute_startup_migration_query(connection, create_table)
-        await execute_startup_migration_query(connection, idx_sql)
 
 
 async def _ensure_scheduled_deliveries(connection, *, sqlite: bool) -> None:

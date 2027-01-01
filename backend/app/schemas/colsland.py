@@ -777,7 +777,7 @@ class BotTriggerCreateIn(BaseModel):
     cron_expr: Optional[str] = Field(default=None, max_length=120)
     timezone: Optional[str] = Field(default=None, max_length=64)
     rule_config: dict[str, Any]
-    max_triggers: Optional[int] = Field(default=None, ge=1)
+    max_triggers: Optional[int] = Field(default=None, ge=1, le=10_000)
     cooldown_seconds: int = Field(default=0, ge=0, le=604_800)
     expires_at: Optional[datetime] = None
     idempotency_key: Optional[str] = Field(default=None, max_length=128)

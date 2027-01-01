@@ -126,6 +126,51 @@ describe('scheduled-tasks helpers', () => {
     expect(
       formatNextRunLabel(null, { locale: 'zh', now, todayLabel: '今天', tomorrowLabel: '明天' }),
     ).toBe('')
+    expect(
+      formatNextRunLabel('not-a-date', {
+        locale: 'en',
+        now,
+        todayLabel: 'Today',
+        tomorrowLabel: 'Tomorrow',
+      }),
+    ).toBe('')
+    expect(
+      formatNextRunLabel('2027-01-05T09:00:00', {
+        locale: 'en',
+        now,
+        todayLabel: 'Today',
+        tomorrowLabel: 'Tomorrow',
+      }),
+    ).toContain('Jan 5')
+  })
+
+  test('unifies cron-mode triggers', () => {
+    const unified = unifyScheduledItems(
+      [],
+      [
+        {
+          id: 't-cron',
+          user_id: 'u1',
+          bot_conversation_id: 'c1',
+          title: 'Hourly watch',
+          kind: 'rule',
+          schedule_mode: 'cron',
+          cron_expr: '0 * * * *',
+          timezone: 'UTC',
+          rule_config: {},
+          delivery_mode: 'bot',
+          status: 'active',
+          run_count: 0,
+          trigger_count: 0,
+          consecutive_failures: 0,
+          cooldown_seconds: 0,
+        },
+      ],
+    )
+    expect(unified).toHaveLength(1)
+    expect(unified[0]?.scheduleMode).toBe('cron')
+    expect(unified[0]?.cronExpr).toBe('0 * * * *')
+    expect(unified[0]?.nextRunAt).toBeNull()
   })
 
   test('formats cadence labels for interval, cron, and once items', () => {
@@ -212,6 +257,18 @@ describe('scheduled-tasks helpers', () => {
         labels,
       ),
     ).toBe('每 6 小时')
+    expect(
+      formatCadenceLabel(
+        { ...base, scheduleMode: 'cron', intervalSeconds: null, cronExpr: '0 * * * *' },
+        labels,
+      ),
+    ).toBe('每 1 小时')
+    expect(
+      formatCadenceLabel(
+        { ...base, scheduleMode: 'cron', intervalSeconds: null, cronExpr: '* * * * *' },
+        labels,
+      ),
+    ).toBe('每 1 分钟')
     expect(
       formatCadenceLabel(
         { ...base, scheduleMode: 'cron', intervalSeconds: null, cronExpr: '*/40 * * * *' },
