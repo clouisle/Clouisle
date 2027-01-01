@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock, patch
@@ -12,7 +13,7 @@ from tortoise import Tortoise
 
 from app.core.bot_activity_migration import init_bot_activity_schema
 from app.models.agent import Agent, AgentStatus, Conversation, Message
-from app.models.bot_trigger import BotTrigger, BotTriggerStatus
+from app.models.bot_trigger import BotTrigger, BotTriggerDelivery, BotTriggerStatus
 from app.models.user import User
 from app.schemas.response import BusinessError
 from app.services import bot_triggers as svc
@@ -77,6 +78,291 @@ def _price_rule(*, delivery_mode: str = "template", instruction: str | None = No
         "condition": {"type": "changed"},
         "delivery": delivery,
     }
+
+
+@pytest.mark.anyio
+async def test_auto_paused_schedule_resumes_and_runs_without_a_chat_message():
+    from app.api.v1.colsland.endpoints.bot import resume_my_bot_scheduled_event
+    from app.models.bot_scheduled_event import (
+        BotScheduledEvent,
+        BotScheduledEventStatus,
+    )
+    from app.services.bot_scheduled_events import sweep_due_bot_scheduled_events
+    from app.services.colsland_bot_coordinator_tools import (
+        COORDINATOR_RESUME_SCHEDULE_TOOL,
+    )
+
+    await _init_db()
+    try:
+        user, _, conv = await _create_fixture()
+        other_user, _, _ = await _create_fixture()
+        current = datetime.now(UTC)
+        policy = svc.BotTriggerPolicy(inactive_grace_hours=0)
+        schedule = await BotScheduledEvent.create(
+            user=user,
+            bot_conversation=conv,
+            title="Daily check",
+            schedule_kind="cron",
+            cron_expr="0 9 * * *",
+            timezone="UTC",
+            next_run_at=current,
+            run_count=2,
+            max_runs=4,
+            payload={"content": "Check", "_inactive_warned_at": current.isoformat()},
+        )
+        await BotScheduledEvent.filter(id=schedule.id).update(
+            created_at=current - timedelta(days=45)
+        )
+        with (
+            patch.object(
+                svc, "get_bot_trigger_policy", new=AsyncMock(return_value=policy)
+            ),
+            patch.object(svc, "emit_bot_event", new=AsyncMock()),
+            patch("app.services.bot_scheduled_events.now_utc", return_value=current),
+            patch(
+                "app.services.bot_scheduled_events.dispatch_bot_event", new=AsyncMock()
+            ) as dispatch,
+            patch.object(
+                svc, "notify_scheduled_tasks_updated", new=AsyncMock()
+            ) as notify,
+        ):
+            assert await sweep_due_bot_scheduled_events(now=current) == 0
+            await schedule.refresh_from_db()
+            assert schedule.status == BotScheduledEventStatus.PAUSED
+            assert schedule.next_run_at is None
+            with pytest.raises(BusinessError) as exc:
+                await resume_my_bot_scheduled_event(
+                    schedule.id, current_user=other_user
+                )
+            assert exc.value.status_code == 404
+
+            result = json.loads(
+                await execute_coordinator_tool(
+                    COORDINATOR_RESUME_SCHEDULE_TOOL,
+                    {"event_id": str(schedule.id)},
+                    user=user,
+                    bot_conversation_id=conv.id,
+                )
+            )
+            assert result["status"] == "active"
+            assert result["run_count"] == 2
+            assert result["payload"] == {"content": "Check"}
+            await schedule.refresh_from_db()
+            assert schedule.next_run_at is not None and schedule.next_run_at > current
+            assert "_inactive_warned_at" not in schedule.payload
+            notify.assert_awaited_with(
+                user.id,
+                conv.id,
+                source="schedule",
+                action="resumed",
+                item_id=schedule.id,
+            )
+            assert await sweep_due_bot_scheduled_events(now=schedule.next_run_at) == 1
+            assert dispatch.await_args.args[0].payload == {"content": "Check"}
+            await schedule.refresh_from_db()
+            assert schedule.run_count == 3
+            assert schedule.status == BotScheduledEventStatus.ACTIVE
+    finally:
+        await Tortoise.close_connections()
+
+
+@pytest.mark.anyio
+async def test_script_sweep_caps_concurrency_without_blocking_rule_slots():
+    await _init_db()
+    try:
+        user, _, conv = await _create_fixture()
+        current = datetime.now(UTC)
+        scripts = [
+            await BotTrigger.create(
+                user=user,
+                bot_conversation=conv,
+                title=f"Script {index}",
+                kind="script",
+                interval_seconds=900,
+                next_run_at=current - timedelta(seconds=1),
+            )
+            for index in range(5)
+        ]
+        rule = await BotTrigger.create(
+            user=user,
+            bot_conversation=conv,
+            title="Rule",
+            interval_seconds=900,
+            next_run_at=current,
+        )
+        rule_started = asyncio.Event()
+        evaluated = set()
+        active_scripts = peak = 0
+
+        async def evaluate(*, row, **_kwargs):
+            nonlocal active_scripts, peak
+            evaluated.add(row.id)
+            if row.id == rule.id:
+                rule_started.set()
+                return 0
+            active_scripts += 1
+            peak = max(peak, active_scripts)
+            try:
+                await asyncio.wait_for(rule_started.wait(), timeout=2)
+                await asyncio.sleep(0)
+                return 0
+            finally:
+                active_scripts -= 1
+
+        with patch.object(svc, "_evaluate_and_emit_claimed_trigger", new=evaluate):
+            await svc.sweep_due_bot_triggers(now=current, limit=6, concurrency=5)
+        assert peak == svc.DEFAULT_SCRIPT_CONCURRENCY
+        assert evaluated == {rule.id, *(row.id for row in scripts)}
+    finally:
+        await Tortoise.close_connections()
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("fetch_fails", [False, True])
+async def test_update_during_evaluation_discards_stale_result_even_with_same_lease(
+    fetch_fails,
+):
+    await _init_db()
+    try:
+        user, _, conv = await _create_fixture()
+        current = datetime.now(UTC)
+        trigger = await svc.create_bot_trigger(
+            user=user,
+            bot_conversation_id=conv.id,
+            title="Price watch",
+            rule_config=_price_rule()
+            | {"guard": {"emit_on_first_run": True, "fail_threshold": 1}},
+            dry_run=False,
+        )
+        await BotTrigger.filter(id=trigger.id).update(next_run_at=current)
+        lease = svc._compute_row_lease_until(trigger, current, svc.BotTriggerPolicy())
+
+        async def fetch_after_update(_source):
+            # Force the new next_run_at to equal the lease to exercise the updated_at guard.
+            with patch.object(svc, "_compute_next_run_at", return_value=lease):
+                await svc.update_bot_trigger(
+                    trigger_id=trigger.id, user=user, max_triggers=1
+                )
+            if fetch_fails:
+                raise RuntimeError("old fetch failed")
+            return {"price": 10}, ""
+
+        with (
+            patch.object(svc, "fetch_rule_source", new=fetch_after_update),
+            patch.object(svc, "emit_bot_event", new=AsyncMock()) as emit,
+        ):
+            assert await svc.sweep_due_bot_triggers(now=current) == 0
+            emit.assert_not_awaited()
+        await trigger.refresh_from_db()
+        assert trigger.status == BotTriggerStatus.ACTIVE
+        assert trigger.max_triggers == 1
+        assert trigger.next_run_at == lease
+        assert (
+            trigger.run_count
+            == trigger.trigger_count
+            == trigger.consecutive_failures
+            == 0
+        )
+        assert not await BotTriggerDelivery.filter(trigger_id=trigger.id).exists()
+
+        with (
+            patch.object(
+                svc,
+                "fetch_rule_source",
+                new=AsyncMock(return_value=({"price": 10}, "")),
+            ),
+            patch.object(svc, "emit_bot_event", new=AsyncMock()) as emit,
+        ):
+            assert await svc.sweep_due_bot_triggers(now=lease) == 1
+            emit.assert_awaited_once()
+        await trigger.refresh_from_db()
+        assert trigger.status == BotTriggerStatus.COMPLETED
+        assert trigger.trigger_count == 1
+    finally:
+        await Tortoise.close_connections()
+
+
+@pytest.mark.anyio
+async def test_disabled_owner_rules_do_not_run_and_do_not_consume_sweep_budget():
+    await _init_db()
+    try:
+        disabled, _, disabled_conv = await _create_fixture()
+        active, _, active_conv = await _create_fixture()
+        current = datetime.now(UTC)
+        disabled_rule = await svc.create_bot_trigger(
+            user=disabled,
+            bot_conversation_id=disabled_conv.id,
+            title="Disabled owner",
+            rule_config=_price_rule(),
+            dry_run=False,
+        )
+        active_rule = await svc.create_bot_trigger(
+            user=active,
+            bot_conversation_id=active_conv.id,
+            title="Active owner",
+            rule_config=_price_rule(),
+            dry_run=False,
+        )
+        disabled_due = current - timedelta(seconds=1)
+        await BotTrigger.filter(id=disabled_rule.id).update(next_run_at=disabled_due)
+        await BotTrigger.filter(id=active_rule.id).update(next_run_at=current)
+        await User.filter(id=disabled.id).update(is_active=False)
+        with patch.object(
+            svc, "fetch_rule_source", new=AsyncMock(return_value=({"price": 10}, ""))
+        ) as fetch:
+            await svc.sweep_due_bot_triggers(now=current, limit=1)
+            fetch.assert_awaited_once()
+        await disabled_rule.refresh_from_db()
+        await active_rule.refresh_from_db()
+        assert (
+            disabled_rule.run_count == 0 and disabled_rule.next_run_at == disabled_due
+        )
+        assert active_rule.run_count == 1
+    finally:
+        await Tortoise.close_connections()
+
+
+@pytest.mark.anyio
+async def test_rule_config_audit_tracks_sensitive_updates_without_recording_values():
+    from app.models.audit_log import AuditLog
+
+    await _init_db()
+    try:
+        user, _, conv = await _create_fixture()
+        item = await svc.create_bot_trigger(
+            user=user,
+            bot_conversation_id=conv.id,
+            title="Price watch",
+            rule_config=_price_rule(),
+            timezone="UTC",
+            dry_run=False,
+        )
+        source = {
+            "url": "https://api.example.com/item?token=private-query",
+            "method": "POST",
+            "headers": {"Authorization": "Bearer private-header"},
+            "body": {"session": "private-body"},
+        }
+        await svc.update_bot_trigger(
+            trigger_id=item.id,
+            user=user,
+            rule_config=_price_rule() | {"source": source},
+            timezone="Asia/Shanghai",
+            expires_at=datetime.now(UTC) + timedelta(days=1),
+        )
+        audit = await AuditLog.get(resource_id=item.id, action="update_bot_trigger")
+        assert audit.changes is not None
+        assert audit.changes["before"]["rule_config.source.method"] == "GET"
+        assert audit.changes["after"]["rule_config.source.method"] == "POST"
+        assert audit.changes["after"]["timezone"] == "Asia/Shanghai"
+        assert audit.changes["after"]["expires_at"]
+        for field in ("url", "headers", "body"):
+            assert (
+                audit.changes["after"][f"rule_config.source.{field}"] == "*** (updated)"
+            )
+        assert "private-" not in json.dumps(audit.changes)
+    finally:
+        await Tortoise.close_connections()
 
 
 @pytest.mark.anyio

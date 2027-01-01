@@ -12,7 +12,7 @@ from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
 
 from tortoise import Tortoise
 from tortoise.exceptions import IntegrityError
-from tortoise.expressions import Q
+from tortoise.expressions import Q, Subquery
 from tortoise.transactions import in_transaction
 
 from app.core.timezone import now_utc
@@ -39,6 +39,8 @@ from app.services.bot_events import (
     emit_bot_event,
 )
 from app.services.bot_scheduled_events import (
+    INACTIVE_RESUMED_AT_KEY,
+    INACTIVE_WARNED_AT_KEY,
     compute_next_cron_run_at,
     resolve_effective_timezone,
 )
@@ -75,7 +77,6 @@ MAX_CRON_JITTER_SECONDS = 30
 MAX_DRY_RUN_SCRIPT_TIMEOUT_SECONDS = 60
 _DRY_RUN_SEMAPHORE = asyncio.Semaphore(4)
 _WARNED_STATE_KEY = "inactive_warned_at"
-_WARNED_PAYLOAD_KEY = "_inactive_warned_at"
 
 
 @dataclass(frozen=True, slots=True)
@@ -865,6 +866,38 @@ def _merge_masked_headers(
     return new_rule
 
 
+def _add_rule_config_audit_changes(
+    before: dict[str, Any],
+    after: dict[str, Any],
+    old_config: dict[str, Any],
+    new_config: dict[str, Any],
+) -> None:
+    visible_fields = {
+        "source": {"type", "method", "timeout_seconds", "max_response_bytes"},
+        "extract": {"mode"},
+        "condition": {"type"},
+        "guard": {"emit_on_first_run", "fail_threshold"},
+        "delivery": {"mode"},
+        "script": {"language", "network_mode", "timeout_seconds"},
+    }
+    for section in visible_fields:
+        old_fields = old_config.get(section)
+        new_fields = new_config.get(section)
+        old_fields = old_fields if isinstance(old_fields, dict) else {}
+        new_fields = new_fields if isinstance(new_fields, dict) else {}
+        for field in old_fields.keys() | new_fields.keys():
+            old_value = old_fields.get(field)
+            new_value = new_fields.get(field)
+            if old_value == new_value:
+                continue
+            key = f"rule_config.{section}.{field}"
+            if field in visible_fields[section]:
+                before[key], after[key] = old_value, new_value
+            else:
+                before[key] = "***" if old_value is not None else None
+                after[key] = "*** (updated)" if new_value is not None else None
+
+
 async def update_bot_trigger(
     *,
     trigger_id: UUID,
@@ -902,16 +935,9 @@ async def update_bot_trigger(
                 status_code=400,
                 data={"detail": f"Cannot update trigger in status {item.status.value}"},
             )
-        before = {
-            "title": item.title,
-            "schedule_mode": item.schedule_mode,
-            "interval_seconds": item.interval_seconds,
-            "cron_expr": item.cron_expr,
-            "delivery_mode": item.delivery_mode,
-            "max_triggers": item.max_triggers,
-            "cooldown_seconds": item.cooldown_seconds,
-        }
-        update_fields: list[str] = ["updated_at"]
+        before = AuditLogService.snapshot(item, "bot_trigger")
+        old_rule_config = item.rule_config or {}
+        update_fields: list[str] = []
 
         if title is not None:
             cleaned = title.strip()[:200]
@@ -928,21 +954,10 @@ async def update_bot_trigger(
         if rule_config is not None:
             item_kind = _normalize_trigger_kind(item.kind)
             normalized = _validate_config_for_kind(item_kind, rule_config, policy)
-            normalized = _merge_masked_headers(normalized, item.rule_config or {})
+            normalized = _merge_masked_headers(normalized, old_rule_config)
             item.rule_config = encrypt_rule_config(normalized)
             item.delivery_mode = normalized["delivery"]["mode"]
             update_fields.extend(["rule_config", "delivery_mode"])
-            if item.status == BotTriggerStatus.ACTIVE:
-                # Advance next_run_at so any in-flight sweeper lease for the old
-                # rule_config fails its optimistic update instead of overwriting state.
-                item.next_run_at = _compute_next_run_at(
-                    schedule_mode=item.schedule_mode,
-                    interval_seconds=item.interval_seconds,
-                    cron_expr=item.cron_expr,
-                    timezone=item.timezone,
-                    base_time=now_utc(),
-                )
-                update_fields.append("next_run_at")
 
         new_max = item.max_triggers
         if clear_max_triggers:
@@ -1021,15 +1036,6 @@ async def update_bot_trigger(
             update_fields.extend(
                 ["schedule_mode", "interval_seconds", "cron_expr", "timezone"]
             )
-            if item.status == BotTriggerStatus.ACTIVE:
-                item.next_run_at = _compute_next_run_at(
-                    schedule_mode=mode,
-                    interval_seconds=eff_interval,
-                    cron_expr=eff_cron,
-                    timezone=eff_tz,
-                    base_time=now_utc(),
-                )
-                update_fields.append("next_run_at")
 
         if clear_expires_at:
             item.expires_at = None
@@ -1046,16 +1052,27 @@ async def update_bot_trigger(
             item.expires_at = exp_utc
             update_fields.append("expires_at")
 
-        await item.save(using_db=conn, update_fields=sorted(set(update_fields)))
-    after = {
-        "title": item.title,
-        "schedule_mode": item.schedule_mode,
-        "interval_seconds": item.interval_seconds,
-        "cron_expr": item.cron_expr,
-        "delivery_mode": item.delivery_mode,
-        "max_triggers": item.max_triggers,
-        "cooldown_seconds": item.cooldown_seconds,
-    }
+        if item.max_triggers is not None and item.trigger_count >= item.max_triggers:
+            item.status = BotTriggerStatus.COMPLETED
+            item.next_run_at = None
+            update_fields.extend(["status", "next_run_at"])
+        elif update_fields and item.status == BotTriggerStatus.ACTIVE:
+            # Replace the old schedule or in-flight lease after any evaluation input changes.
+            item.next_run_at = _compute_next_run_at(
+                schedule_mode=item.schedule_mode,
+                interval_seconds=item.interval_seconds,
+                cron_expr=item.cron_expr,
+                timezone=item.timezone,
+                base_time=now_utc(),
+            )
+            update_fields.append("next_run_at")
+        if update_fields:
+            await item.save(using_db=conn, update_fields=[*update_fields, "updated_at"])
+        after = AuditLogService.snapshot(item, "bot_trigger")
+        if rule_config is not None:
+            _add_rule_config_audit_changes(
+                before, after, old_rule_config, item.rule_config
+            )
     await AuditLogService.log(
         user=user,
         action="update_bot_trigger",
@@ -1299,17 +1316,18 @@ async def sweep_due_bot_triggers(
 
     remaining_budget = effective_limit
     active_script_slots = 0
+    claim_lock = asyncio.Lock()
     skipped_ids: set[UUID] = set()
 
-    async def _claim_next_due() -> tuple[BotTrigger, datetime, bool] | None:
+    async def _claim_next_due() -> tuple[BotTrigger, datetime | None, bool] | None:
         nonlocal remaining_budget, active_script_slots
         while remaining_budget > 0:
             allow_script = active_script_slots < max_script_slots
-            expired_notice: tuple[UUID, UUID, UUID] | None = None
             async with in_transaction() as conn:
                 query = BotTrigger.filter(
                     status=BotTriggerStatus.ACTIVE,
                     next_run_at__lte=current,
+                    user_id__in=Subquery(User.filter(is_active=True).values("id")),
                 )
                 if skipped_ids:
                     query = query.filter(id__not_in=list(skipped_ids))
@@ -1336,7 +1354,7 @@ async def sweep_due_bot_triggers(
                         ],
                     )
                     remaining_budget -= 1
-                    expired_notice = (row.user_id, row.bot_conversation_id, row.id)
+                    return row, None, False
                 else:
                     row_lease_until = _compute_row_lease_until(row, current, policy)
                     updated = (
@@ -1358,24 +1376,27 @@ async def sweep_due_bot_triggers(
                     if is_script:
                         active_script_slots += 1
                     return row, row_lease_until, is_script
-            if expired_notice is not None:
-                await notify_scheduled_tasks_updated(
-                    expired_notice[0],
-                    expired_notice[1],
-                    source="trigger",
-                    action="expired",
-                    item_id=expired_notice[2],
-                )
         return None
 
     async def _worker_loop() -> int:
         nonlocal active_script_slots
         emitted_count = 0
         while True:
-            claimed_item = await _claim_next_due()
+            # Checking and reserving a script slot must span the asynchronous claim.
+            async with claim_lock:
+                claimed_item = await _claim_next_due()
             if claimed_item is None:
                 return emitted_count
             row, row_lease_until, is_script = claimed_item
+            if row_lease_until is None:
+                await notify_scheduled_tasks_updated(
+                    row.user_id,
+                    row.bot_conversation_id,
+                    source="trigger",
+                    action="expired",
+                    item_id=row.id,
+                )
+                continue
             try:
                 emitted_count += await _evaluate_and_emit_claimed_trigger(
                     row=row,
@@ -1400,6 +1421,15 @@ async def _evaluate_and_emit_claimed_trigger(
     policy: BotTriggerPolicy | None = None,
 ) -> int:
     effective_policy = policy or await get_bot_trigger_policy()
+    lease = BotTrigger.filter(
+        id=row.id,
+        status=BotTriggerStatus.ACTIVE,
+        next_run_at=lease_until,
+        updated_at=row.updated_at,
+        user_id__in=Subquery(User.filter(id=row.user_id, is_active=True).values("id")),
+    )
+    if not await lease.exists():
+        return 0
     if (
         is_recurring_limit(row.max_triggers)
         and effective_policy.inactive_pause_days > 0
@@ -1488,15 +1518,7 @@ async def _evaluate_and_emit_claimed_trigger(
                 next_run_at, current + timedelta(seconds=backoff)
             )
         async with in_transaction() as conn:
-            updated = (
-                await BotTrigger.filter(
-                    id=row.id,
-                    status=BotTriggerStatus.ACTIVE,
-                    next_run_at=lease_until,
-                )
-                .using_db(conn)
-                .update(**update_fields)
-            )
+            updated = await lease.using_db(conn).update(**update_fields)
             if updated != 1:
                 return 0
             created_delivery: BotTriggerDelivery | None = None
@@ -1573,15 +1595,7 @@ async def _evaluate_and_emit_claimed_trigger(
             update_fields["last_status"] = "unchanged"
 
         async with in_transaction() as conn:
-            updated = (
-                await BotTrigger.filter(
-                    id=row.id,
-                    status=BotTriggerStatus.ACTIVE,
-                    next_run_at=lease_until,
-                )
-                .using_db(conn)
-                .update(**update_fields)
-            )
+            updated = await lease.using_db(conn).update(**update_fields)
             if updated != 1:
                 return 0
             created_delivery = None
@@ -1681,9 +1695,9 @@ async def _clear_inactive_warning_markers(
                 BotTrigger, row["id"], "state", _WARNED_STATE_KEY, None
             )
     for row in schedule_rows:
-        if _WARNED_PAYLOAD_KEY in (row.get("payload") or {}):
+        if INACTIVE_WARNED_AT_KEY in (row.get("payload") or {}):
             await _patch_json_marker(
-                BotScheduledEvent, row["id"], "payload", _WARNED_PAYLOAD_KEY, None
+                BotScheduledEvent, row["id"], "payload", INACTIVE_WARNED_AT_KEY, None
             )
 
 
@@ -1731,7 +1745,17 @@ async def pause_user_recurring_bot_rules_if_inactive(
         for r in (*trigger_rows, *schedule_rows)
         if r.get("created_at") is not None
     ]
-    latest_created = max(created_dates) if created_dates else None
+    created_dates.extend(
+        resumed_at
+        for row in schedule_rows
+        if (
+            resumed_at := _parse_iso_dt(
+                (row.get("payload") or {}).get(INACTIVE_RESUMED_AT_KEY)
+            )
+        )
+        is not None
+    )
+    latest_created = max(created_dates, default=None)
     if await is_user_active_since(
         user_id, cutoff, latest_rule_created_at=latest_created
     ):
@@ -1758,7 +1782,11 @@ async def pause_user_recurring_bot_rules_if_inactive(
         ] + [
             dt
             for r in schedule_rows
-            if (dt := _parse_iso_dt((r.get("payload") or {}).get(_WARNED_PAYLOAD_KEY)))
+            if (
+                dt := _parse_iso_dt(
+                    (r.get("payload") or {}).get(INACTIVE_WARNED_AT_KEY)
+                )
+            )
             is not None
         ]
         if not warned_times:
@@ -1769,7 +1797,11 @@ async def pause_user_recurring_bot_rules_if_inactive(
                 )
             for r in schedule_rows:
                 await _patch_json_marker(
-                    BotScheduledEvent, r["id"], "payload", _WARNED_PAYLOAD_KEY, warn_iso
+                    BotScheduledEvent,
+                    r["id"],
+                    "payload",
+                    INACTIVE_WARNED_AT_KEY,
+                    warn_iso,
                 )
             warn_lines = [
                 f"No assistant messages for {effective_policy.inactive_pause_days}+ days. "

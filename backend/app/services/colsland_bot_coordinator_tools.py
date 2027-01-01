@@ -34,6 +34,7 @@ COORDINATOR_DETAIL_TOOL = "get_activity_detail"
 COORDINATOR_CAPABILITIES_TOOL = "lookup_capabilities"
 COORDINATOR_SCHEDULE_TOOL = "schedule_event"
 COORDINATOR_LIST_SCHEDULES_TOOL = "list_scheduled_events"
+COORDINATOR_RESUME_SCHEDULE_TOOL = "resume_scheduled_event"
 COORDINATOR_CANCEL_SCHEDULE_TOOL = "cancel_scheduled_event"
 COORDINATOR_CREATE_TRIGGER_TOOL = "create_watch_rule"
 COORDINATOR_LIST_TRIGGERS_TOOL = "list_watch_rules"
@@ -52,6 +53,7 @@ COORDINATOR_TOOL_NAMES: frozenset[str] = frozenset(
         COORDINATOR_CAPABILITIES_TOOL,
         COORDINATOR_SCHEDULE_TOOL,
         COORDINATOR_LIST_SCHEDULES_TOOL,
+        COORDINATOR_RESUME_SCHEDULE_TOOL,
         COORDINATOR_CANCEL_SCHEDULE_TOOL,
         COORDINATOR_CREATE_TRIGGER_TOOL,
         COORDINATOR_LIST_TRIGGERS_TOOL,
@@ -90,7 +92,7 @@ def build_coordinator_system_instruction(locale: str | None = None) -> str:
         "or querying accessible knowledge bases).\n"
         "   - Managing existing background tasks (`steer_activity`, `answer_activity`, "
         "`cancel_activity`, `get_activity_detail`), scheduled events (`schedule_event`, "
-        "`list_scheduled_events`, `cancel_scheduled_event`), and watch rules "
+        "`list_scheduled_events`, `resume_scheduled_event`, `cancel_scheduled_event`), and watch rules "
         "(`create_watch_rule`, `list_watch_rules`, `update_watch_rule`, `pause_watch_rule`, "
         "`resume_watch_rule`, `cancel_watch_rule`).\n"
         "   - Asking a brief clarifying question when the request is genuinely too ambiguous to begin.\n"
@@ -349,6 +351,18 @@ def get_coordinator_tools_openai() -> list[dict[str, Any]]:
                             "default": False,
                         },
                     },
+                },
+            },
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": COORDINATOR_RESUME_SCHEDULE_TOOL,
+                "description": "Resume a paused recurring reminder or task by its event_id.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {"event_id": {"type": "string"}},
+                    "required": ["event_id"],
                 },
             },
         },
@@ -792,6 +806,7 @@ def get_coordinator_tool_display_names(locale: str | None = None) -> dict[str, s
             COORDINATOR_CAPABILITIES_TOOL: "查询可用能力",
             COORDINATOR_SCHEDULE_TOOL: "创建定时提醒",
             COORDINATOR_LIST_SCHEDULES_TOOL: "查看定时提醒",
+            COORDINATOR_RESUME_SCHEDULE_TOOL: "恢复定时提醒",
             COORDINATOR_CANCEL_SCHEDULE_TOOL: "取消定时提醒",
             COORDINATOR_CREATE_TRIGGER_TOOL: "创建监控规则",
             COORDINATOR_LIST_TRIGGERS_TOOL: "查看监控规则",
@@ -809,6 +824,7 @@ def get_coordinator_tool_display_names(locale: str | None = None) -> dict[str, s
         COORDINATOR_CAPABILITIES_TOOL: "Lookup Capabilities",
         COORDINATOR_SCHEDULE_TOOL: "Schedule Event",
         COORDINATOR_LIST_SCHEDULES_TOOL: "List Scheduled Events",
+        COORDINATOR_RESUME_SCHEDULE_TOOL: "Resume Scheduled Event",
         COORDINATOR_CANCEL_SCHEDULE_TOOL: "Cancel Scheduled Event",
         COORDINATOR_CREATE_TRIGGER_TOOL: "Create Watch Rule",
         COORDINATOR_LIST_TRIGGERS_TOOL: "List Watch Rules",
@@ -1122,16 +1138,25 @@ async def execute_coordinator_tool(
                 ensure_ascii=False,
             )
 
-        if tool_name == COORDINATOR_CANCEL_SCHEDULE_TOOL:
+        if tool_name in (
+            COORDINATOR_CANCEL_SCHEDULE_TOOL,
+            COORDINATOR_RESUME_SCHEDULE_TOOL,
+        ):
             from app.services.bot_scheduled_events import (
                 cancel_scheduled_event,
+                resume_scheduled_event,
                 serialize_scheduled_event,
             )
 
             event_id = _parse_optional_uuid(args.get("event_id"), field_name="event_id")
             if event_id is None:
                 return json.dumps({"error": "event_id is required"}, ensure_ascii=False)
-            item = await cancel_scheduled_event(event_id=event_id, user=user)
+            operation = (
+                resume_scheduled_event
+                if tool_name == COORDINATOR_RESUME_SCHEDULE_TOOL
+                else cancel_scheduled_event
+            )
+            item = await operation(event_id=event_id, user=user)
             return json.dumps(serialize_scheduled_event(item), ensure_ascii=False)
 
         if tool_name == COORDINATOR_CREATE_TRIGGER_TOOL:
@@ -1271,6 +1296,7 @@ __all__ = [
     "COORDINATOR_LIST_SCHEDULES_TOOL",
     "COORDINATOR_LIST_TRIGGERS_TOOL",
     "COORDINATOR_PAUSE_TRIGGER_TOOL",
+    "COORDINATOR_RESUME_SCHEDULE_TOOL",
     "COORDINATOR_RESUME_TRIGGER_TOOL",
     "COORDINATOR_SCHEDULE_TOOL",
     "COORDINATOR_STEER_TOOL",

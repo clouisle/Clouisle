@@ -60,16 +60,20 @@ const baseTrigger = (overrides: Partial<BotTrigger> = {}): BotTrigger => ({
   ...overrides,
 })
 
-function renderSection(props: {
+function section(props: {
   conversationId?: string
   refreshToken?: number
   onVisibilityChange?: (visible: boolean) => void
 }) {
-  return create(
+  return (
     <NextIntlClientProvider locale="en" messages={platformMessages}>
       <ScheduledTasksSection {...props} />
-    </NextIntlClientProvider>,
+    </NextIntlClientProvider>
   )
+}
+
+function renderSection(props: Parameters<typeof section>[0]) {
+  return create(section(props))
 }
 
 describe('ScheduledTasksSection', () => {
@@ -81,6 +85,7 @@ describe('ScheduledTasksSection', () => {
   let resumeSpy: ReturnType<typeof spyOn>
   let cancelTriggerSpy: ReturnType<typeof spyOn>
   let cancelScheduleSpy: ReturnType<typeof spyOn>
+  let resumeScheduleSpy: ReturnType<typeof spyOn>
 
   beforeEach(() => {
     listSchedulesSpy = spyOn(colslandApi, 'listScheduledEvents').mockResolvedValue({
@@ -115,6 +120,9 @@ describe('ScheduledTasksSection', () => {
     cancelScheduleSpy = spyOn(colslandApi, 'cancelScheduledEvent').mockResolvedValue(
       baseSchedule({ id: 's1', status: 'cancelled' }),
     )
+    resumeScheduleSpy = spyOn(colslandApi, 'resumeScheduledEvent').mockResolvedValue(
+      baseSchedule({ id: 's2', status: 'active' }),
+    )
   })
 
   afterEach(() => {
@@ -126,6 +134,7 @@ describe('ScheduledTasksSection', () => {
     resumeSpy.mockRestore()
     cancelTriggerSpy.mockRestore()
     cancelScheduleSpy.mockRestore()
+    resumeScheduleSpy.mockRestore()
   })
 
   test('renders preview, dialog filters, inactive toggle, pagination, and actions', async () => {
@@ -187,7 +196,7 @@ describe('ScheduledTasksSection', () => {
     expect(pauseSpy).toHaveBeenCalledWith('t1')
 
     const resumeBtn = renderer!.root.findAllByType('button').find(
-      (b) => typeof b.props['aria-label'] === 'string' && b.props['aria-label'].startsWith('Resume:'),
+      (b) => b.props['aria-label'] === 'Resume: HTML Script',
     )
     expect(resumeBtn).toBeTruthy()
     await act(async () => {
@@ -195,6 +204,13 @@ describe('ScheduledTasksSection', () => {
       await flush()
     })
     expect(resumeSpy).toHaveBeenCalledWith('t2')
+
+    const resumeScheduleBtn = renderer!.root.findByProps({ 'aria-label': 'Resume: Nightly Task' })
+    await act(async () => {
+      await resumeScheduleBtn.props.onClick()
+      await flush()
+    })
+    expect(resumeScheduleSpy).toHaveBeenCalledWith('s2')
 
     const cancelBtns = renderer!.root.findAllByType('button').filter(
       (b) => typeof b.props['aria-label'] === 'string' && b.props['aria-label'].startsWith('Cancel:'),
@@ -260,5 +276,44 @@ describe('ScheduledTasksSection', () => {
       await flush()
     })
     expect(listSchedulesSpy).toHaveBeenCalledWith('c-empty', true, { limit: 50, offset: 0 })
+  })
+
+  test('retains loaded pages and refreshes their data on a live event', async () => {
+    const schedules = Array.from({ length: 151 }, (_, index) => baseSchedule({
+      id: String(index),
+      title: `Schedule ${index}`,
+    }))
+    listSchedulesSpy.mockImplementation((_conversationId, _includeInactive, page) => ({
+      items: schedules.slice(page.offset, page.offset + page.limit),
+      total: schedules.length,
+    }))
+    listTriggersSpy.mockResolvedValue({ items: [], total: 0 })
+    await act(async () => {
+      renderer = renderSection({ conversationId: 'c1', refreshToken: 1 })
+      await flush()
+    })
+    await act(async () => {
+      renderer!.root.findByProps({ 'data-testid': 'bot-scheduled-view-all' }).props.onClick()
+    })
+    const findLoadMore = () => renderer!.root.findAllByType('button').find((button) =>
+      button.children.includes('Load more'),
+    )!
+    for (let page = 0; page < 2; page += 1) {
+      await act(async () => {
+        findLoadMore().props.onClick()
+        await flush()
+      })
+    }
+    expect(renderer!.root.findByProps({ 'aria-label': 'Cancel: Schedule 149' })).toBeTruthy()
+
+    schedules[149] = { ...schedules[149]!, title: 'Updated schedule' }
+    await act(async () => {
+      renderer!.update(section({ conversationId: 'c1', refreshToken: 2 }))
+      await flush()
+    })
+    expect(listSchedulesSpy).toHaveBeenCalledWith('c1', false, { limit: 100, offset: 0 })
+    expect(listSchedulesSpy).toHaveBeenCalledWith('c1', false, { limit: 50, offset: 100 })
+    expect(renderer!.root.findByProps({ 'aria-label': 'Cancel: Updated schedule' })).toBeTruthy()
+    expect(findLoadMore()).toBeTruthy()
   })
 })

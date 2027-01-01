@@ -494,6 +494,25 @@ async def cancel_my_bot_scheduled_event(
     )
 
 
+@router.post(
+    "/schedules/{event_id}/resume", response_model=Response[BotScheduledEventOut]
+)
+async def resume_my_bot_scheduled_event(
+    event_id: UUID,
+    current_user: User = Depends(deps.get_current_active_user),
+) -> Any:
+    """Resume a recurring schedule owned by the current user."""
+    from app.services.bot_scheduled_events import (
+        resume_scheduled_event,
+        serialize_scheduled_event,
+    )
+
+    item = await resume_scheduled_event(event_id=event_id, user=current_user)
+    return success(
+        data=BotScheduledEventOut.model_validate(serialize_scheduled_event(item))
+    )
+
+
 @router.get("/triggers", response_model=Response[BotTriggerListOut])
 async def list_my_bot_triggers(
     conversation_id: UUID | None = None,

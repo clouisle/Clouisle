@@ -75,6 +75,28 @@ export interface ScheduledTasksSectionProps {
 }
 
 const PAGE_SIZE = 50
+const MAX_PAGE_SIZE = 100
+const EMPTY_RANGE = { sched: 0, trig: 0, schedTotal: 0, trigTotal: 0, schedEnd: 0, trigEnd: 0 }
+
+async function fetchScheduledRange<T>(
+  load: (options: { limit: number; offset: number }) => Promise<{ items?: T[]; total?: number }>,
+  start: number,
+  end: number,
+  knownTotal: number,
+) {
+  const items: T[] = []
+  let total = knownTotal
+  for (let offset = start; offset < end;) {
+    const limit = Math.min(MAX_PAGE_SIZE, end - offset)
+    const response = await load({ limit, offset })
+    const rows = response.items ?? []
+    items.push(...rows)
+    offset += rows.length
+    total = response.total ?? offset
+    if (rows.length < limit || offset >= total) break
+  }
+  return { items, total }
+}
 
 export function ScheduledTasksSection({
   conversationId,
@@ -101,8 +123,9 @@ export function ScheduledTasksSection({
   const hasLoadedRef = React.useRef(false)
   const requestGenRef = React.useRef(0)
   const mountedRef = React.useRef(true)
-  const activeOffsetsRef = React.useRef({ sched: 0, trig: 0, schedTotal: 0, trigTotal: 0 })
-  const inactiveOffsetsRef = React.useRef({ sched: 0, trig: 0, schedTotal: 0, trigTotal: 0 })
+  const activeOffsetsRef = React.useRef(EMPTY_RANGE)
+  const inactiveOffsetsRef = React.useRef(EMPTY_RANGE)
+  const showHistory = dialogOpen && includeInactive
 
   const cadenceLabels = React.useMemo(
     () => ({
@@ -133,10 +156,19 @@ export function ScheduledTasksSection({
       const append = options?.append ?? false
       const gen = ++requestGenRef.current
       const offsetsRef = wantInactive ? inactiveOffsetsRef : activeOffsetsRef
-      const schedOffset = append ? offsetsRef.current.sched : 0
-      const trigOffset = append ? offsetsRef.current.trig : 0
-      const needSched = !append || schedOffset < offsetsRef.current.schedTotal
-      const needTrig = !append || trigOffset < offsetsRef.current.trigTotal
+      const range = offsetsRef.current
+      const schedOffset = append ? range.sched : 0
+      const trigOffset = append ? range.trig : 0
+      const schedEnd = append
+        ? schedOffset + (schedOffset < range.schedTotal ? PAGE_SIZE : 0)
+        : Math.max(PAGE_SIZE, range.schedEnd)
+      const trigEnd = append
+        ? trigOffset + (trigOffset < range.trigTotal ? PAGE_SIZE : 0)
+        : Math.max(PAGE_SIZE, range.trigEnd)
+      if (append) {
+        // A live refresh that supersedes this request must include the requested page.
+        offsetsRef.current = { ...range, schedEnd, trigEnd }
+      }
       if (!options?.silent) {
         if (append) {
           setLoadingMore(true)
@@ -148,26 +180,20 @@ export function ScheduledTasksSection({
       }
       try {
         const [schedRes, trigRes] = await Promise.all([
-          needSched
-            ? colslandApi.listScheduledEvents(conversationId, wantInactive, {
-                limit: PAGE_SIZE,
-                offset: schedOffset,
-              })
-            : Promise.resolve({ items: [], total: offsetsRef.current.schedTotal }),
-          needTrig
-            ? colslandApi.listTriggers(conversationId, wantInactive, {
-                limit: PAGE_SIZE,
-                offset: trigOffset,
-              })
-            : Promise.resolve({ items: [], total: offsetsRef.current.trigTotal }),
+          fetchScheduledRange(
+            (page) => colslandApi.listScheduledEvents(conversationId, wantInactive, page),
+            schedOffset, schedEnd, range.schedTotal,
+          ),
+          fetchScheduledRange(
+            (page) => colslandApi.listTriggers(conversationId, wantInactive, page),
+            trigOffset, trigEnd, range.trigTotal,
+          ),
         ])
         if (!mountedRef.current || gen !== requestGenRef.current) {
           return
         }
-        const schedRows = schedRes.items ?? []
-        const trigRows = trigRes.items ?? []
-        const schedTotal = schedRes.total ?? schedOffset + schedRows.length
-        const trigTotal = trigRes.total ?? trigOffset + trigRows.length
+        const { items: schedRows, total: schedTotal } = schedRes
+        const { items: trigRows, total: trigTotal } = trigRes
         const nextSchedOffset = schedOffset + schedRows.length
         const nextTrigOffset = trigOffset + trigRows.length
         offsetsRef.current = {
@@ -175,6 +201,8 @@ export function ScheduledTasksSection({
           trig: nextTrigOffset,
           schedTotal,
           trigTotal,
+          schedEnd: nextSchedOffset,
+          trigEnd: nextTrigOffset,
         }
         const unified = unifyScheduledItems(schedRows, trigRows)
         const more = nextSchedOffset < schedTotal || nextTrigOffset < trigTotal
@@ -183,14 +211,6 @@ export function ScheduledTasksSection({
           setInactiveItems((prev) =>
             append && prev ? mergeUniqueByKey(prev, unified) : unified,
           )
-          const activeOnly = unified.filter(
-            (it) => it.status === 'active' || it.status === 'paused',
-          )
-          setItems((prev) => (append ? mergeUniqueByKey(prev, activeOnly) : activeOnly))
-          if (!append && !more) {
-            setActiveTotal(activeOnly.length)
-            setHasMoreActive(false)
-          }
         } else {
           setHasMoreActive(more)
           setActiveTotal(schedTotal + trigTotal)
@@ -227,23 +247,17 @@ export function ScheduledTasksSection({
     setActiveTotal(0)
     setHasMoreActive(false)
     setHasMoreInactive(false)
-    activeOffsetsRef.current = { sched: 0, trig: 0, schedTotal: 0, trigTotal: 0 }
-    inactiveOffsetsRef.current = { sched: 0, trig: 0, schedTotal: 0, trigTotal: 0 }
+    activeOffsetsRef.current = EMPTY_RANGE
+    inactiveOffsetsRef.current = EMPTY_RANGE
     hasLoadedRef.current = false
   }, [conversationId])
 
   React.useEffect(() => {
     void fetchItems({
-      withInactive: dialogOpen && includeInactive,
+      withInactive: showHistory,
       silent: hasLoadedRef.current,
     })
-  }, [fetchItems, refreshToken]) // eslint-disable-line react-hooks/exhaustive-deps
-
-  React.useEffect(() => {
-    if (dialogOpen && includeInactive) {
-      void fetchItems({ withInactive: true, silent: inactiveItems !== null })
-    }
-  }, [dialogOpen, includeInactive, fetchItems]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [fetchItems, refreshToken, showHistory])
 
   React.useEffect(() => {
     onVisibilityChange?.(items.length > 0)
@@ -297,6 +311,9 @@ export function ScheduledTasksSection({
         if (action === 'cancel') {
           await colslandApi.cancelScheduledEvent(item.id)
           toast.success(t('scheduledActionCancelled'))
+        } else if (action === 'resume') {
+          await colslandApi.resumeScheduledEvent(item.id)
+          toast.success(t('scheduledActionResumed'))
         }
       } else {
         if (action === 'pause') {
@@ -564,7 +581,7 @@ export function ScheduledTasksSection({
                             )}
                           </Button>
                         )}
-                        {item.source === 'trigger' && isPaused && (
+                        {isPaused && (item.source === 'trigger' || item.scheduleMode === 'cron') && (
                           <Button
                             type="button"
                             variant="ghost"

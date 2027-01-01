@@ -40,6 +40,8 @@ from app.services.bot_events import (
 logger = logging.getLogger(__name__)
 
 DEFAULT_SWEEP_LIMIT = 50
+INACTIVE_RESUMED_AT_KEY = "_inactive_resumed_at"
+INACTIVE_WARNED_AT_KEY = "_inactive_warned_at"
 ALLOWED_SCHEDULED_EVENT_TYPES: frozenset[str] = frozenset(
     {
         BotEventType.PROACTIVE_REMINDER.value,
@@ -385,7 +387,11 @@ async def create_scheduled_event(
 
             await ensure_recurring_bot_rule_quota(user.id)
 
-    merged_payload: dict[str, Any] = dict(payload or {})
+    merged_payload: dict[str, Any] = {
+        key: value
+        for key, value in (payload or {}).items()
+        if key not in (INACTIVE_RESUMED_AT_KEY, INACTIVE_WARNED_AT_KEY)
+    }
     merged_payload.setdefault("title", cleaned_title)
     if content is not None and content.strip():
         merged_payload["content"] = content.strip()
@@ -588,6 +594,79 @@ async def cancel_scheduled_event(
     return item
 
 
+async def resume_scheduled_event(*, event_id: UUID, user: User) -> BotScheduledEvent:
+    """Resume a paused cron schedule from its next future occurrence."""
+    from app.services.bot_triggers import (
+        ensure_recurring_bot_rule_quota,
+        is_recurring_limit,
+        notify_scheduled_tasks_updated,
+    )
+
+    dialect = Tortoise.get_connection("default").capabilities.dialect
+    async with in_transaction() as conn:
+        query = BotScheduledEvent.filter(id=event_id, user_id=user.id).using_db(conn)
+        if dialect != "sqlite":
+            query = query.select_for_update()
+        item = await query.first()
+        if item is None:
+            raise BusinessError(
+                code=ResponseCode.NOT_FOUND, msg_key="not_found", status_code=404
+            )
+        if item.status == BotScheduledEventStatus.ACTIVE:
+            return item
+        if (
+            item.status != BotScheduledEventStatus.PAUSED
+            or item.schedule_kind != BotScheduleKind.CRON
+            or not item.cron_expr
+            or (item.max_runs is not None and item.run_count >= item.max_runs)
+        ):
+            raise BusinessError(
+                code=ResponseCode.VALIDATION_ERROR,
+                msg_key="validation_error",
+                status_code=400,
+                data={
+                    "detail": "Only paused recurring schedules with runs remaining can be resumed"
+                },
+            )
+        if is_recurring_limit(item.max_runs):
+            await ensure_recurring_bot_rule_quota(user.id, conn=conn)
+        current = now_utc()
+        before = AuditLogService.snapshot(item, "bot_scheduled_event")
+        item.next_run_at = compute_next_cron_run_at(
+            item.cron_expr, item.timezone, base_time=current
+        )
+        item.status = BotScheduledEventStatus.ACTIVE
+        payload = dict(item.payload or {})
+        payload.pop(INACTIVE_WARNED_AT_KEY, None)
+        payload[INACTIVE_RESUMED_AT_KEY] = current.isoformat()
+        item.payload = payload
+        await item.save(
+            using_db=conn,
+            update_fields=["status", "next_run_at", "payload", "updated_at"],
+        )
+
+    await AuditLogService.log(
+        user=user,
+        action="resume_bot_scheduled_event",
+        resource_type="bot_scheduled_event",
+        resource_id=item.id,
+        resource_name=item.title,
+        operation="update",
+        status="success",
+        changes=AuditLogService.build_changes(
+            before, AuditLogService.snapshot(item, "bot_scheduled_event")
+        ),
+    )
+    await notify_scheduled_tasks_updated(
+        user.id,
+        item.bot_conversation_id,
+        source="schedule",
+        action="resumed",
+        item_id=item.id,
+    )
+    return item
+
+
 async def sweep_due_bot_scheduled_events(
     *,
     limit: int = DEFAULT_SWEEP_LIMIT,
@@ -694,7 +773,11 @@ async def sweep_due_bot_scheduled_events(
                 source=BotEventSource.SCHEDULER.value,
                 user_id=row.user_id,
                 bot_conversation_id=row.bot_conversation_id,
-                payload=dict(row.payload or {}),
+                payload={
+                    k: v
+                    for k, v in (row.payload or {}).items()
+                    if not k.startswith("_inactive_")
+                },
                 idempotency_key=f"scheduled:{row.id}:{next_count}",
                 scheduled_for=current,
             )

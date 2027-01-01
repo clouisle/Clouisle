@@ -199,6 +199,7 @@ flowchart TB
 1. **纯提醒 / 复杂定时任务（`bot_scheduled_events`）**：
    - `proactive.reminder`：纯静态文本直推 `BotTimelineInjector`（0 LLM）。
    - `proactive.task`：每次到期派发后台 `BotActivity`（适合周报、多源调研、需要工具编排或推理的周期任务）。
+   - 用户可在任务列表恢复已暂停的周期任务，或通过 Coordinator 的 `resume_scheduled_event` 和 `POST /api/v1/colsland/bot/schedules/{event_id}/resume` 恢复。恢复保留已执行次数，从原时区和 cron 表达式计算下一次执行时间，并将恢复时间计为一次活动。
 2. **确定性规则触发器（`bot_triggers`）**：
    - 表结构保存调度配置（`interval` / `cron`，最小频率 15 分钟 / 默认 30 分钟，支持正随机抖动打散突发请求）、`rule_config`（`source` / `extract` / `condition` / `delivery` / `guard`）、持久化快照 `state`、冷却与失败保护计数。
    - Celery Beat 每 30 秒通过 `SKIP LOCKED` + `next_run_at` Lease 抢占执行 HTTP 拉取（强制 SSRF 校验、禁用重定向、显式超时与字节上限）、提取（`json_path` / `json_list` / `regex` / `rss`）、与 `state` 比对（`changed` / 阈值 / `drop_pct` / `rise_pct` / `list_diff` 含防抖与 Decimal 归一化 / `dedup_new` 热点去重）。

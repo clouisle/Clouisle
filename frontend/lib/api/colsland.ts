@@ -1232,6 +1232,10 @@ export const colslandApi = {
     return api.post<BotScheduledEvent>(`/colsland/bot/schedules/${eventId}/cancel`)
   },
 
+  resumeScheduledEvent(eventId: string) {
+    return api.post<BotScheduledEvent>(`/colsland/bot/schedules/${eventId}/resume`)
+  },
+
   listTriggers(
     conversationId?: string,
     includeInactive = false,
