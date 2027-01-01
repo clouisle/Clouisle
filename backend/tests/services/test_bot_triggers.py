@@ -2376,3 +2376,113 @@ async def test_ci_coverage_rotation_migration_orphan_and_json_marker():
         assert svc._parse_iso_dt("not-a-date") is None
     finally:
         await Tortoise.close_connections()
+
+
+@pytest.mark.anyio
+async def test_ci_branch_gate_extra_coverage():
+    from app.models.bot_scheduled_event import (
+        BotScheduledEvent,
+        BotScheduledEventStatus,
+        BotScheduleKind,
+    )
+    from app.models.bot_trigger import BotTriggerKind
+    from app.models.site_setting import SiteSetting
+    from app.services import bot_scheduled_events as sched_svc
+    from app.services.colsland_bot_coordinator_tools import (
+        COORDINATOR_PAUSE_TRIGGER_TOOL,
+        COORDINATOR_RESUME_TRIGGER_TOOL,
+        COORDINATOR_UPDATE_TRIGGER_TOOL,
+        execute_coordinator_tool,
+    )
+
+    await _init_db()
+    try:
+        user, _agent, conv = await _create_fixture()
+
+        # 1. Invalid trigger kind branch
+        with pytest.raises(BusinessError):
+            svc._normalize_trigger_kind("unsupported_kind")
+
+        # 2. Coordinator trigger lifecycle tools missing trigger_id
+        for tool_name in (
+            COORDINATOR_UPDATE_TRIGGER_TOOL,
+            COORDINATOR_PAUSE_TRIGGER_TOOL,
+            COORDINATOR_RESUME_TRIGGER_TOOL,
+        ):
+            raw = await execute_coordinator_tool(
+                tool_name=tool_name,
+                arguments={},
+                user=user,
+                bot_conversation_id=conv.id,
+            )
+            assert "trigger_id is required" in raw
+
+        # 3. _evaluate_and_emit_claimed_trigger with scripts disabled records error
+        await SiteSetting.set_value(
+            "bot_trigger_scripts_enabled", False, value_type="bool", category="bot"
+        )
+        now = datetime.now(UTC)
+        script_row = await BotTrigger.create(
+            user=user,
+            bot_conversation=conv,
+            title="script-off",
+            kind=BotTriggerKind.SCRIPT,
+            rule_config={
+                "script": {
+                    "language": "python",
+                    "code": "result = {'should_emit': False}",
+                },
+                "delivery": {"mode": "bot"},
+            },
+            interval_seconds=900,
+            next_run_at=now + timedelta(minutes=2),
+        )
+        assert (
+            await svc._evaluate_and_emit_claimed_trigger(
+                row=script_row,
+                current=now,
+                lease_until=script_row.next_run_at,
+            )
+            == 0
+        )
+        script_after = await BotTrigger.get(id=script_row.id)
+        assert script_after.last_status == "error"
+        assert "disabled" in (script_after.last_error or "").lower()
+        await SiteSetting.set_value(
+            "bot_trigger_scripts_enabled", True, value_type="bool", category="bot"
+        )
+
+        # 4. PostgreSQL advisory lock branch in ensure_recurring_bot_rule_quota
+        pg_conn = type(
+            "PG",
+            (),
+            {
+                "capabilities": type("Cap", (), {"dialect": "postgres"})(),
+                "execute_query": AsyncMock(return_value=(0, [])),
+            },
+        )()
+        with patch.object(
+            svc, "count_active_recurring_bot_rules", new=AsyncMock(return_value=0)
+        ):
+            await svc.ensure_recurring_bot_rule_quota(
+                user.id, max_active=5, conn=pg_conn
+            )
+        pg_conn.execute_query.assert_awaited_once()
+
+        # 5. sweep_due_bot_scheduled_events pauses row with invalid cron expression
+        bad_sched = await BotScheduledEvent.create(
+            user=user,
+            bot_conversation=conv,
+            schedule_kind=BotScheduleKind.CRON,
+            cron_expr="invalid cron",
+            timezone="UTC",
+            event_type=BotEventType.PROACTIVE_REMINDER.value,
+            title="bad-cron",
+            status=BotScheduledEventStatus.ACTIVE,
+            next_run_at=now - timedelta(seconds=5),
+        )
+        await sched_svc.sweep_due_bot_scheduled_events(now=now)
+        bad_after = await BotScheduledEvent.get(id=bad_sched.id)
+        assert bad_after.status == BotScheduledEventStatus.PAUSED
+    finally:
+        await Tortoise.close_connections()
