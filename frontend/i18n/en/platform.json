@@ -1209,6 +1209,7 @@
       "scheduledFilterSchedules": "Schedules",
       "scheduledFilterWatches": "Watch Rules",
       "scheduledShowInactive": "Show inactive",
+      "scheduledLoadMore": "Load more",
       "scheduledHideInactive": "Hide inactive",
       "scheduledEmpty": "No scheduled tasks match this filter",
       "scheduledKindReminder": "Reminder",

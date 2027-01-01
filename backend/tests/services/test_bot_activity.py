@@ -1131,6 +1131,7 @@ async def test_bot_activity_migration_sqlite_and_postgres():
         fake_pg = SimpleNamespace(
             capabilities=SimpleNamespace(dialect="postgres"),
             execute_query=AsyncMock(side_effect=_pg_query),
+            execute_query_dict=AsyncMock(return_value=[]),
             execute_script=AsyncMock(),
         )
         with (
@@ -1222,6 +1223,7 @@ async def test_bot_activity_migration_sqlite_and_postgres():
         fake_pg_fresh = SimpleNamespace(
             capabilities=SimpleNamespace(dialect="postgres"),
             execute_query=AsyncMock(side_effect=_pg_query_existing_unique),
+            execute_query_dict=AsyncMock(return_value=[]),
             execute_script=AsyncMock(),
         )
         with (

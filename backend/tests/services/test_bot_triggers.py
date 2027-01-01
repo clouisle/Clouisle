@@ -476,10 +476,16 @@ async def test_external_trigger_handler_agent_mode_and_guard_cases():
 
         # Agent delivery mode dispatches BotActivity with structured diff
         fake_activity = type("Act", (), {"id": uuid4()})()
-        with patch(
-            "app.services.bot_activity.dispatch_bot_activity",
-            new=AsyncMock(return_value=fake_activity),
-        ) as mock_dispatch:
+        with (
+            patch(
+                "app.services.bot_activity.dispatch_bot_activity",
+                new=AsyncMock(return_value=fake_activity),
+            ) as mock_dispatch,
+            patch(
+                "app.services.bot_activity.dispatch_prepared_bot_activity",
+                new=AsyncMock(),
+            ) as mock_prepared,
+        ):
             res = await dispatch_bot_event(
                 BotEvent(
                     event_type=BotEventType.EXTERNAL_TRIGGER,
@@ -500,6 +506,8 @@ async def test_external_trigger_handler_agent_mode_and_guard_cases():
         assert res.outcome == "dispatched"
         assert res.detail["activity_id"] == str(fake_activity.id)
         assert "acme/x" in mock_dispatch.await_args.kwargs["instruction"]
+        assert mock_dispatch.await_args.kwargs["defer_dispatch"] is True
+        mock_prepared.assert_awaited_once_with(fake_activity)
 
         # Bot delivery mode hands fired event to coordinator Bot synthesis
         with patch(
@@ -916,7 +924,10 @@ async def test_postgres_select_for_update_branches():
             patch.object(BotTrigger, "filter", return_value=sweep_q),
         ):
             assert await svc.sweep_due_bot_triggers() == 0
-        assert sweep_q.select_for_update_calls == [{"skip_locked": True}]
+        assert sweep_q.select_for_update_calls
+        assert all(
+            call == {"skip_locked": True} for call in sweep_q.select_for_update_calls
+        )
     finally:
         await Tortoise.close_connections()
 
@@ -983,9 +994,14 @@ async def test_celery_task_and_bot_trigger_api_endpoints():
 
         # List, pause, resume, cancel
         listed = await bot_ep.list_my_bot_triggers(
-            conversation_id=conv.id, include_inactive=False, current_user=user
+            conversation_id=conv.id,
+            include_inactive=False,
+            limit=50,
+            offset=0,
+            current_user=user,
         )
         assert len(listed["data"].items) == 1
+        assert listed["data"].total == 1
 
         paused = await bot_ep.pause_my_bot_trigger(
             trigger_id=trigger_id, current_user=user
@@ -1912,18 +1928,12 @@ async def test_review_fix_regressions_sse_grace_lease_headers_and_dry_run():
             "bot_triggers_enabled", True, value_type="bool", category="bot"
         )
 
-        # #6 regex timeout guard
-        with (
-            patch(
-                "app.services.bot_trigger_rules.extract_value",
-                side_effect=lambda *_a: __import__("time").sleep(0.2),
-            ),
-            pytest.raises(ValueError, match="timed out"),
-        ):
+        # #6 regex timeout guard (real backtracking pattern terminated by regex engine)
+        with pytest.raises(ValueError, match="timed out"):
             await rules_svc.extract_value_async(
                 None,
-                "abc",
-                {"mode": "regex", "pattern": "a"},
+                "a" * 40 + "!",
+                {"mode": "regex", "pattern": r"^(.*?a){25}b$"},
                 regex_timeout_seconds=0.05,
             )
 
@@ -1945,6 +1955,27 @@ async def test_review_fix_regressions_sse_grace_lease_headers_and_dry_run():
             assert await svc.sweep_due_bot_triggers(now=now + timedelta(seconds=2)) == 0
         failed_emit = await BotTrigger.get(id=trigger.id)
         assert failed_emit.last_status == "emit_failed"
+        from app.models.bot_trigger import BotTriggerDelivery
+
+        assert await BotTriggerDelivery.filter(trigger_id=trigger.id).count() == 1
+        # Next sweep after broker recovery retries and clears the durable outbox row.
+        with patch(
+            "app.services.bot_triggers.emit_bot_event",
+            new=AsyncMock(side_effect=_dispatch_inline),
+        ):
+            assert await svc.sweep_due_bot_triggers(now=now + timedelta(minutes=2)) == 1
+        assert await BotTriggerDelivery.filter(trigger_id=trigger.id).count() == 0
+
+        # Varying cron spacings below min_interval are rejected (not just first pair).
+        with pytest.raises(BusinessError):
+            svc._normalize_schedule(
+                schedule_mode="cron",
+                interval_seconds=None,
+                cron_expr="0,1 0 * * *",
+                timezone="UTC",
+                min_interval_seconds=900,
+                default_interval_seconds=1800,
+            )
 
         # #12 case-insensitive _merge_masked_headers
         merged = svc._merge_masked_headers(
@@ -1966,6 +1997,25 @@ async def test_review_fix_regressions_sse_grace_lease_headers_and_dry_run():
         with pytest.raises(ValueError, match="boolean"):
             script_svc.validate_script_output(
                 {"should_emit": False, "is_baseline": "yes"}, title="T"
+            )
+        # Emitting script result without summary_body gets non-empty fallback for bot/template.
+        fallback_eval = script_svc.validate_script_output(
+            {"should_emit": True, "diff": {"price": 80}},
+            title="Price Watch",
+            delivery_mode="bot",
+        )
+        assert fallback_eval.summary_body == "Price Watch"
+        diff_eval = script_svc.validate_script_output(
+            {"should_emit": True, "summary_title": "", "diff": {"price": 80}},
+            title="Price Watch",
+            delivery_mode="template",
+        )
+        assert '"price": 80' in diff_eval.summary_body
+        with pytest.raises(ValueError, match="non-empty summary_body or diff"):
+            script_svc.validate_script_output(
+                {"should_emit": True, "summary_title": ""},
+                title="Price Watch",
+                delivery_mode="bot",
             )
     finally:
         await Tortoise.close_connections()

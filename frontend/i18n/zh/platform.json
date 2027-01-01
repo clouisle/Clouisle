@@ -1209,6 +1209,7 @@
       "scheduledFilterSchedules": "定时任务",
       "scheduledFilterWatches": "监控规则",
       "scheduledShowInactive": "显示已结束",
+      "scheduledLoadMore": "加载更多",
       "scheduledHideInactive": "隐藏已结束",
       "scheduledEmpty": "暂无符合条件的预定任务",
       "scheduledKindReminder": "定时提醒",

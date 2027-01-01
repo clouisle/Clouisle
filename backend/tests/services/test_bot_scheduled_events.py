@@ -972,9 +972,12 @@ async def test_schedule_rest_endpoints():
             listed = await bot_api.list_my_bot_scheduled_events(
                 conversation_id=bot_conv.id,
                 include_inactive=False,
+                limit=50,
+                offset=0,
                 current_user=user,
             )
             assert len(listed["data"].items) == 1
+            assert listed["data"].total == 1
 
             cancelled = await bot_api.cancel_my_bot_scheduled_event(
                 event_id=event_id,

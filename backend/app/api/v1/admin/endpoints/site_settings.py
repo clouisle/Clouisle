@@ -330,7 +330,11 @@ async def _validate_setting_value(
         "bot_trigger_script_allow_network",
     }:
         if not isinstance(value, bool):
-            raise_validation_error()
+            raise BusinessError(
+                code=ResponseCode.VALIDATION_ERROR,
+                msg_key="validation_error",
+                data={"errors": {key: "Must be a boolean"}},
+            )
         return
     if key in BOT_TRIGGER_INTEGER_BOUNDS:
         minimum, maximum = BOT_TRIGGER_INTEGER_BOUNDS[key]
@@ -340,7 +344,15 @@ async def _validate_setting_value(
             or value < minimum
             or value > maximum
         ):
-            raise_validation_error()
+            raise BusinessError(
+                code=ResponseCode.VALIDATION_ERROR,
+                msg_key="validation_error",
+                data={
+                    "errors": {
+                        key: f"Must be an integer between {minimum} and {maximum}"
+                    }
+                },
+            )
         if key in {
             "bot_trigger_min_interval_seconds",
             "bot_trigger_default_interval_seconds",
@@ -376,7 +388,18 @@ async def _validate_setting_value(
                 and not isinstance(effective_default, bool)
                 and effective_default < effective_min
             ):
-                raise_validation_error()
+                raise BusinessError(
+                    code=ResponseCode.VALIDATION_ERROR,
+                    msg_key="validation_error",
+                    data={
+                        "errors": {
+                            key: (
+                                "bot_trigger_default_interval_seconds must be "
+                                ">= bot_trigger_min_interval_seconds"
+                            )
+                        }
+                    },
+                )
         return
     if key in {
         "kb_image_understanding_enabled",

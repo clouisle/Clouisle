@@ -93,6 +93,7 @@ async function flush() {
   await Promise.resolve()
 }
 
+// oxlint-disable-next-line typescript/no-redundant-type-constituents
 let renderer: ReactTestRenderer | undefined
 
 afterEach(() => {

@@ -74,6 +74,8 @@ export interface ScheduledTasksSectionProps {
   onVisibilityChange?: (hasItems: boolean) => void
 }
 
+const PAGE_SIZE = 50
+
 export function ScheduledTasksSection({
   conversationId,
   refreshToken,
@@ -89,10 +91,18 @@ export function ScheduledTasksSection({
 
   const [loading, setLoading] = React.useState(true)
   const [refreshing, setRefreshing] = React.useState(false)
+  const [loadingMore, setLoadingMore] = React.useState(false)
   const [items, setItems] = React.useState<UnifiedScheduledItem[]>([])
   const [inactiveItems, setInactiveItems] = React.useState<UnifiedScheduledItem[] | null>(null)
+  const [activeTotal, setActiveTotal] = React.useState(0)
+  const [hasMoreActive, setHasMoreActive] = React.useState(false)
+  const [hasMoreInactive, setHasMoreInactive] = React.useState(false)
   const [busyKey, setBusyKey] = React.useState<string | null>(null)
   const hasLoadedRef = React.useRef(false)
+  const requestGenRef = React.useRef(0)
+  const mountedRef = React.useRef(true)
+  const activeOffsetsRef = React.useRef({ sched: 0, trig: 0, schedTotal: 0, trigTotal: 0 })
+  const inactiveOffsetsRef = React.useRef({ sched: 0, trig: 0, schedTotal: 0, trigTotal: 0 })
 
   const cadenceLabels = React.useMemo(
     () => ({
@@ -107,11 +117,30 @@ export function ScheduledTasksSection({
     [t],
   )
 
+  const mergeUniqueByKey = React.useCallback(
+    (base: UnifiedScheduledItem[], extra: UnifiedScheduledItem[]) => {
+      const map = new Map<string, UnifiedScheduledItem>()
+      for (const item of base) map.set(item.key, item)
+      for (const item of extra) map.set(item.key, item)
+      return Array.from(map.values())
+    },
+    [],
+  )
+
   const fetchItems = React.useCallback(
-    async (options?: { withInactive?: boolean; silent?: boolean }) => {
+    async (options?: { withInactive?: boolean; silent?: boolean; append?: boolean }) => {
       const wantInactive = options?.withInactive ?? false
+      const append = options?.append ?? false
+      const gen = ++requestGenRef.current
+      const offsetsRef = wantInactive ? inactiveOffsetsRef : activeOffsetsRef
+      const schedOffset = append ? offsetsRef.current.sched : 0
+      const trigOffset = append ? offsetsRef.current.trig : 0
+      const needSched = !append || schedOffset < offsetsRef.current.schedTotal
+      const needTrig = !append || trigOffset < offsetsRef.current.trigTotal
       if (!options?.silent) {
-        if (hasLoadedRef.current) {
+        if (append) {
+          setLoadingMore(true)
+        } else if (hasLoadedRef.current) {
           setRefreshing(true)
         } else {
           setLoading(true)
@@ -119,31 +148,87 @@ export function ScheduledTasksSection({
       }
       try {
         const [schedRes, trigRes] = await Promise.all([
-          colslandApi.listScheduledEvents(conversationId, wantInactive),
-          colslandApi.listTriggers(conversationId, wantInactive),
+          needSched
+            ? colslandApi.listScheduledEvents(conversationId, wantInactive, {
+                limit: PAGE_SIZE,
+                offset: schedOffset,
+              })
+            : Promise.resolve({ items: [], total: offsetsRef.current.schedTotal }),
+          needTrig
+            ? colslandApi.listTriggers(conversationId, wantInactive, {
+                limit: PAGE_SIZE,
+                offset: trigOffset,
+              })
+            : Promise.resolve({ items: [], total: offsetsRef.current.trigTotal }),
         ])
-        const unified = unifyScheduledItems(schedRes.items ?? [], trigRes.items ?? [])
+        if (!mountedRef.current || gen !== requestGenRef.current) {
+          return
+        }
+        const schedRows = schedRes.items ?? []
+        const trigRows = trigRes.items ?? []
+        const schedTotal = schedRes.total ?? schedOffset + schedRows.length
+        const trigTotal = trigRes.total ?? trigOffset + trigRows.length
+        const nextSchedOffset = schedOffset + schedRows.length
+        const nextTrigOffset = trigOffset + trigRows.length
+        offsetsRef.current = {
+          sched: nextSchedOffset,
+          trig: nextTrigOffset,
+          schedTotal,
+          trigTotal,
+        }
+        const unified = unifyScheduledItems(schedRows, trigRows)
+        const more = nextSchedOffset < schedTotal || nextTrigOffset < trigTotal
         if (wantInactive) {
-          setInactiveItems(unified)
-          setItems(unified.filter((it) => it.status === 'active' || it.status === 'paused'))
+          setHasMoreInactive(more)
+          setInactiveItems((prev) =>
+            append && prev ? mergeUniqueByKey(prev, unified) : unified,
+          )
+          const activeOnly = unified.filter(
+            (it) => it.status === 'active' || it.status === 'paused',
+          )
+          setItems((prev) => (append ? mergeUniqueByKey(prev, activeOnly) : activeOnly))
+          if (!append && !more) {
+            setActiveTotal(activeOnly.length)
+            setHasMoreActive(false)
+          }
         } else {
-          setItems(unified)
+          setHasMoreActive(more)
+          setActiveTotal(schedTotal + trigTotal)
+          setItems((prev) => (append ? mergeUniqueByKey(prev, unified) : unified))
         }
         hasLoadedRef.current = true
       } catch (error) {
-        if (!options?.silent) {
+        if (!options?.silent && mountedRef.current && gen === requestGenRef.current) {
           console.error('Failed to load scheduled tasks:', error)
         }
       } finally {
-        setLoading(false)
-        setRefreshing(false)
+        if (mountedRef.current && gen === requestGenRef.current) {
+          setLoading(false)
+          setRefreshing(false)
+          setLoadingMore(false)
+        }
       }
     },
-    [conversationId],
+    [conversationId, mergeUniqueByKey],
   )
 
   React.useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+      requestGenRef.current += 1
+    }
+  }, [])
+
+  React.useEffect(() => {
+    requestGenRef.current += 1
     setInactiveItems(null)
+    setItems([])
+    setActiveTotal(0)
+    setHasMoreActive(false)
+    setHasMoreInactive(false)
+    activeOffsetsRef.current = { sched: 0, trig: 0, schedTotal: 0, trigTotal: 0 }
+    inactiveOffsetsRef.current = { sched: 0, trig: 0, schedTotal: 0, trigTotal: 0 }
     hasLoadedRef.current = false
   }, [conversationId])
 
@@ -257,85 +342,99 @@ export function ScheduledTasksSection({
     )
   }
 
-  if (items.length === 0) {
-    return null
-  }
-
+  const hasMoreDialog = includeInactive ? hasMoreInactive : hasMoreActive
+  const displayTotal = Math.max(activeTotal, items.length)
   const previewItems = items.slice(0, PREVIEW_LIMIT)
 
   return (
     <>
-      <section className="mb-6" data-testid="bot-scheduled-section">
-        <button
-          type="button"
-          data-testid="bot-scheduled-toggle"
-          aria-expanded={expanded}
-          onClick={() => setExpanded((prev) => !prev)}
-          className="mb-3 flex w-full items-center justify-between rounded-lg py-1 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        >
-          <span className="text-[15px] font-semibold tracking-tight text-foreground">
-            {t('scheduledTasksCount', { count: items.length })}
-          </span>
-          {expanded ? (
-            <ChevronDown className="size-4 text-muted-foreground" aria-hidden="true" />
-          ) : (
-            <ChevronRight className="size-4 text-muted-foreground" aria-hidden="true" />
-          )}
-        </button>
+      {items.length === 0 ? (
+        <div className="mb-4 text-center" data-testid="bot-scheduled-empty-history">
+          <button
+            type="button"
+            data-testid="bot-scheduled-view-all"
+            onClick={() => {
+              setIncludeInactive(true)
+              setDialogOpen(true)
+            }}
+            className="inline-flex min-h-11 items-center justify-center rounded-lg px-3 py-2 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:min-h-8"
+          >
+            {t('scheduledViewAll')}
+          </button>
+        </div>
+      ) : (
+        <section className="mb-6" data-testid="bot-scheduled-section">
+          <button
+            type="button"
+            data-testid="bot-scheduled-toggle"
+            aria-expanded={expanded}
+            onClick={() => setExpanded((prev) => !prev)}
+            className="mb-3 flex w-full items-center justify-between rounded-lg py-1 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <span className="text-[15px] font-semibold tracking-tight text-foreground">
+              {t('scheduledTasksCount', { count: displayTotal })}
+            </span>
+            {expanded ? (
+              <ChevronDown className="size-4 text-muted-foreground" aria-hidden="true" />
+            ) : (
+              <ChevronRight className="size-4 text-muted-foreground" aria-hidden="true" />
+            )}
+          </button>
 
-        {expanded && (
-          <div className="space-y-3">
-            {previewItems.map((item) => {
-              const nextText = nextRunText(item)
-              const cadence = formatCadenceLabel(item, cadenceLabels)
-              const isWatch = item.source === 'trigger'
-              return (
-                <button
-                  key={item.key}
-                  type="button"
-                  data-testid="bot-scheduled-item"
-                  onClick={() => setDialogOpen(true)}
-                  className="flex w-full items-start gap-3 rounded-xl p-1.5 text-left transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                >
-                  <ScheduledItemIcon item={item} />
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-[15px] font-semibold leading-snug text-foreground">
-                      {item.title}
-                    </p>
-                    {nextText && (
-                      <p
-                        className={cn(
-                          'mt-0.5 text-[13.5px] leading-snug tabular-nums',
-                          item.status === 'paused'
-                            ? 'text-amber-600 dark:text-amber-400'
-                            : 'text-foreground/85',
-                        )}
-                      >
-                        {nextText}
+          {expanded && (
+            <div className="space-y-3">
+              {previewItems.map((item) => {
+                const nextText = nextRunText(item)
+                const cadence = formatCadenceLabel(item, cadenceLabels)
+                const isWatch = item.source === 'trigger'
+                return (
+                  <button
+                    key={item.key}
+                    type="button"
+                    data-testid="bot-scheduled-item"
+                    onClick={() => setDialogOpen(true)}
+                    className="flex w-full items-start gap-3 rounded-xl p-1.5 text-left transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <ScheduledItemIcon item={item} />
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-[15px] font-semibold leading-snug text-foreground">
+                        {item.title}
                       </p>
-                    )}
-                    <p className="mt-0.5 truncate text-[12.5px] leading-snug text-muted-foreground">
-                      {cadence}
-                      {isWatch ? ` · ${kindLabel(item.kind)}` : ''}
-                    </p>
-                  </div>
-                </button>
-              )
-            })}
+                      {nextText && (
+                        <p
+                          className={cn(
+                            'mt-0.5 text-[13.5px] leading-snug tabular-nums',
+                            item.status === 'paused'
+                              ? 'text-amber-600 dark:text-amber-400'
+                              : 'text-foreground/85',
+                          )}
+                        >
+                          {nextText}
+                        </p>
+                      )}
+                      <p className="mt-0.5 truncate text-[12.5px] leading-snug text-muted-foreground">
+                        {cadence}
+                        {isWatch ? ` · ${kindLabel(item.kind)}` : ''}
+                      </p>
+                    </div>
+                  </button>
+                )
+              })}
 
-            <div className="pt-1 text-center">
-              <button
-                type="button"
-                data-testid="bot-scheduled-view-all"
-                onClick={() => setDialogOpen(true)}
-                className="inline-flex min-h-11 items-center justify-center rounded-lg px-3 py-2 text-[14px] font-semibold text-foreground transition-colors hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:min-h-10"
-              >
-                {t('scheduledViewAll')}
-              </button>
+              <div className="pt-1 text-center">
+                <button
+                  type="button"
+                  data-testid="bot-scheduled-view-all"
+                  onClick={() => setDialogOpen(true)}
+                  className="inline-flex min-h-11 items-center justify-center rounded-lg px-3 py-2 text-[14px] font-semibold text-foreground transition-colors hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:min-h-10"
+                >
+                  {t('scheduledViewAll')}
+                </button>
+              </div>
             </div>
-          </div>
-        )}
-      </section>
+          )}
+        </section>
+      )}
 
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
         <DialogContent
@@ -502,6 +601,25 @@ export function ScheduledTasksSection({
                   </div>
                 )
               })
+            )}
+            {hasMoreDialog && (
+              <div className="pt-2 text-center">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="min-h-11 sm:min-h-8"
+                  disabled={loadingMore}
+                  onClick={() =>
+                    void fetchItems({ withInactive: includeInactive, append: true })
+                  }
+                >
+                  {loadingMore && (
+                    <Loader2 className="mr-1.5 size-3.5 animate-spin" aria-hidden="true" />
+                  )}
+                  {t('scheduledLoadMore')}
+                </Button>
+              </div>
             )}
           </div>
         </DialogContent>

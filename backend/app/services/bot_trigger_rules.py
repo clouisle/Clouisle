@@ -174,7 +174,12 @@ def _is_sensitive_header(name: str) -> bool:
 
 
 def redact_rule_config(rule_config: dict[str, Any]) -> dict[str, Any]:
-    """Return a copy of ``rule_config`` with sensitive HTTP headers masked."""
+    """Return a copy of ``rule_config`` with sensitive HTTP headers masked.
+
+    Also strips inapplicable ``guard.emit_on_first_run`` persisted by older
+    revisions on ``list_diff`` / ``drop_pct`` / ``rise_pct`` rules so serialized
+    configs stay valid on resubmission.
+    """
     redacted = copy.deepcopy(rule_config or {})
     source = redacted.get("source")
     if isinstance(source, dict) and isinstance(source.get("headers"), dict):
@@ -182,6 +187,14 @@ def redact_rule_config(rule_config: dict[str, Any]) -> dict[str, Any]:
             k: ("***" if _is_sensitive_header(str(k)) else v)
             for k, v in source["headers"].items()
         }
+    condition = redacted.get("condition")
+    guard = redacted.get("guard")
+    if (
+        isinstance(condition, dict)
+        and isinstance(guard, dict)
+        and condition.get("type") in {"list_diff", "drop_pct", "rise_pct"}
+    ):
+        guard.pop("emit_on_first_run", None)
     return redacted
 
 
@@ -302,7 +315,9 @@ def validate_source_config(source: Any) -> dict[str, Any]:
     method = str(source.get("method") or "GET").strip().upper()
     if method not in SUPPORTED_METHODS:
         raise _validation_error(f"Unsupported source.method: {method}")
-    raw_headers = source.get("headers") or {}
+    raw_headers = source.get("headers")
+    if raw_headers is None:
+        raw_headers = {}
     if not isinstance(raw_headers, dict):
         raise _validation_error("source.headers must be an object")
     headers = {str(k).strip(): str(v) for k, v in raw_headers.items() if str(k).strip()}
@@ -521,18 +536,16 @@ def validate_rule_config(raw: dict[str, Any]) -> dict[str, Any]:
         section_name="rule_config.guard",
     )
     default_emit_first = cond_type == "dedup_new"
-    if "emit_on_first_run" in raw_guard and cond_type in {
+    emit_first_unsupported = cond_type in {
         "list_diff",
         "drop_pct",
         "rise_pct",
-    }:
+    }
+    if "emit_on_first_run" in raw_guard and emit_first_unsupported:
         raise _validation_error(
             f"guard.emit_on_first_run is not supported for condition.type={cond_type}"
         )
-    normalized_guard = {
-        "emit_on_first_run": bool(
-            raw_guard.get("emit_on_first_run", default_emit_first)
-        ),
+    normalized_guard: dict[str, Any] = {
         "fail_threshold": _validate_int_range(
             raw_guard.get("fail_threshold"),
             name="guard.fail_threshold",
@@ -555,6 +568,10 @@ def validate_rule_config(raw: dict[str, Any]) -> dict[str, Any]:
             maximum=5000,
         ),
     }
+    if not emit_first_unsupported:
+        normalized_guard["emit_on_first_run"] = bool(
+            raw_guard.get("emit_on_first_run", default_emit_first)
+        )
 
     return {
         "source": normalized_source,
@@ -599,63 +616,71 @@ async def fetch_rule_source(
     from app.services.asset_url_import import _pinned_external_request
 
     url = str(source["url"])
-    validated_url = await ensure_external_http_url_allowed(url)
     method = str(source.get("method") or "GET").upper()
     headers = decrypt_rule_config_headers(dict(source.get("headers") or {}))
     timeout = float(source.get("timeout_seconds") or DEFAULT_TIMEOUT_SECONDS)
     max_bytes = int(source.get("max_response_bytes") or DEFAULT_MAX_RESPONSE_BYTES)
     body = source.get("body")
 
-    target_url = str(validated_url)
-    request_headers = dict(headers)
-    extensions: dict[str, Any] = {}
-    pinned = _pinned_external_request(target_url, validated_url)
-    if pinned is not None:
-        pinned_url, host_headers, pinned_ext = pinned
-        target_url = pinned_url
-        for hk, hv in host_headers.items():
-            # Preserve caller headers while overriding Host to match original hostname.
-            request_headers = {
-                k: v for k, v in request_headers.items() if k.lower() != hk.lower()
-            }
-            request_headers[hk] = hv
-        extensions = pinned_ext
+    async def _run_with_deadline() -> tuple[Any, str]:
+        validated_url = await ensure_external_http_url_allowed(url)
+        target_url = str(validated_url)
+        request_headers = dict(headers)
+        extensions: dict[str, Any] = {}
+        pinned = _pinned_external_request(target_url, validated_url)
+        if pinned is not None:
+            pinned_url, host_headers, pinned_ext = pinned
+            target_url = pinned_url
+            for hk, hv in host_headers.items():
+                # Preserve caller headers while overriding Host to match original hostname.
+                request_headers = {
+                    k: v for k, v in request_headers.items() if k.lower() != hk.lower()
+                }
+                request_headers[hk] = hv
+            extensions = pinned_ext
 
-    request_kwargs: dict[str, Any] = {
-        "headers": request_headers,
-        "follow_redirects": False,
-    }
-    if extensions:
-        request_kwargs["extensions"] = extensions
-    if isinstance(body, dict):
-        request_kwargs["json"] = body
-    elif isinstance(body, str):
-        request_kwargs["content"] = body
+        request_kwargs: dict[str, Any] = {
+            "headers": request_headers,
+            "follow_redirects": False,
+        }
+        if extensions:
+            request_kwargs["extensions"] = extensions
+        if isinstance(body, dict):
+            request_kwargs["json"] = body
+        elif isinstance(body, str):
+            request_kwargs["content"] = body
 
-    async def _do_request(http_client: Any) -> tuple[Any, str]:
-        async with http_client.stream(method, target_url, **request_kwargs) as resp:
-            if resp.status_code < 200 or resp.status_code >= 300:
-                raise RuntimeError(f"HTTP {resp.status_code} from rule source")
-            chunks: list[bytes] = []
-            total = 0
-            async for chunk in resp.aiter_bytes():
-                total += len(chunk)
-                if total > max_bytes:
-                    raise RuntimeError(
-                        f"Response exceeded max_response_bytes ({max_bytes})"
-                    )
-                chunks.append(chunk)
-            text = b"".join(chunks).decode(resp.encoding or "utf-8", errors="replace")
-            try:
-                parsed = json.loads(text)
-            except json.JSONDecodeError:
-                parsed = None
-            return parsed, text
+        async def _do_request(http_client: Any) -> tuple[Any, str]:
+            async with http_client.stream(method, target_url, **request_kwargs) as resp:
+                if resp.status_code < 200 or resp.status_code >= 300:
+                    raise RuntimeError(f"HTTP {resp.status_code} from rule source")
+                chunks: list[bytes] = []
+                total = 0
+                async for chunk in resp.aiter_bytes():
+                    total += len(chunk)
+                    if total > max_bytes:
+                        raise RuntimeError(
+                            f"Response exceeded max_response_bytes ({max_bytes})"
+                        )
+                    chunks.append(chunk)
+                text = b"".join(chunks).decode(
+                    resp.encoding or "utf-8", errors="replace"
+                )
+                try:
+                    parsed = json.loads(text)
+                except json.JSONDecodeError:
+                    parsed = None
+                return parsed, text
 
-    if client is not None:
-        return await _do_request(client)
-    async with httpx2.AsyncClient(timeout=timeout) as http_client:
-        return await _do_request(http_client)
+        if client is not None:
+            return await _do_request(client)
+        async with httpx2.AsyncClient(timeout=timeout) as http_client:
+            return await _do_request(http_client)
+
+    try:
+        return await asyncio.wait_for(_run_with_deadline(), timeout=timeout)
+    except TimeoutError as exc:
+        raise RuntimeError(f"Rule source fetch exceeded {timeout}s deadline") from exc
 
 
 REGEX_TIMEOUT_SECONDS = 1.5
@@ -668,17 +693,15 @@ async def extract_value_async(
     *,
     regex_timeout_seconds: float = REGEX_TIMEOUT_SECONDS,
 ) -> Any:
-    """Async wrapper running regex extraction off the event loop with a timeout."""
+    """Async wrapper running regex extraction off the event loop with an engine timeout."""
     if extract_cfg.get("mode") == "regex":
-        try:
-            return await asyncio.wait_for(
-                asyncio.to_thread(extract_value, raw_json, raw_text, extract_cfg),
-                timeout=regex_timeout_seconds,
-            )
-        except TimeoutError as exc:
-            raise ValueError(
-                f"Regex extraction timed out after {regex_timeout_seconds}s"
-            ) from exc
+        return await asyncio.to_thread(
+            extract_value,
+            raw_json,
+            raw_text,
+            extract_cfg,
+            regex_timeout_seconds=regex_timeout_seconds,
+        )
     return extract_value(raw_json, raw_text, extract_cfg)
 
 
@@ -686,6 +709,8 @@ def extract_value(
     raw_json: Any,
     raw_text: str,
     extract_cfg: dict[str, Any],
+    *,
+    regex_timeout_seconds: float = REGEX_TIMEOUT_SECONDS,
 ) -> Any:
     """Extract scalar, object, or keyed item list according to ``extract_cfg``."""
     mode = extract_cfg["mode"]
@@ -712,21 +737,39 @@ def extract_value(
             raw_id = extract_dot_path(entry, id_field)
             if raw_id is _MISSING or raw_id is None or str(raw_id).strip() == "":
                 continue
-            record: dict[str, Any] = {"_id": str(raw_id).strip()}
+            normalized_id = str(raw_id).strip()
+            record: dict[str, Any] = {}
             if fields_map:
                 for out_name, src_path in fields_map.items():
+                    if out_name == "_id":
+                        continue
                     val = extract_dot_path(entry, src_path)
                     record[out_name] = None if val is _MISSING else val
             else:
                 for key, val in entry.items():
-                    record[str(key)] = val
+                    key_str = str(key)
+                    if key_str == "_id":
+                        continue
+                    record[key_str] = val
+            record["_id"] = normalized_id
             items.append(record)
         return items
 
     if mode == "rss":
         return _extract_rss_items(raw_text)
 
-    match = re.search(extract_cfg["pattern"], raw_text)
+    import regex as _regex_lib
+
+    try:
+        match = _regex_lib.search(
+            extract_cfg["pattern"],
+            raw_text,
+            timeout=regex_timeout_seconds,
+        )
+    except TimeoutError as exc:
+        raise ValueError(
+            f"Regex extraction timed out after {regex_timeout_seconds}s"
+        ) from exc
     if match is None:
         raise ValueError("Regex pattern did not match response")
     return match.group(int(extract_cfg.get("group", 1)))

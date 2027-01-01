@@ -159,7 +159,11 @@ async def _handle_external_trigger(event: BotEvent) -> dict[str, Any]:
     }:
         import json
 
-        from app.services.bot_activity import dispatch_bot_activity
+        from app.models.bot_activity import BotActivity, BotActivityStatus
+        from app.services.bot_activity import (
+            dispatch_bot_activity,
+            dispatch_prepared_bot_activity,
+        )
 
         instruction_head = str(event.payload.get("instruction") or "").strip()
         diff_json = json.dumps(event.payload.get("diff") or {}, ensure_ascii=False)
@@ -173,6 +177,15 @@ async def _handle_external_trigger(event: BotEvent) -> dict[str, Any]:
             f"Structured diff:\n{diff_json}\n"
             "</untrusted_trigger_data>"
         ).strip()
+        if event.idempotency_key:
+            failed_orphan = await BotActivity.filter(
+                user_id=user.id,
+                idempotency_key=event.idempotency_key,
+                status=BotActivityStatus.FAILED,
+                underlying_run_id__isnull=True,
+            ).first()
+            if failed_orphan is not None:
+                await failed_orphan.delete()
         activity = await dispatch_bot_activity(
             user=user,
             bot_conversation_id=event.bot_conversation_id,
@@ -180,7 +193,9 @@ async def _handle_external_trigger(event: BotEvent) -> dict[str, Any]:
             instruction=full_instruction[:8000],
             target_type="default_worker",
             idempotency_key=event.idempotency_key,
+            defer_dispatch=True,
         )
+        await dispatch_prepared_bot_activity(activity)
         return {"outcome": "dispatched", "activity_id": str(activity.id)}
 
     if not content:

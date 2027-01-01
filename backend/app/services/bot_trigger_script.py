@@ -202,6 +202,7 @@ def validate_script_output(
     raw_result: Any,
     *,
     title: str,
+    delivery_mode: str = "bot",
 ) -> EvaluationResult:
     """Strictly validate the JSON object returned by a watch trigger script."""
     if not isinstance(raw_result, dict):
@@ -248,6 +249,18 @@ def validate_script_output(
         summary_body = raw_body[:MAX_SCRIPT_SUMMARY_BODY_CHARS]
     else:
         raise ValueError("Script return value 'summary_body' must be a string")
+
+    if should_emit and not summary_body.strip() and delivery_mode != "agent":
+        if summary_title.strip():
+            summary_body = summary_title.strip()[:MAX_SCRIPT_SUMMARY_BODY_CHARS]
+        elif diff:
+            summary_body = json.dumps(diff, ensure_ascii=False)[
+                :MAX_SCRIPT_SUMMARY_BODY_CHARS
+            ]
+        else:
+            raise ValueError(
+                "Emitting script result for bot/template delivery requires non-empty summary_body or diff"
+            )
 
     raw_baseline = raw_result.get("is_baseline", False)
     if not isinstance(raw_baseline, bool):
@@ -338,7 +351,8 @@ async def execute_script_trigger(
         limits=SandboxLimits(
             timeout_seconds=timeout_seconds,
             disk_mb=64,
-            max_stdout_kb=128,
+            # Size stdout to hold worst-case \uXXXX-escaped JSON for 64 KiB state + 32 KiB diff.
+            max_stdout_kb=768,
             max_stderr_kb=128,
         ),
         metadata=metadata,
@@ -351,7 +365,10 @@ async def execute_script_trigger(
         error_msg = result.error or result.stderr or "Script trigger execution failed"
         raise RuntimeError(str(error_msg)[:500])
 
-    return validate_script_output(result.result, title=title)
+    delivery_mode = str((rule_config.get("delivery") or {}).get("mode") or "bot")
+    return validate_script_output(
+        result.result, title=title, delivery_mode=delivery_mode
+    )
 
 
 __all__ = [

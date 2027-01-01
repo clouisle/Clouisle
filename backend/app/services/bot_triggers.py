@@ -22,7 +22,12 @@ from app.models.bot_scheduled_event import (
     BotScheduledEventStatus,
     BotScheduleKind,
 )
-from app.models.bot_trigger import BotTrigger, BotTriggerKind, BotTriggerStatus
+from app.models.bot_trigger import (
+    BotTrigger,
+    BotTriggerDelivery,
+    BotTriggerKind,
+    BotTriggerStatus,
+)
 from app.models.site_setting import BOT_TRIGGER_SETTING_DEFAULTS, SiteSetting
 from app.models.user import User
 from app.schemas.response import BusinessError, ResponseCode
@@ -261,10 +266,12 @@ async def notify_scheduled_tasks_updated(
             payload=payload,
         )
     except Exception:
+        safe_user = str(user_id).replace("\r", "").replace("\n", "")
+        safe_conv = str(bot_conversation_id).replace("\r", "").replace("\n", "")
         logger.debug(
             "Failed publishing scheduled_tasks_updated for user=%s conv=%s",
-            user_id,
-            bot_conversation_id,
+            safe_user,
+            safe_conv,
             exc_info=True,
         )
 
@@ -412,22 +419,24 @@ def _normalize_schedule(
             data={"detail": "cron_expr is required for cron mode"},
         )
     cleaned_cron = cron_expr.strip()
-    first_run = compute_next_cron_run_at(cleaned_cron, effective_tz)
-    second_run = compute_next_cron_run_at(
-        cleaned_cron, effective_tz, base_time=first_run
-    )
-    if (second_run - first_run).total_seconds() < min_interval_seconds:
-        raise BusinessError(
-            code=ResponseCode.VALIDATION_ERROR,
-            msg_key="validation_error",
-            status_code=400,
-            data={
-                "detail": (
-                    f"cron_expr interval must be at least {min_interval_seconds} seconds "
-                    f"({min_interval_seconds // 60} minutes)"
-                )
-            },
+    prev_run = compute_next_cron_run_at(cleaned_cron, effective_tz)
+    for _ in range(24):
+        next_run = compute_next_cron_run_at(
+            cleaned_cron, effective_tz, base_time=prev_run
         )
+        if (next_run - prev_run).total_seconds() < min_interval_seconds:
+            raise BusinessError(
+                code=ResponseCode.VALIDATION_ERROR,
+                msg_key="validation_error",
+                status_code=400,
+                data={
+                    "detail": (
+                        f"cron_expr interval must be at least {min_interval_seconds} seconds "
+                        f"({min_interval_seconds // 60} minutes)"
+                    )
+                },
+            )
+        prev_run = next_run
     return mode, None, cleaned_cron, effective_tz
 
 
@@ -721,28 +730,36 @@ async def create_bot_trigger(
 
     stored_rule = encrypt_rule_config(normalized_rule)
     try:
-        item = await BotTrigger.create(
-            id=uuid4(),
-            user_id=user.id,
-            bot_conversation_id=bot_conversation_id,
-            title=cleaned_title,
-            kind=trigger_kind,
-            schedule_mode=mode,
-            interval_seconds=effective_interval,
-            cron_expr=effective_cron,
-            timezone=effective_tz,
-            rule_config=stored_rule,
-            state=initial_state,
-            delivery_mode=delivery_mode,
-            status=BotTriggerStatus.ACTIVE,
-            next_run_at=next_run_at,
-            last_run_at=last_run_at,
-            last_status=last_status,
-            max_triggers=max_triggers,
-            cooldown_seconds=cooldown_seconds,
-            expires_at=expires_utc,
-            idempotency_key=cleaned_key,
-        )
+        async with in_transaction() as conn:
+            if is_recurring_limit(max_triggers):
+                await ensure_recurring_bot_rule_quota(
+                    user.id,
+                    max_active=policy.max_active_per_user,
+                    conn=conn,
+                )
+            item = await BotTrigger.create(
+                id=uuid4(),
+                user_id=user.id,
+                bot_conversation_id=bot_conversation_id,
+                title=cleaned_title,
+                kind=trigger_kind,
+                schedule_mode=mode,
+                interval_seconds=effective_interval,
+                cron_expr=effective_cron,
+                timezone=effective_tz,
+                rule_config=stored_rule,
+                state=initial_state,
+                delivery_mode=delivery_mode,
+                status=BotTriggerStatus.ACTIVE,
+                next_run_at=next_run_at,
+                last_run_at=last_run_at,
+                last_status=last_status,
+                max_triggers=max_triggers,
+                cooldown_seconds=cooldown_seconds,
+                expires_at=expires_utc,
+                idempotency_key=cleaned_key,
+                using_db=conn,
+            )
     except IntegrityError:
         if cleaned_key:
             existing = await BotTrigger.get_or_none(
@@ -793,6 +810,7 @@ async def list_bot_triggers(
     bot_conversation_id: UUID | None = None,
     include_inactive: bool = False,
     limit: int = 50,
+    offset: int = 0,
 ) -> list[BotTrigger]:
     """List deterministic watch triggers owned by ``user_id``."""
     query = BotTrigger.filter(user_id=user_id)
@@ -803,10 +821,27 @@ async def list_bot_triggers(
             status__in=(BotTriggerStatus.ACTIVE, BotTriggerStatus.PAUSED)
         )
     return list(
-        await query.order_by("next_run_at", "-created_at").limit(
-            max(1, min(limit, 100))
-        )
+        await query.order_by("next_run_at", "-created_at")
+        .offset(max(0, int(offset)))
+        .limit(max(1, min(limit, 100)))
     )
+
+
+async def count_bot_triggers(
+    *,
+    user_id: UUID,
+    bot_conversation_id: UUID | None = None,
+    include_inactive: bool = False,
+) -> int:
+    """Count deterministic watch triggers owned by ``user_id``."""
+    query = BotTrigger.filter(user_id=user_id)
+    if bot_conversation_id is not None:
+        query = query.filter(bot_conversation_id=bot_conversation_id)
+    if not include_inactive:
+        query = query.filter(
+            status__in=(BotTriggerStatus.ACTIVE, BotTriggerStatus.PAUSED)
+        )
+    return int(await query.count())
 
 
 def _merge_masked_headers(
@@ -1188,13 +1223,64 @@ def _compute_row_lease_until(
     return current + timedelta(seconds=lease_seconds)
 
 
+async def _deliver_trigger_outbox_row(
+    delivery: BotTriggerDelivery,
+    *,
+    current: datetime,
+) -> int:
+    """Claim and publish one durable ``BotTriggerDelivery`` outbox row."""
+    lease_until = max(current, now_utc()) + timedelta(minutes=2)
+    claimed = await BotTriggerDelivery.filter(
+        id=delivery.id, retry_at=delivery.retry_at
+    ).update(retry_at=lease_until)
+    if claimed != 1:
+        return 0
+    event = BotEvent.from_dict(dict(delivery.event))
+    try:
+        await emit_bot_event(event, inline_fallback=False)
+    except Exception as exc:
+        logger.warning(
+            "Failed enqueueing BotTrigger event %s",
+            event.event_id,
+            exc_info=True,
+        )
+        retry_at = max(current, now_utc()) + timedelta(minutes=1)
+        await BotTriggerDelivery.filter(id=delivery.id, retry_at=lease_until).update(
+            retry_at=retry_at
+        )
+        await BotTrigger.filter(id=delivery.trigger_id).update(
+            last_status="emit_failed",
+            last_error=f"Event enqueue failed: {str(exc)[:300]}",
+            updated_at=now_utc(),
+        )
+        return 0
+    await BotTriggerDelivery.filter(id=delivery.id).delete()
+    return 1
+
+
+async def _drain_pending_trigger_deliveries(
+    *,
+    limit: int,
+    current: datetime,
+) -> int:
+    pending = list(
+        await BotTriggerDelivery.filter(retry_at__lte=current)
+        .order_by("retry_at", "id")
+        .limit(limit)
+    )
+    emitted = 0
+    for delivery in pending:
+        emitted += await _deliver_trigger_outbox_row(delivery, current=current)
+    return emitted
+
+
 async def sweep_due_bot_triggers(
     *,
     limit: int | None = None,
     concurrency: int | None = None,
     now: datetime | None = None,
 ) -> int:
-    """Claim due watch triggers, evaluate concurrently with bounded semaphore, and emit matched events."""
+    """Claim due watch triggers as slots become free and drain the durable outbox."""
     policy = await get_bot_trigger_policy()
     if not policy.enabled:
         return 0
@@ -1202,81 +1288,108 @@ async def sweep_due_bot_triggers(
     effective_concurrency = (
         policy.sweep_concurrency if concurrency is None else max(1, int(concurrency))
     )
+    max_script_slots = max(1, min(DEFAULT_SCRIPT_CONCURRENCY, effective_concurrency))
     current = (now or now_utc()).astimezone(UTC)
     dialect = Tortoise.get_connection("default").capabilities.dialect
 
-    claimed: list[tuple[BotTrigger, datetime]] = []
-    async with in_transaction() as conn:
-        query = (
-            BotTrigger.filter(
-                status=BotTriggerStatus.ACTIVE,
-                next_run_at__lte=current,
-            )
-            .using_db(conn)
-            .order_by("next_run_at")
-            .limit(effective_limit)
-        )
-        if dialect != "sqlite":
-            query = query.select_for_update(skip_locked=True)
-        due_rows = list(await query)
+    # First retry any previously committed outbox events whose broker push failed.
+    retried_emitted = await _drain_pending_trigger_deliveries(
+        limit=effective_limit, current=current
+    )
 
-        for row in due_rows:
-            if row.expires_at is not None and row.expires_at <= current:
-                row.status = BotTriggerStatus.COMPLETED
-                row.next_run_at = None
-                row.last_status = "expired"
-                await row.save(
-                    using_db=conn,
-                    update_fields=[
-                        "status",
-                        "next_run_at",
-                        "last_status",
-                        "updated_at",
-                    ],
-                )
-                continue
-            row_lease_until = _compute_row_lease_until(row, current, policy)
-            updated = (
-                await BotTrigger.filter(
-                    id=row.id,
+    remaining_budget = effective_limit
+    active_script_slots = 0
+    skipped_ids: set[UUID] = set()
+
+    async def _claim_next_due() -> tuple[BotTrigger, datetime, bool] | None:
+        nonlocal remaining_budget, active_script_slots
+        while remaining_budget > 0:
+            allow_script = active_script_slots < max_script_slots
+            expired_notice: tuple[UUID, UUID, UUID] | None = None
+            async with in_transaction() as conn:
+                query = BotTrigger.filter(
                     status=BotTriggerStatus.ACTIVE,
-                    next_run_at=row.next_run_at,
+                    next_run_at__lte=current,
                 )
-                .using_db(conn)
-                .update(next_run_at=row_lease_until)
-            )
-            if updated == 1:
-                claimed.append((row, row_lease_until))
-
-    semaphore = asyncio.Semaphore(effective_concurrency)
-    script_semaphore = asyncio.Semaphore(
-        max(1, min(DEFAULT_SCRIPT_CONCURRENCY, effective_concurrency))
-    )
-
-    async def _process_one(row: BotTrigger, row_lease_until: datetime) -> int:
-        is_script = _normalize_trigger_kind(row.kind) == BotTriggerKind.SCRIPT
-        async with semaphore:
-            if is_script:
-                async with script_semaphore:
-                    return await _evaluate_and_emit_claimed_trigger(
-                        row=row,
-                        current=current,
-                        lease_until=row_lease_until,
-                        policy=policy,
+                if skipped_ids:
+                    query = query.filter(id__not_in=list(skipped_ids))
+                if not allow_script:
+                    query = query.filter(kind=BotTriggerKind.RULE)
+                query = query.using_db(conn).order_by("next_run_at").limit(1)
+                if dialect != "sqlite":
+                    query = query.select_for_update(skip_locked=True)
+                due_rows = list(await query)
+                if not due_rows:
+                    return None
+                row = due_rows[0]
+                if row.expires_at is not None and row.expires_at <= current:
+                    row.status = BotTriggerStatus.COMPLETED
+                    row.next_run_at = None
+                    row.last_status = "expired"
+                    await row.save(
+                        using_db=conn,
+                        update_fields=[
+                            "status",
+                            "next_run_at",
+                            "last_status",
+                            "updated_at",
+                        ],
                     )
-            return await _evaluate_and_emit_claimed_trigger(
-                row=row,
-                current=current,
-                lease_until=row_lease_until,
-                policy=policy,
-            )
+                    remaining_budget -= 1
+                    expired_notice = (row.user_id, row.bot_conversation_id, row.id)
+                else:
+                    row_lease_until = _compute_row_lease_until(row, current, policy)
+                    updated = (
+                        await BotTrigger.filter(
+                            id=row.id,
+                            status=BotTriggerStatus.ACTIVE,
+                            next_run_at=row.next_run_at,
+                        )
+                        .using_db(conn)
+                        .update(next_run_at=row_lease_until)
+                    )
+                    if updated != 1:
+                        skipped_ids.add(row.id)
+                        continue
+                    is_script = (
+                        _normalize_trigger_kind(row.kind) == BotTriggerKind.SCRIPT
+                    )
+                    remaining_budget -= 1
+                    if is_script:
+                        active_script_slots += 1
+                    return row, row_lease_until, is_script
+            if expired_notice is not None:
+                await notify_scheduled_tasks_updated(
+                    expired_notice[0],
+                    expired_notice[1],
+                    source="trigger",
+                    action="expired",
+                    item_id=expired_notice[2],
+                )
+        return None
 
-    if not claimed:
-        return 0
-    results = await asyncio.gather(
-        *(_process_one(row, row_lease_until) for row, row_lease_until in claimed)
-    )
-    return sum(results)
+    async def _worker_loop() -> int:
+        nonlocal active_script_slots
+        emitted_count = 0
+        while True:
+            claimed_item = await _claim_next_due()
+            if claimed_item is None:
+                return emitted_count
+            row, row_lease_until, is_script = claimed_item
+            try:
+                emitted_count += await _evaluate_and_emit_claimed_trigger(
+                    row=row,
+                    current=current,
+                    lease_until=row_lease_until,
+                    policy=policy,
+                )
+            finally:
+                if is_script:
+                    active_script_slots -= 1
+
+    worker_count = max(1, min(effective_concurrency, effective_limit))
+    results = await asyncio.gather(*(_worker_loop() for _ in range(worker_count)))
+    return retried_emitted + sum(results)
 
 
 async def _evaluate_and_emit_claimed_trigger(
@@ -1374,13 +1487,27 @@ async def _evaluate_and_emit_claimed_trigger(
             update_fields["next_run_at"] = max(
                 next_run_at, current + timedelta(seconds=backoff)
             )
-        updated = await BotTrigger.filter(
-            id=row.id,
-            status=BotTriggerStatus.ACTIVE,
-            next_run_at=lease_until,
-        ).update(**update_fields)
-        if updated != 1:
-            return 0
+        async with in_transaction() as conn:
+            updated = (
+                await BotTrigger.filter(
+                    id=row.id,
+                    status=BotTriggerStatus.ACTIVE,
+                    next_run_at=lease_until,
+                )
+                .using_db(conn)
+                .update(**update_fields)
+            )
+            if updated != 1:
+                return 0
+            created_delivery: BotTriggerDelivery | None = None
+            if pending_event is not None:
+                created_delivery = await BotTriggerDelivery.create(
+                    id=UUID(pending_event.event_id),
+                    trigger_id=row.id,
+                    event=pending_event.to_dict(),
+                    retry_at=current,
+                    using_db=conn,
+                )
     else:
         next_run_count = int(row.run_count or 0) + 1
         next_trigger_count = int(row.trigger_count or 0)
@@ -1445,37 +1572,37 @@ async def _evaluate_and_emit_claimed_trigger(
         else:
             update_fields["last_status"] = "unchanged"
 
-        updated = await BotTrigger.filter(
-            id=row.id,
-            status=BotTriggerStatus.ACTIVE,
-            next_run_at=lease_until,
-        ).update(**update_fields)
-        if updated != 1:
-            return 0
+        async with in_transaction() as conn:
+            updated = (
+                await BotTrigger.filter(
+                    id=row.id,
+                    status=BotTriggerStatus.ACTIVE,
+                    next_run_at=lease_until,
+                )
+                .using_db(conn)
+                .update(**update_fields)
+            )
+            if updated != 1:
+                return 0
+            created_delivery = None
+            if pending_event is not None:
+                created_delivery = await BotTriggerDelivery.create(
+                    id=UUID(pending_event.event_id),
+                    trigger_id=row.id,
+                    event=pending_event.to_dict(),
+                    retry_at=current,
+                    using_db=conn,
+                )
 
-    if pending_event is not None:
-        await notify_scheduled_tasks_updated(
-            row.user_id,
-            row.bot_conversation_id,
-            source="trigger",
-            action="status_changed",
-            item_id=row.id,
-        )
-        try:
-            await emit_bot_event(pending_event, inline_fallback=False)
-        except Exception as exc:
-            logger.warning(
-                "Failed enqueueing BotTrigger event %s",
-                pending_event.event_id,
-                exc_info=True,
-            )
-            await BotTrigger.filter(id=row.id).update(
-                last_status="emit_failed",
-                last_error=f"Event enqueue failed: {str(exc)[:300]}",
-                updated_at=now_utc(),
-            )
-            return 0
-        return 1
+    await notify_scheduled_tasks_updated(
+        row.user_id,
+        row.bot_conversation_id,
+        source="trigger",
+        action=str(update_fields.get("last_status") or "updated"),
+        item_id=row.id,
+    )
+    if created_delivery is not None:
+        return await _deliver_trigger_outbox_row(created_delivery, current=current)
     return 0
 
 

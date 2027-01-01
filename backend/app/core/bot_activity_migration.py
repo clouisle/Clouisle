@@ -168,6 +168,7 @@ async def init_bot_activity_schema() -> None:
             )
             await _ensure_scheduled_deliveries(connection, sqlite=True)
             await _ensure_bot_triggers(connection, sqlite=True)
+            await _ensure_trigger_deliveries(connection, sqlite=True)
             await _migrate_script_max_code_chars_setting(connection, sqlite=True)
         return
 
@@ -322,6 +323,7 @@ async def init_bot_activity_schema() -> None:
         )
         await _ensure_scheduled_deliveries(connection, sqlite=False)
         await _ensure_bot_triggers(connection, sqlite=False)
+        await _ensure_trigger_deliveries(connection, sqlite=False)
         await _migrate_script_max_code_chars_setting(connection, sqlite=False)
 
 
@@ -390,6 +392,30 @@ async def _ensure_bot_triggers(connection, *, sqlite: bool) -> None:
             "CREATE INDEX IF NOT EXISTS idx_bot_triggers_user_conv_status "
             "ON bot_triggers (user_id, bot_conversation_id, status)",
         )
+
+
+async def _ensure_trigger_deliveries(connection, *, sqlite: bool) -> None:
+    id_type = "CHAR(36)" if sqlite else "UUID"
+    json_type = "TEXT" if sqlite else "JSONB"
+    datetime_type = "TIMESTAMP" if sqlite else "TIMESTAMPTZ"
+    create_table = f"""
+        CREATE TABLE IF NOT EXISTS bot_trigger_deliveries (
+            id {id_type} PRIMARY KEY,
+            trigger_id {id_type} NOT NULL REFERENCES bot_triggers(id) ON DELETE CASCADE,
+            event {json_type} NOT NULL,
+            retry_at {datetime_type} NOT NULL
+        )
+        """
+    idx_sql = (
+        "CREATE INDEX IF NOT EXISTS idx_bot_trigger_deliveries_retry_at "
+        "ON bot_trigger_deliveries (retry_at, id)"
+    )
+    if sqlite:
+        await connection.execute_query(create_table)
+        await connection.execute_query(idx_sql)
+    else:
+        await execute_startup_migration_query(connection, create_table)
+        await execute_startup_migration_query(connection, idx_sql)
 
 
 async def _ensure_scheduled_deliveries(connection, *, sqlite: bool) -> None:

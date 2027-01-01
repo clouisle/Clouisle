@@ -130,3 +130,25 @@ class BotTrigger(models.Model):
 
     def __str__(self) -> str:
         return f"BotTrigger {self.id} ({self.kind.value}, {self.status.value})"
+
+
+class BotTriggerDelivery(models.Model):
+    """Durable outbox row for a matched or auto-paused ``BotTrigger`` event.
+
+    Committed in the same transaction as the trigger baseline/count update so a
+    broker interruption cannot permanently drop an accepted watch notification.
+    """
+
+    id = fields.UUIDField(primary_key=True)
+    trigger: fields.ForeignKeyRelation["BotTrigger"] = fields.ForeignKeyField(
+        "models.BotTrigger",
+        related_name="deliveries",
+        on_delete=fields.CASCADE,
+    )
+    trigger_id: UUID  # type: ignore[assignment]
+    event: dict = fields.JSONField()  # type: ignore[assignment]
+    retry_at = fields.DatetimeField()
+
+    class Meta:
+        table = "bot_trigger_deliveries"
+        indexes = (("retry_at", "id"),)

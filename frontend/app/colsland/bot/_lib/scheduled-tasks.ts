@@ -163,11 +163,15 @@ export function formatCadenceLabel(item: UnifiedScheduledItem, labels: CadenceLa
       }
       if (min.startsWith('*/') && hour === '*' && dom === '*' && mon === '*' && dow === '*') {
         const step = Number(min.slice(2))
-        if (Number.isFinite(step) && step > 0) return labels.everyMinutes(step)
+        if (Number.isInteger(step) && step > 0 && 60 % step === 0) {
+          return labels.everyMinutes(step)
+        }
       }
       if (/^\d+$/.test(min) && hour.startsWith('*/') && dom === '*' && mon === '*' && dow === '*') {
         const step = Number(hour.slice(2))
-        if (Number.isFinite(step) && step > 0) return labels.everyHours(step)
+        if (Number.isInteger(step) && step > 0 && 24 % step === 0) {
+          return labels.everyHours(step)
+        }
       }
     }
     return item.cronExpr

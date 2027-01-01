@@ -486,6 +486,7 @@ export function BotChatWorkspace() {
               setActivities(payload.items)
               setActivitiesLoading(false)
               markDeliveredAndMaybeReload(payload.items)
+              setScheduledTasksVersion((prev) => prev + 1)
             }
           } else if (
             eventName === 'activity_created' ||

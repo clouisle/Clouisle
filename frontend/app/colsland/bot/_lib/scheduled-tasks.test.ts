@@ -212,5 +212,17 @@ describe('scheduled-tasks helpers', () => {
         labels,
       ),
     ).toBe('每 6 小时')
+    expect(
+      formatCadenceLabel(
+        { ...base, scheduleMode: 'cron', intervalSeconds: null, cronExpr: '*/40 * * * *' },
+        labels,
+      ),
+    ).toBe('*/40 * * * *')
+    expect(
+      formatCadenceLabel(
+        { ...base, scheduleMode: 'cron', intervalSeconds: null, cronExpr: '0 */5 * * *' },
+        labels,
+      ),
+    ).toBe('0 */5 * * *')
   })
 })

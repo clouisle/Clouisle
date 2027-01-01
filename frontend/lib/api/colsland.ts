@@ -184,6 +184,7 @@ export interface BotScheduledEventCreateInput {
 
 export interface BotScheduledEventListResponse {
   items: BotScheduledEvent[]
+  total?: number
 }
 
 export type BotTriggerKind = 'rule' | 'script'
@@ -219,6 +220,7 @@ export interface BotTrigger {
 
 export interface BotTriggerListResponse {
   items: BotTrigger[]
+  total?: number
 }
 
 export interface Project {
@@ -1209,10 +1211,16 @@ export const colslandApi = {
     return { stream, abort: () => controller.abort() }
   },
 
-  listScheduledEvents(conversationId?: string, includeInactive = false) {
-    const params: Record<string, string | boolean> = {}
+  listScheduledEvents(
+    conversationId?: string,
+    includeInactive = false,
+    options?: { limit?: number; offset?: number },
+  ) {
+    const params: Record<string, string | number | boolean> = {}
     if (conversationId) params.conversation_id = conversationId
     if (includeInactive) params.include_inactive = true
+    if (options?.limit !== undefined) params.limit = options.limit
+    if (options?.offset !== undefined) params.offset = options.offset
     return api.get<BotScheduledEventListResponse>('/colsland/bot/schedules', { params })
   },
 
@@ -1224,10 +1232,16 @@ export const colslandApi = {
     return api.post<BotScheduledEvent>(`/colsland/bot/schedules/${eventId}/cancel`)
   },
 
-  listTriggers(conversationId?: string, includeInactive = false) {
-    const params: Record<string, string | boolean> = {}
+  listTriggers(
+    conversationId?: string,
+    includeInactive = false,
+    options?: { limit?: number; offset?: number },
+  ) {
+    const params: Record<string, string | number | boolean> = {}
     if (conversationId) params.conversation_id = conversationId
     if (includeInactive) params.include_inactive = true
+    if (options?.limit !== undefined) params.limit = options.limit
+    if (options?.offset !== undefined) params.offset = options.offset
     return api.get<BotTriggerListResponse>('/colsland/bot/triggers', { params })
   },
 

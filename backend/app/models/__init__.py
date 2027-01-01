@@ -160,6 +160,7 @@ from .bot_scheduled_event import (
 )
 from .bot_trigger import (
     BotTrigger,
+    BotTriggerDelivery,
     BotTriggerKind,
     BotTriggerStatus,
 )
@@ -350,6 +351,7 @@ __all__ = [
     "BotScheduledEventStatus",
     "BotScheduleKind",
     "BotTrigger",
+    "BotTriggerDelivery",
     "BotTriggerKind",
     "BotTriggerStatus",
     "ObservabilityRun",

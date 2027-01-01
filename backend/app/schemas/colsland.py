@@ -761,6 +761,7 @@ class BotScheduledEventListOut(BaseModel):
     """List of durable Bot scheduled events."""
 
     items: list[BotScheduledEventOut] = Field(default_factory=list)
+    total: int = 0
 
 
 class BotTriggerCreateIn(BaseModel):
@@ -848,3 +849,4 @@ class BotTriggerListOut(BaseModel):
     """List of durable Bot watch rule triggers."""
 
     items: list[BotTriggerOut] = Field(default_factory=list)
+    total: int = 0

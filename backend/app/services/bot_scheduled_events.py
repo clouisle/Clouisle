@@ -409,22 +409,30 @@ async def create_scheduled_event(
         )
 
     try:
-        item = await BotScheduledEvent.create(
-            id=uuid4(),
-            user_id=user.id,
-            bot_conversation_id=bot_conversation_id,
-            schedule_kind=kind,
-            run_at=run_at_utc,
-            cron_expr=cleaned_cron,
-            timezone=effective_tz,
-            event_type=normalized_type,
-            title=cleaned_title,
-            payload=merged_payload,
-            status=BotScheduledEventStatus.ACTIVE,
-            next_run_at=next_run_at,
-            max_runs=effective_max_runs,
-            idempotency_key=idempotency_key,
-        )
+        async with in_transaction() as conn:
+            if kind == BotScheduleKind.CRON and (
+                effective_max_runs is None or effective_max_runs > 1
+            ):
+                from app.services.bot_triggers import ensure_recurring_bot_rule_quota
+
+                await ensure_recurring_bot_rule_quota(user.id, conn=conn)
+            item = await BotScheduledEvent.create(
+                id=uuid4(),
+                user_id=user.id,
+                bot_conversation_id=bot_conversation_id,
+                schedule_kind=kind,
+                run_at=run_at_utc,
+                cron_expr=cleaned_cron,
+                timezone=effective_tz,
+                event_type=normalized_type,
+                title=cleaned_title,
+                payload=merged_payload,
+                status=BotScheduledEventStatus.ACTIVE,
+                next_run_at=next_run_at,
+                max_runs=effective_max_runs,
+                idempotency_key=idempotency_key,
+                using_db=conn,
+            )
     except IntegrityError:
         if idempotency_key:
             existing = await BotScheduledEvent.get_or_none(
@@ -478,6 +486,7 @@ async def list_scheduled_events(
     bot_conversation_id: UUID | None = None,
     include_inactive: bool = False,
     limit: int = 50,
+    offset: int = 0,
 ) -> list[BotScheduledEvent]:
     """List scheduled Bot events owned by ``user_id``."""
     query = BotScheduledEvent.filter(user_id=user_id)
@@ -491,10 +500,30 @@ async def list_scheduled_events(
             )
         )
     return list(
-        await query.order_by("next_run_at", "-created_at").limit(
-            max(1, min(limit, 100))
-        )
+        await query.order_by("next_run_at", "-created_at")
+        .offset(max(0, int(offset)))
+        .limit(max(1, min(limit, 100)))
     )
+
+
+async def count_scheduled_events(
+    *,
+    user_id: UUID,
+    bot_conversation_id: UUID | None = None,
+    include_inactive: bool = False,
+) -> int:
+    """Count scheduled Bot events owned by ``user_id``."""
+    query = BotScheduledEvent.filter(user_id=user_id)
+    if bot_conversation_id is not None:
+        query = query.filter(bot_conversation_id=bot_conversation_id)
+    if not include_inactive:
+        query = query.filter(
+            status__in=(
+                BotScheduledEventStatus.ACTIVE,
+                BotScheduledEventStatus.PAUSED,
+            )
+        )
+    return int(await query.count())
 
 
 async def cancel_scheduled_event(
@@ -596,6 +625,7 @@ async def sweep_due_bot_scheduled_events(
                 policy=policy,
             )
 
+    advanced_notifications: list[tuple[UUID, UUID, UUID, str]] = []
     async with in_transaction() as conn:
         query = (
             BotScheduledEvent.filter(
@@ -637,6 +667,9 @@ async def sweep_due_bot_scheduled_events(
                             using_db=conn,
                             update_fields=["status", "next_run_at", "updated_at"],
                         )
+                        advanced_notifications.append(
+                            (row.user_id, row.bot_conversation_id, row.id, "paused")
+                        )
                         continue
             else:
                 row.status = BotScheduledEventStatus.COMPLETED
@@ -653,6 +686,9 @@ async def sweep_due_bot_scheduled_events(
                     "updated_at",
                 ],
             )
+            advanced_notifications.append(
+                (row.user_id, row.bot_conversation_id, row.id, "advanced")
+            )
             event = BotEvent(
                 event_type=row.event_type,
                 source=BotEventSource.SCHEDULER.value,
@@ -668,6 +704,18 @@ async def sweep_due_bot_scheduled_events(
                 event=event.to_dict(),
                 retry_at=current,
                 using_db=conn,
+            )
+
+    if advanced_notifications:
+        from app.services.bot_triggers import notify_scheduled_tasks_updated
+
+        for uid, cid, item_id, action in advanced_notifications:
+            await notify_scheduled_tasks_updated(
+                uid,
+                cid,
+                source="schedule",
+                action=action,
+                item_id=item_id,
             )
 
     pending = (

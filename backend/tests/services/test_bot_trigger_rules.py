@@ -61,138 +61,246 @@ def test_validate_rule_config_normalizes_defaults_and_rejects_bad_inputs():
     assert cfg["guard"]["emit_on_first_run"] is False
     assert cfg["guard"]["fail_threshold"] == 3
 
-    invalid_cases = [
-        "not-a-dict",
-        {"source": "bad"},
-        {"source": {"type": "ftp", "url": "https://a.com"}},
-        {"source": {"url": "ftp://a.com"}},
-        {"source": {"url": "https://a.com", "method": "DELETE"}},
-        {"source": {"url": "https://a.com", "headers": []}},
-        {"source": {"url": "https://a.com", "timeout_seconds": True}},
-        {"source": {"url": "https://a.com", "max_response_bytes": 10}},
-        {"source": {"url": "https://a.com", "max_response_bytes": "big"}},
-        {"source": {"url": "https://a.com", "body": [1, 2]}},
-        {"source": {"url": "https://a.com"}, "extract": "bad"},
-        {"source": {"url": "https://a.com"}, "extract": {"mode": "xml"}},
-        {"source": {"url": "https://a.com"}, "extract": {"mode": "json_path"}},
-        {
-            "source": {"url": "https://a.com"},
-            "extract": {"mode": "json_list", "id_field": " "},
-        },
-        {
-            "source": {"url": "https://a.com"},
-            "extract": {"mode": "json_list", "id_field": "id", "fields": []},
-        },
-        {"source": {"url": "https://a.com"}, "extract": {"mode": "regex"}},
-        {
-            "source": {"url": "https://a.com"},
-            "extract": {"mode": "regex", "pattern": "[unclosed"},
-        },
-        {
+    def _base() -> dict:
+        return {
             "source": {"url": "https://a.com"},
             "extract": {"mode": "json_path", "path": "x"},
-            "condition": "bad",
-        },
-        {
+            "condition": {"type": "changed"},
+        }
+
+    def _base_list() -> dict:
+        return {
             "source": {"url": "https://a.com"},
-            "extract": {"mode": "json_path", "path": "x"},
-            "condition": {"type": "nope"},
-        },
-        {
-            "source": {"url": "https://a.com"},
-            "extract": {"mode": "json_path", "path": "x"},
+            "extract": {"mode": "json_list", "id_field": "id"},
             "condition": {"type": "list_diff"},
-        },
-        {
-            "source": {"url": "https://a.com"},
-            "extract": {"mode": "json_list", "id_field": "id"},
-            "condition": {"type": "changed"},
-        },
-        {
-            "source": {"url": "https://a.com"},
-            "extract": {"mode": "json_path", "path": "x"},
-            "condition": {"type": "lt", "threshold": "abc"},
-        },
-        {
-            "source": {"url": "https://a.com"},
-            "extract": {"mode": "json_path", "path": "x"},
-            "condition": {"type": "drop_pct", "threshold": -5},
-        },
-        {
-            "source": {"url": "https://a.com"},
-            "extract": {"mode": "json_list", "id_field": "id"},
-            "condition": {"type": "list_diff", "watch_fields": "bad"},
-        },
-        {
-            "source": {"url": "https://a.com"},
-            "extract": {"mode": "json_list", "id_field": "id"},
-            "condition": {"type": "list_diff", "filters": "bad"},
-        },
-        {
-            "source": {"url": "https://a.com"},
-            "extract": {"mode": "json_list", "id_field": "id"},
-            "condition": {"type": "list_diff", "filters": ["bad"]},
-        },
-        {
-            "source": {"url": "https://a.com"},
-            "extract": {"mode": "json_list", "id_field": "id"},
-            "condition": {"type": "list_diff", "filters": [{"op": "eq", "value": 1}]},
-        },
-        {
-            "source": {"url": "https://a.com"},
-            "extract": {"mode": "json_list", "id_field": "id"},
-            "condition": {
-                "type": "list_diff",
-                "filters": [{"field": "a", "op": "bogus", "value": 1}],
+        }
+
+    invalid_cases: list[tuple[object, str]] = [
+        ("not-a-dict", "rule_config must be an object"),
+        ({**_base(), "source": "bad"}, "rule_config.source must be an object"),
+        (
+            {**_base(), "source": {"type": "ftp", "url": "https://a.com"}},
+            "Unsupported source.type",
+        ),
+        (
+            {**_base(), "source": {"url": "ftp://a.com"}},
+            "source.url must be an http:// or https:// URL",
+        ),
+        (
+            {**_base(), "source": {"url": "https://a.com", "method": "DELETE"}},
+            "Unsupported source.method",
+        ),
+        (
+            {**_base(), "source": {"url": "https://a.com", "headers": []}},
+            "source.headers must be an object",
+        ),
+        (
+            {**_base(), "source": {"url": "https://a.com", "timeout_seconds": True}},
+            "source.timeout_seconds must be a number",
+        ),
+        (
+            {**_base(), "source": {"url": "https://a.com", "max_response_bytes": 10}},
+            "source.max_response_bytes",
+        ),
+        (
+            {
+                **_base(),
+                "source": {"url": "https://a.com", "max_response_bytes": "big"},
             },
-        },
-        {
-            "source": {"url": "https://a.com"},
-            "extract": {"mode": "json_list", "id_field": "id"},
-            "condition": {"type": "list_diff", "filters": [{"field": "a", "op": "eq"}]},
-        },
-        {
-            "source": {"url": "https://a.com"},
-            "extract": {"mode": "json_list", "id_field": "id"},
-            "condition": {
-                "type": "list_diff",
-                "filters": [{"field": "a", "op": "lt", "value": "NaN"}],
+            "source.max_response_bytes",
+        ),
+        (
+            {**_base(), "source": {"url": "https://a.com", "body": [1, 2]}},
+            "source.body must be an object or string",
+        ),
+        ({**_base(), "extract": "bad"}, "rule_config.extract must be an object"),
+        (
+            {**_base(), "extract": {"mode": "xml"}},
+            "Unsupported extract.mode",
+        ),
+        (
+            {**_base(), "extract": {"mode": "json_path"}},
+            "extract.path is required",
+        ),
+        (
+            {
+                **_base_list(),
+                "extract": {"mode": "json_list", "id_field": " "},
             },
-        },
-        {
-            "source": {"url": "https://a.com"},
-            "extract": {"mode": "json_path", "path": "x"},
-            "condition": {"type": "changed"},
-            "delivery": "bad",
-        },
-        {
-            "source": {"url": "https://a.com"},
-            "extract": {"mode": "json_path", "path": "x"},
-            "condition": {"type": "changed"},
-            "delivery": {"mode": "sms"},
-        },
-        {
-            "source": {"url": "https://a.com"},
-            "extract": {"mode": "json_path", "path": "x"},
-            "condition": {"type": "changed"},
-            "delivery": {"mode": "agent"},
-        },
-        {
-            "source": {"url": "https://a.com"},
-            "extract": {"mode": "json_path", "path": "x"},
-            "condition": {"type": "changed"},
-            "guard": "bad",
-        },
-        {
-            "source": {"url": "https://a.com"},
-            "extract": {"mode": "json_path", "path": "x"},
-            "condition": {"type": "changed"},
-            "guard": {"fail_threshold": True},
-        },
+            "extract.id_field must not be empty",
+        ),
+        (
+            {
+                **_base_list(),
+                "extract": {"mode": "json_list", "id_field": "id", "fields": []},
+            },
+            "extract.fields must be an object",
+        ),
+        ({**_base(), "extract": {"mode": "regex"}}, "extract.pattern is required"),
+        (
+            {**_base(), "extract": {"mode": "regex", "pattern": "[unclosed"}},
+            "Invalid regex pattern",
+        ),
+        ({**_base(), "condition": "bad"}, "rule_config.condition must be an object"),
+        ({**_base(), "condition": {"type": "nope"}}, "Unsupported condition.type"),
+        ({**_base(), "condition": {"type": "list_diff"}}, "list_diff"),
+        ({**_base_list(), "condition": {"type": "changed"}}, "list_diff or dedup_new"),
+        (
+            {**_base(), "condition": {"type": "lt", "threshold": "abc"}},
+            "condition.threshold",
+        ),
+        (
+            {**_base(), "condition": {"type": "drop_pct", "threshold": -5}},
+            "condition.threshold",
+        ),
+        (
+            {**_base_list(), "condition": {"type": "list_diff", "watch_fields": "bad"}},
+            "condition.watch_fields",
+        ),
+        (
+            {**_base_list(), "condition": {"type": "list_diff", "filters": "bad"}},
+            "condition.filters",
+        ),
+        (
+            {**_base_list(), "condition": {"type": "list_diff", "filters": ["bad"]}},
+            "condition.filters",
+        ),
+        (
+            {
+                **_base_list(),
+                "condition": {
+                    "type": "list_diff",
+                    "filters": [{"op": "eq", "value": 1}],
+                },
+            },
+            "field",
+        ),
+        (
+            {
+                **_base_list(),
+                "condition": {
+                    "type": "list_diff",
+                    "filters": [{"field": "a", "op": "bogus", "value": 1}],
+                },
+            },
+            "Unsupported",
+        ),
+        (
+            {
+                **_base_list(),
+                "condition": {
+                    "type": "list_diff",
+                    "filters": [{"field": "a", "op": "eq"}],
+                },
+            },
+            "value",
+        ),
+        (
+            {
+                **_base_list(),
+                "condition": {
+                    "type": "list_diff",
+                    "filters": [{"field": "a", "op": "lt", "value": "NaN"}],
+                },
+            },
+            "numeric",
+        ),
+        ({**_base(), "delivery": "bad"}, "rule_config.delivery must be an object"),
+        ({**_base(), "delivery": {"mode": "sms"}}, "Unsupported delivery.mode"),
+        ({**_base(), "delivery": {"mode": "agent"}}, "delivery.instruction"),
+        ({**_base(), "guard": "bad"}, "rule_config.guard must be an object"),
+        ({**_base(), "guard": {"fail_threshold": True}}, "guard.fail_threshold"),
+        (
+            {**_base_list(), "guard": {"emit_on_first_run": False}},
+            "guard.emit_on_first_run is not supported",
+        ),
     ]
-    for case in invalid_cases:
-        with pytest.raises(BusinessError):
+    for case, expected_detail in invalid_cases:
+        with pytest.raises(BusinessError) as exc_info:
             rules.validate_rule_config(case)  # type: ignore[arg-type]
+        assert expected_detail in str(exc_info.value.data.get("detail", "")), (
+            f"case={case!r} got={exc_info.value.data}"
+        )
+
+
+def test_redact_strips_inapplicable_emit_on_first_run_and_roundtrips():
+    legacy = {
+        "source": {"url": "https://api.example.com/items"},
+        "extract": {"mode": "json_list", "id_field": "id"},
+        "condition": {"type": "list_diff"},
+        "delivery": {"mode": "bot", "body_template": "old"},
+        "guard": {"emit_on_first_run": False, "fail_threshold": 3},
+    }
+    redacted = rules.redact_rule_config(legacy)
+    assert "emit_on_first_run" not in redacted["guard"]
+    redacted["delivery"]["body_template"] = "new"
+    validated = rules.validate_rule_config(redacted)
+    assert validated["delivery"]["body_template"] == "new"
+    assert "emit_on_first_run" not in validated["guard"]
+
+
+def test_extract_json_list_preserves_normalized_id_and_real_regex_timeout():
+    items = rules.extract_value(
+        [{"_id": 7, "name": "same"}],
+        "",
+        {"mode": "json_list", "id_field": "_id"},
+    )
+    assert items == [{"name": "same", "_id": "7"}]
+    proj_items = rules.extract_value(
+        [{"_id": {"nested": 1}, "name": "obj"}],
+        "",
+        {
+            "mode": "json_list",
+            "id_field": "name",
+            "fields": {"_id": "_id", "name": "name"},
+        },
+    )
+    assert proj_items == [{"name": "obj", "_id": "obj"}]
+
+    with pytest.raises(ValueError, match="timed out"):
+        rules.extract_value(
+            None,
+            "a" * 40 + "!",
+            {"mode": "regex", "pattern": r"^(.*?a){25}b$"},
+            regex_timeout_seconds=0.05,
+        )
+
+
+@pytest.mark.anyio
+async def test_fetch_rule_source_enforces_end_to_end_deadline():
+    import asyncio
+    from unittest.mock import AsyncMock, patch
+
+    class _SlowResp:
+        status_code = 200
+        encoding = "utf-8"
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_a):
+            return None
+
+        async def aiter_bytes(self):
+            yield b"{"
+            await asyncio.sleep(0.5)
+            yield b"}"
+
+    class _SlowClient:
+        def stream(self, *_a, **_kw):
+            return _SlowResp()
+
+    with (
+        patch(
+            "app.services.bot_trigger_rules.ensure_external_http_url_allowed",
+            new=AsyncMock(return_value="https://api.example.com/slow"),
+        ),
+        pytest.raises(RuntimeError, match="deadline"),
+    ):
+        await rules.fetch_rule_source(
+            {"url": "https://api.example.com/slow", "timeout_seconds": 0.05},
+            client=_SlowClient(),
+        )
 
 
 def test_redact_rule_config_masks_sensitive_headers():
