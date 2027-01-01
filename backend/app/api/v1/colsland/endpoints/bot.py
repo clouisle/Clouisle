@@ -285,14 +285,14 @@ async def stream_my_bot_activities(
                             evt_name = str(parsed.get("event") or "activity_patch")
                             evt_data = parsed.get("data") or {}
                             if isinstance(evt_data, dict):
-                                yield _format_sse(evt_name, evt_data)
-                                emitted = True
                                 if evt_name == "scheduled_tasks_updated":
                                     last_tasks_signature = (
                                         await _scheduled_tasks_signature(
                                             current_user.id, target_conv_id
                                         )
                                     )
+                                yield _format_sse(evt_name, evt_data)
+                                emitted = True
                         except json.JSONDecodeError:
                             pass
                 else:

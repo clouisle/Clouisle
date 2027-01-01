@@ -131,9 +131,9 @@ export function ScheduledTasksSection({
   const inactiveOffsetsRef = React.useRef(EMPTY_RANGE)
   const conversationIdRef = React.useRef(conversationId)
   conversationIdRef.current = conversationId
-  const includeInactiveRef = React.useRef(includeInactive)
-  includeInactiveRef.current = includeInactive
   const showHistory = dialogOpen && includeInactive
+  const showHistoryRef = React.useRef(showHistory)
+  showHistoryRef.current = showHistory
 
   const cadenceLabels = React.useMemo(
     () => ({
@@ -354,7 +354,7 @@ export function ScheduledTasksSection({
       }
       if (conversationIdRef.current === actionConversationId) {
         await fetchItems({
-          withInactive: includeInactiveRef.current,
+          withInactive: showHistoryRef.current,
           silent: false,
         })
       }

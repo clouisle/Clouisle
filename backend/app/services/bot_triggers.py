@@ -834,7 +834,7 @@ async def create_bot_trigger(
                 data={"detail": f"Rule dry-run failed: {exc}"},
             ) from exc
         if not evaluation.should_emit:
-            initial_state = evaluation.next_state
+            initial_state = _strip_internal_state_markers(evaluation.next_state)
             last_status = "baseline"
             last_run_at = current
 

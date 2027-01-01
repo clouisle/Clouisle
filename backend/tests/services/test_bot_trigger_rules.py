@@ -291,6 +291,29 @@ def test_extract_json_list_preserves_normalized_id_and_real_regex_timeout():
             regex_timeout_seconds=0.05,
         )
 
+    # Large changed baseline stays evaluable on unchanged polls and truncates diff when changed
+    large_cfg = rules.validate_rule_config(
+        {
+            "source": {"url": "https://api.example.com/blob"},
+            "extract": {"mode": "json_path", "path": "text"},
+            "condition": {"type": "changed"},
+        }
+    )
+    large_a = "x" * 20_000
+    large_b = "y" * 20_000
+    base_res = rules.evaluate_rule(large_a, {}, large_cfg, title="Blob")
+    assert base_res.is_baseline is True
+    unchanged_res = rules.evaluate_rule(
+        large_a, base_res.next_state, large_cfg, title="Blob"
+    )
+    assert unchanged_res.should_emit is False
+    assert unchanged_res.diff == {}
+    changed_res = rules.evaluate_rule(
+        large_b, base_res.next_state, large_cfg, title="Blob"
+    )
+    assert changed_res.should_emit is True
+    assert changed_res.diff["truncated"] is True
+
 
 @pytest.mark.anyio
 async def test_fetch_rule_source_enforces_end_to_end_deadline():

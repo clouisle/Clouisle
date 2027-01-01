@@ -192,6 +192,7 @@ async def test_script_sweep_caps_concurrency_without_blocking_rule_slots():
         )
         rule_started = asyncio.Event()
         evaluated = set()
+        completed_scripts = set()
         active_scripts = peak = 0
 
         async def evaluate(*, row, **_kwargs):
@@ -205,6 +206,7 @@ async def test_script_sweep_caps_concurrency_without_blocking_rule_slots():
             try:
                 await asyncio.wait_for(rule_started.wait(), timeout=2)
                 await asyncio.sleep(0)
+                completed_scripts.add(row.id)
                 return 0
             finally:
                 active_scripts -= 1
@@ -213,6 +215,7 @@ async def test_script_sweep_caps_concurrency_without_blocking_rule_slots():
             await svc.sweep_due_bot_triggers(now=current, limit=6, concurrency=5)
         assert peak == svc.DEFAULT_SCRIPT_CONCURRENCY
         assert evaluated == {rule.id, *(row.id for row in scripts)}
+        assert completed_scripts == {row.id for row in scripts}
     finally:
         await Tortoise.close_connections()
 
@@ -3294,3 +3297,45 @@ async def test_sweep_singleflight_pg_lock_contention_returns_zero():
         "SELECT pg_try_advisory_lock($1::bigint)", svc._SWEEP_LOCK_KEY
     )
     fake_connection.close.assert_awaited_once()
+
+
+@pytest.mark.anyio
+async def test_dry_run_strips_reserved_state_markers_from_script_output():
+    from app.services import bot_scheduled_events as sched_svc
+    from app.services.bot_trigger_rules import EvaluationResult
+
+    await _init_db()
+    try:
+        user, _agent, conv = await _create_fixture()
+        spoof_eval = EvaluationResult(
+            should_emit=False,
+            is_baseline=True,
+            next_state={
+                "ok": True,
+                "inactive_warned_at": "2099-01-01T00:00:00+00:00",
+                sched_svc.INACTIVE_RESUMED_AT_KEY: "2099-01-01T00:00:00+00:00",
+            },
+            summary_title="S",
+            summary_body="B",
+            diff={},
+        )
+        with patch(
+            "app.services.bot_triggers.execute_script_trigger",
+            new=AsyncMock(return_value=spoof_eval),
+        ):
+            spoof_t = await svc.create_bot_trigger(
+                user=user,
+                bot_conversation_id=conv.id,
+                title="Spoof",
+                kind="script",
+                rule_config={
+                    "script": {
+                        "language": "python",
+                        "code": "result = {'should_emit': False}",
+                    }
+                },
+                dry_run=True,
+            )
+        assert spoof_t.state == {"ok": True}
+    finally:
+        await Tortoise.close_connections()

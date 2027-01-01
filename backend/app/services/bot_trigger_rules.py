@@ -1214,6 +1214,21 @@ def _evaluate_rule_unbounded(
             "old": prev_value,
             "new": extracted,
         }
+        diff_payload: dict[str, Any] = {}
+        if changed:
+            candidate_diff = {"old": prev_value, "new": extracted}
+            if (
+                _json_byte_size(candidate_diff, field_name="diff")
+                <= MAX_RULE_DIFF_BYTES
+            ):
+                diff_payload = candidate_diff
+            else:
+                preview_chars = 2000
+                diff_payload = {
+                    "old_preview": _format_scalar(prev_value)[:preview_chars],
+                    "new_preview": _format_scalar(extracted)[:preview_chars],
+                    "truncated": True,
+                }
         return EvaluationResult(
             should_emit=changed,
             is_baseline=not initialized,
@@ -1226,7 +1241,7 @@ def _evaluate_rule_unbounded(
                 or f"{title}: {_format_scalar(prev_value)} -> {_format_scalar(extracted)}",
                 vars_map,
             ),
-            diff={"old": prev_value, "new": extracted},
+            diff=diff_payload,
         )
 
     dec_val = _to_decimal(extracted)

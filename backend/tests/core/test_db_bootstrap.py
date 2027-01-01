@@ -94,17 +94,20 @@ async def test_bot_trigger_migration_keeps_single_model_index_set():
         await init_bot_activity_schema()
         await Tortoise.generate_schemas()
         await init_bot_activity_schema()
-        _, trigger_indexes = await conn.execute_query("PRAGMA index_list(bot_triggers)")
-        trigger_names = {row[1] for row in trigger_indexes}
-        assert "idx_bot_triggers_status_next_run" not in trigger_names
-        assert "idx_bot_triggers_user_conv_status" not in trigger_names
-        assert len(trigger_names) >= 2
-        _, delivery_indexes = await conn.execute_query(
-            "PRAGMA index_list(bot_trigger_deliveries)"
-        )
-        delivery_names = {row[1] for row in delivery_indexes}
-        assert "idx_bot_trigger_deliveries_retry_at" not in delivery_names
-        assert len(delivery_names) >= 1
+
+        async def _index_columns(table: str) -> list[tuple[str, ...]]:
+            _, indexes = await conn.execute_query(f"PRAGMA index_list({table})")
+            tuples: list[tuple[str, ...]] = []
+            for idx_row in indexes:
+                _, cols = await conn.execute_query(f"PRAGMA index_info('{idx_row[1]}')")
+                tuples.append(tuple(col[2] for col in sorted(cols, key=lambda c: c[0])))
+            return tuples
+
+        trigger_cols = await _index_columns("bot_triggers")
+        assert trigger_cols.count(("status", "next_run_at")) == 1
+        assert trigger_cols.count(("user_id", "bot_conversation_id", "status")) == 1
+        delivery_cols = await _index_columns("bot_trigger_deliveries")
+        assert delivery_cols.count(("retry_at", "id")) == 1
     finally:
         await Tortoise.close_connections()
 
